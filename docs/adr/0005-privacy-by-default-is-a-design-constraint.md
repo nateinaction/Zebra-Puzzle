@@ -1,3 +1,7 @@
+---
+status: proposed
+---
+
 # Everyone decides what is shared: privacy by default is a design constraint
 
 **Nothing leaves the player's device unless the player chooses to send it.**

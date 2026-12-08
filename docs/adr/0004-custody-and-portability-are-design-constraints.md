@@ -1,3 +1,7 @@
+---
+status: proposed
+---
+
 # Everyone owns their data: custody and portability are design constraints
 
 **No single party, including us, is the only place a player's data lives, and a player can always take it elsewhere.**
@@ -10,5 +14,6 @@ A player's browser storage can be cleared, a device can be lost, and a server ca
 - **Open, documented format.** Anything the game can export it can also import, in a format other software could read.
 - **Sync is the player's choice.** If the game ever syncs, it uses endpoints the player picks, can replace and can self-host. No sync service is required.
 - **Servers hold nothing the player can't take.** Any server we run stores nothing the player couldn't move elsewhere (see #5, where federation and player-held keys mean no central authority).
-- **Loss is recoverable.** Clearing browser storage doesn't have to mean losing everything. The game makes exporting easy and mentions it at sensible points, without nagging (ADR 0003).
+- **Loss is recoverable only with a copy.** Clearing browser storage doesn't have to mean losing everything if the player has exported. The game makes exporting easy and mentions it at sensible points, without nagging (ADR 0003). Data protected by a player-held key (ADR 0005) can't be recovered without that key, because we hold no spare. The game says so plainly when the player sets it up.
+- **Versioned formats.** Stored data and exports carry an explicit format version, so data written today stays readable. Puzzles are versioned by their generator version (#5). How long old versions stay supported is a longer conversation, tracked in #20.
 - **Identity belongs to the player.** Keys and any future identity are created and held by the player. Backup and recovery for players who don't want to manage keys is an open question for #5.

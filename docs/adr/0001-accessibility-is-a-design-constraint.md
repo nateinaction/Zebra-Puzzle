@@ -1,3 +1,7 @@
+---
+status: proposed
+---
+
 # Everyone can play: accessibility is a design constraint
 
 **No feedback channel carries meaning alone.**
@@ -9,3 +13,7 @@ We treat this as a constraint on every other decision (tile sets, feedback, clue
 The concrete requirements for each group of players are settled in the accessibility ticket on the map, not here.
 
 Language tagging and translated announcements, which screen-reader players depend on, are covered by ADR 0002.
+
+## Sensory safety
+
+Nothing flashes more than three times in any one second (the WCAG 2.3.1 threshold, which protects players with photosensitive epilepsy), and the game honors the system's reduced-motion setting. Motion and animation never carry meaning alone.

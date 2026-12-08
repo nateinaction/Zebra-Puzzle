@@ -1,3 +1,7 @@
+---
+status: proposed
+---
+
 # Everyone has agency over their attention: opt-in engagement is a design constraint
 
 **Nothing that can make the game compulsive is on until the player turns it on.**

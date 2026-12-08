@@ -1,3 +1,7 @@
+---
+status: proposed
+---
+
 # Everyone can understand: comprehension is a design constraint
 
 **No feature ships without a way for the player to learn it in context.**
