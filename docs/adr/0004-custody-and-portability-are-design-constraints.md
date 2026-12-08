@@ -1,0 +1,14 @@
+# Everyone owns their data: custody and portability are design constraints
+
+**No single party, including us, is the only place a player's data lives, and a player can always take it elsewhere.**
+
+A player's browser storage can be cleared, a device can be lost, and a server can shut down or change its terms. If any one of those is the only home of a player's data, the player depends on it. We design so that no single browser, device, server or company, including the developer, is the sole holder or gatekeeper of a player's data. The test: if our servers disappeared tomorrow, the player could carry on with what they already have.
+
+## Consequences
+
+- **The game works with no service.** It is fully playable without an account or any server, with data held on the player's own device.
+- **Open, documented format.** Anything the game can export it can also import, in a format other software could read.
+- **Sync is the player's choice.** If the game ever syncs, it uses endpoints the player picks, can replace and can self-host. No sync service is required.
+- **Servers hold nothing the player can't take.** Any server we run stores nothing the player couldn't move elsewhere (see #5, where federation and player-held keys mean no central authority).
+- **Loss is recoverable.** Clearing browser storage doesn't have to mean losing everything. The game makes exporting easy and mentions it at sensible points, without nagging (ADR 0003).
+- **Identity belongs to the player.** Keys and any future identity are created and held by the player. Backup and recovery for players who don't want to manage keys is an open question for #5.
