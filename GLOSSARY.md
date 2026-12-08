@@ -1,0 +1,59 @@
+# Zebra Puzzle
+
+A logic-deduction game (also called Einstein's Puzzle) in which the player uses clues to work out which tile belongs in every cell of a board.
+
+## Language
+
+**Board**:
+The whole grid of cells that makes up one puzzle.
+_Avoid_: Grid, table
+
+**Category**:
+One kind of thing on the board, such as animals or foods. Each category has one tile in every position.
+_Avoid_: Row (ambiguous), type
+
+**Position**:
+A place in line across the board. Every category has exactly one tile at each position.
+_Avoid_: Column (ambiguous), slot
+
+**Cell**:
+The spot where one category meets one position. It holds exactly one answer.
+_Avoid_: Square, box
+
+**Tile**:
+One symbol that can be placed in a cell.
+_Avoid_: Piece, icon, card
+
+**Candidate**:
+A tile that is still possible for a cell, because the player hasn't hidden it or ruled it out.
+_Avoid_: Option, possibility
+
+**Clue**:
+A rule shown to the player that limits where tiles can go: near, directional, between, vertical, or open.
+_Avoid_: Hint, rule
+
+**Open clue**:
+A clue that reveals a tile's answer in advance, so the player starts with that cell solved.
+_Avoid_: Given, pre-revealed tile
+
+**Tile set**:
+The art for the tiles in a puzzle, either emoji or generated colored shapes. Players can choose and edit tile sets.
+_Avoid_: Theme, icon set, skin
+
+**Theme**:
+The light or dark appearance of the interface. It has nothing to do with tile art.
+_Avoid_: Mode, skin
+
+**Win**:
+The puzzle is finished with every cell correctly answered.
+
+**Loss**:
+The puzzle ends because the player made a wrong guess while the failure setting is "loss on fail".
+_Avoid_: Game over
+
+**Warning**:
+Feedback shown for a wrong guess when the failure setting is "warning only". The puzzle continues.
+_Avoid_: Error, penalty
+
+**Zen mode**:
+The first release's way of playing: no timer and no score, only a win or a loss, with running totals of each.

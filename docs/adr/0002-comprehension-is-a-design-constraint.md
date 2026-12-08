@@ -1,0 +1,22 @@
+---
+status: proposed
+---
+
+# Everyone can understand: comprehension is a design constraint
+
+**No feature ships without a way for the player to learn it in context.**
+
+A player must always be able to tell what the game is asking and why a guess was wrong. Every feature, from the hide button to each clue type, comes with a teaching tool the player can reach without leaving the puzzle. The tool can be anything that works: an example they can tap, a one-time hint the first time a clue type appears, a rules reference, a forgiving mode like warning-only, or an explanation after a wrong guess. We don't mandate a tutorial. A tutorial is one teaching tool among several, and for a puzzle it is often the weakest, because the player has forgotten it by the time the clue it covered turns up.
+
+A teaching tool meets the bar when a player who has never seen the feature can use it correctly after using the tool. A tooltip that restates a label doesn't count, and neither does a link out to documentation.
+
+Teaching tools are always available and never forced. They can be dismissed, skipped and replayed, consistent with ADR 0003.
+
+## Consequences
+
+- **Definition of done.** Each feature spec or ticket answers "how is this taught?" A blank answer means the feature isn't done.
+- **Teaching meets ADR 0001.** A teaching tool is perceivable through at least two channels, so video-only or hover-only explanations fail.
+- **Language is part of comprehension.** Every teaching tool, clue, message and announcement is understandable in every supported language, and a translation must preserve meaning, not only words. In a deduction puzzle, "next to" and "between" are different clues, and a loose translation changes the answer. Supported languages start with English and Spanish.
+- **No hard-coded text.** Player-facing text is a translatable message, and the interface declares the language it is using, so screen readers pronounce it correctly. The mechanism is still to be chosen.
+- **Consistent terms.** The interface uses the words in `GLOSSARY.md`, so "clue" never becomes "hint" halfway through.
+- **No hidden state.** Hidden candidates and used clues are visible and reversible, so the player never has to hold them in their head.
