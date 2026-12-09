@@ -63,13 +63,20 @@ _Avoid_: Mode, skin
 **Win**:
 The puzzle is finished with every cell correctly answered.
 
+**Failure setting**:
+How the game responds to a wrong guess: warning only, loss on fail, or quiet. It is fixed when a puzzle starts.
+
 **Loss**:
-The puzzle ends because the player made a wrong guess while the failure setting is "loss on fail".
+The puzzle ends unsolved: on a wrong guess under "loss on fail", or when the board is full and wrong under "quiet". The solution is then shown.
 _Avoid_: Game over
 
 **Warning**:
-Feedback shown for a wrong guess when the failure setting is "warning only". The puzzle continues.
+Feedback shown for a wrong guess when the failure setting is "warning only". The wrong move is not applied and the puzzle continues.
 _Avoid_: Error, penalty
+
+**Quiet**:
+The failure setting that checks nothing during play, so wrong tiles can be fixed until the board is full.
+_Avoid_: Silent, no-feedback mode
 
 **Zen mode**:
 The first release's way of playing: no timer and no score, only a win or a loss, with running totals of each.
