@@ -4,6 +4,14 @@ A logic-deduction game (also called Einstein's Puzzle) in which the player uses 
 
 ## Language
 
+**Puzzle**:
+One generated board with its clues and its single solution. It is identified by its board size, open clue count, generator version and seed.
+_Avoid_: Game, level
+
+**Seed**:
+The fixed input that, with the other puzzle settings, always produces the same puzzle.
+_Avoid_: Random number, key
+
 **Board**:
 The whole grid of cells that makes up one puzzle.
 _Avoid_: Grid, table
