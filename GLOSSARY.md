@@ -32,6 +32,22 @@ _Avoid_: Option, possibility
 A rule shown to the player that limits where tiles can go: near, directional, between, vertical, or open.
 _Avoid_: Hint, rule
 
+**Near clue**:
+A clue saying two tiles are in adjacent positions.
+
+**Directional clue**:
+A clue saying one tile is somewhere to the left of another, at any distance.
+
+**Vertical clue**:
+A clue saying two tiles of different categories are in the same position.
+
+**Between clue**:
+A clue saying one tile is exactly one position from each of two others, in either order.
+
+**Deduction rule set**:
+The fixed rules by which a player (or the generator's solver) narrows candidates from the clues, with no guessing or look-ahead. A puzzle is solvable when these rules alone determine every cell.
+_Avoid_: Solver, strategy
+
 **Open clue**:
 A clue that reveals a tile's answer in advance, so the player starts with that cell solved.
 _Avoid_: Given, pre-revealed tile
