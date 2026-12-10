@@ -61,8 +61,12 @@ A clue that reveals a tile's answer in advance, so the player starts with that c
 _Avoid_: Given, pre-revealed tile
 
 **Tile set**:
-The art for the tiles in a puzzle, either emoji or generated colored shapes. Players can choose and edit tile sets.
+A named collection of tile families that gives tiles their art, either emoji or generated colored shapes. Players choose which sets are enabled.
 _Avoid_: Theme, icon set, skin
+
+**Tile family**:
+A named group of tiles inside a tile set, such as animals. Each category on a board is drawn from one family.
+_Avoid_: Category (that is a board row), deck
 
 **Theme**:
 The light or dark appearance of the interface. It has nothing to do with tile art.
