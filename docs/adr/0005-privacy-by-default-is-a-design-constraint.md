@@ -14,7 +14,7 @@ Sharing is opt-in, per feature, and the default is the most private choice. Cons
 - **Telemetry is opt-in only.** The player can see exactly what would be sent before turning it on. It is aggregate, carries no identifiers, and turning it off stops collection.
 - **No third-party requests.** Fonts, scripts and art are self-hosted, with no CDNs or analytics, because third-party loads leak a player's IP address and browsing to others. A strict Content Security Policy enforces this.
 - **Encryption in transit.** All network traffic uses TLS, and nothing is sent in plaintext.
-- **Encryption of what leaves the device.** Exports, sync and shared records are encrypted with keys the player holds.
+- **Encryption of what leaves the device.** Exports, sync and shared records are encrypted with keys the player holds. A file the player saves to their own device is their own copy and is not covered; an optional passphrase for it can come later.
 - **Encryption at rest, where it means something.** Local data is encrypted where that protects against a real threat, for example an optional passphrase with non-extractable Web Crypto keys. A key stored beside the data it protects only stops casual copying, so we don't claim more than we deliver.
 - **Pseudonymous identity.** No real name, email or other personal detail is required. A player can use separate keys for separate scopes, so one key doesn't link everything they do.
 - **Public records are public.** Signed leaderboard records (#5) can't be reliably deleted from a federation. Nothing is published without informed opt-in, and the player is told plainly that publishing is effectively permanent. The default is private.
