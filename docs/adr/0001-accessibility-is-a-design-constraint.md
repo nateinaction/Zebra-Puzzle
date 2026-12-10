@@ -17,3 +17,14 @@ Language tagging and translated announcements, which screen-reader players depen
 ## Sensory safety
 
 Nothing flashes more than three times in any one second (the WCAG 2.3.1 threshold, which protects players with photosensitive epilepsy), and the game honors the system's reduced-motion setting. Motion and animation never carry meaning alone.
+
+## How we check
+
+Methods: **Test** (automated, in CI), **Lint** (static analysis or dependency check), **Checklist** (a human reviews, in a pull request or before release), **Player test** (real players), **Intent** (stated, not measured).
+
+- **Every state has at least two channels.** Checklist. A state inventory (cell, candidate, clue, outcome, warning, sound cue) lists the channels of each state, and any pull request that adds a state updates it. The checklist is a human judgment, and we say so.
+- **A non-visual path exists for every puzzle.** Test. The terminal harness finishes generated puzzles using only the text of `View`.
+- **Keyboard and screen reader on every board size.** Test plus Checklist. An automated accessibility audit of the built page runs in CI. A release checklist adds a real screen-reader pass and a keyboard-only pass.
+- **Tiles are distinguishable without color.** Test. Every tile in every built-in tile set differs from the others by shape or name, not color alone.
+- **No flashing, reduced motion honored.** Test for animation rate and the reduced-motion setting, Checklist for anything the test can't see.
+- **Works for real blind, deaf and color-blind players.** Intent. We don't promise a player test before release.
