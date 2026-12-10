@@ -40,9 +40,9 @@ attribute values (below).
 - **ARIA and role attributes are first-class.** Typed methods exist for the
   ARIA set, for example `aria_live`, `aria_selected`, `aria_modal`,
   `aria_rowcount`, `aria_activedescendant`, plus `role`
-  (`tachys/src/html/attribute/aria.rs`, `global.rs`). In `view!`, any
-  `aria-*` attribute can also be written directly. Pass a function or signal
-  and it updates reactively ([book: dynamic attributes](https://book.leptos.dev/view/02_dynamic_attributes.html)).
+  (`tachys/src/html/attribute/aria.rs`, `global.rs`). The book's attributes page does not cover
+  `aria-*` or `prop:` vs `attr:`. Passing a function or signal to an attribute
+  updates it reactively ([book: dynamic attributes](https://book.leptos.dev/view/02_dynamic_attributes.html)).
 - **Keyed lists keep nodes.** `<For each key>` re-renders only new items when
   keys are stable ([book: iteration](https://book.leptos.dev/view/04_iteration.html)).
   The book does not mention focus; that a stable key keeps focus is our
