@@ -1,0 +1,226 @@
+<!doctype html>
+<!-- PROTOTYPE v3 (throwaway): "Board and clue layout on a phone".
+     Changes from v1 after feedback: bigger icons in their own square boxes; every icon opens a small popover
+     (no choose/hide mode): swipe a tile right = choose, left = hide, or use the visible buttons;
+     all clues visible at once, drawn as pictures like the original, with an English-words option.
+     v3: option C removed; every candidate icon is its own button and opens a small popover for that single icon; clue view options live in the clue section.
+     Variants: A = board with clues below (scroll), B = split screen (board over always-visible clues).
+     Clues are random but true to a hidden solution; NOT guaranteed unique. Nothing persists. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PROTOTYPE phone layout v3</title>
+<style>
+:root{--bg:#fff;--fg:#1a1a1a;--mut:#666;--line:#bdbdbd;--acc:#2b59c3;--soft:#eef2fb;--hi:#ffe27a;--ok:#dff3df;--box:#f6f6f6}
+@media (prefers-color-scheme:dark){:root{--bg:#16181d;--fg:#eee;--mut:#9aa;--line:#4a4a4a;--acc:#8aa8ff;--soft:#222a3d;--hi:#7a6200;--ok:#183018;--box:#20232a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.3 system-ui,sans-serif;padding-bottom:70px}
+button{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:8px;min-height:44px;min-width:44px;padding:4px 10px;cursor:pointer}
+button[aria-pressed=true]{background:var(--soft);border-color:var(--acc);font-weight:600}
+h1{font-size:15px;margin:0;padding:6px 10px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap}
+.grp{display:flex;gap:4px;align-items:center}
+.note{color:var(--mut);font-size:12px;padding:4px 10px}
+/* tile box: every icon lives in its own square */
+.tb{display:grid;place-items:center;aspect-ratio:1;border:1px solid var(--line);border-radius:8px;background:var(--box);line-height:1}
+.tb.hl{background:var(--hi);border-color:#b58900}
+/* board */
+.bscroll{overflow-x:auto;padding:6px}
+.board{display:grid;gap:4px;width:max-content;min-width:100%}
+.catlab{display:grid;place-items:center;font-size:22px;position:sticky;left:0;background:var(--bg);z-index:1}
+.cell{aspect-ratio:1;border:2px solid var(--line);border-radius:10px;padding:3px;display:grid;background:var(--bg);width:100%;min-height:0}
+.cell.done{background:var(--ok);place-items:center}
+.cell.done .tb{width:100%;height:100%;font-size:var(--dn);border:0;background:transparent}
+.cell.hlc{outline:3px solid #b58900}
+.sub{display:grid;gap:3px;grid-template-columns:repeat(var(--mc),1fr);width:100%;height:100%;align-content:stretch}
+.sub .tb{font-size:var(--cf);aspect-ratio:auto;border-radius:6px;padding:0}
+.sub .tb.hid{opacity:.22;text-decoration:line-through}
+/* clues as pictures */
+.cpanel{display:flex;flex-wrap:wrap;gap:6px;padding:8px}
+.cc{display:flex;align-items:stretch;border:1px solid var(--line);border-radius:10px;background:var(--bg);overflow:hidden}
+.cc.hlc{border:2px solid #b58900}
+.cc.used{opacity:.45}
+.cc.used .cbody{text-decoration:line-through}
+.cbody{border:0;border-radius:0;display:flex;align-items:center;gap:4px;padding:4px 6px;text-align:left}
+.cuse{border:0;border-left:1px solid var(--line);border-radius:0;padding:0 8px}
+.cv{display:flex;align-items:center;gap:3px}
+.cv .tb{width:46px;font-size:28px}
+.cv .op{font-size:32px;font-weight:700;line-height:1;min-width:26px;text-align:center;color:var(--fg)}
+.cv .stack{display:grid;gap:2px}
+.cv .stack .tb{width:38px;font-size:22px}
+.cv .words{font-size:13px;max-width:190px}
+/* popover for one icon */
+.pop{position:fixed;z-index:30;background:var(--bg);border:2px solid var(--acc);border-radius:12px;padding:6px;display:flex;gap:6px;align-items:center;box-shadow:0 6px 20px #0006}
+.pop .tb.big{width:48px;font-size:30px}
+.pop button.act{min-width:64px;min-height:52px;font-size:20px;display:grid;place-items:center;line-height:1.1}
+.pop button.act small{font-size:11px}
+button.tb{min-width:0;min-height:0;padding:0;font:inherit;color:inherit}
+.chead{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 10px 0;flex-wrap:wrap;font-weight:600}
+/* variants */
+.split{display:flex;flex-direction:column;height:calc(100dvh - 120px)}
+.split .top{flex:1 1 auto;overflow:auto;min-height:120px}
+.split .bot{flex:0 0 38%;overflow:auto;border-top:2px solid var(--acc)}
+/* switcher */
+#sw{position:fixed;left:50%;bottom:8px;transform:translateX(-50%);background:#111;color:#fff;border-radius:99px;padding:4px 8px;display:flex;gap:6px;align-items:center;z-index:99;font-size:13px;box-shadow:0 2px 10px #0006;max-width:96vw}
+#sw button{background:#333;color:#fff;border:0;border-radius:99px}
+#sw span{min-width:130px;text-align:center}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="sw"></div>
+<script>
+"use strict";
+/* ---------- puzzle data ---------- */
+const CATS = [
+  {n:"animal", t:[["🐱","cat"],["🐶","dog"],["🐰","rabbit"],["🐦","bird"],["🐟","fish"],["🐢","turtle"]]},
+  {n:"fruit",  t:[["🍎","apple"],["🍌","banana"],["🍇","grapes"],["🍓","strawberry"],["🍊","orange"],["🍉","melon"]]},
+  {n:"toy",    t:[["⚽","ball"],["🎲","dice"],["🎯","dart"],["🎸","guitar"],["🧸","bear"],["🪁","kite"]]},
+  {n:"vehicle",t:[["🚗","car"],["🚲","bike"],["🚀","rocket"],["⛵","boat"],["🚂","train"],["✈️","plane"]]},
+  {n:"plant",  t:[["🌸","blossom"],["🌵","cactus"],["🌲","pine"],["🍄","mushroom"],["🌻","sunflower"],["🍁","maple"]]},
+  {n:"home",   t:[["🏠","house"],["🏰","castle"],["⛺","tent"],["🏯","pagoda"],["🗼","tower"],["🛖","hut"]]},
+];
+let seedv = 7; const rnd = () => (seedv = (seedv*16807) % 2147483647) / 2147483647;
+const shuffle = a => { a = a.slice(); for (let i=a.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[a[i],a[j]]=[a[j],a[i]];} return a; };
+
+function makeGame(C, P){
+  const sol = Array.from({length:C}, () => shuffle([...Array(P).keys()]));
+  const posOf = (c,t) => sol[c].indexOf(t);
+  const clues = [];
+  const pick = () => ({c:Math.floor(rnd()*C), t:Math.floor(rnd()*P)});
+  const open = Math.max(1, Math.floor(C*P/10));
+  for (let i=0;i<open;i++){ const a=pick(); clues.push({k:"open",a,pos:posOf(a.c,a.t)}); }
+  const want = Math.round(C*P*1.1) + 2;
+  let guard = 0;
+  while (clues.length < open + want && guard++ < 3000){
+    const a=pick(), b=pick(); if (a.c===b.c) continue;
+    const pa=posOf(a.c,a.t), pb=posOf(b.c,b.t), kind=["near","left","same","between"][Math.floor(rnd()*4)];
+    if (kind==="same" && pa===pb) clues.push({k:"same",a,b});
+    else if (kind==="near" && Math.abs(pa-pb)===1) clues.push({k:"near",a,b});
+    else if (kind==="left" && pa<pb) clues.push({k:"left",a,b});
+    else if (kind==="between"){ const m=pick(); if (m.c!==a.c && m.c!==b.c){ const pm=posOf(m.c,m.t); if (Math.abs(pm-pa)===1 && Math.abs(pm-pb)===1 && pa!==pb) clues.push({k:"between",a,b,m}); } }
+  }
+  const g = {C,P,sol,clues,
+    cand: Array.from({length:C},()=>Array.from({length:P},()=>new Set([...Array(P).keys()]))),
+    ans: Array.from({length:C},()=>Array(P).fill(null)),
+    used:new Set(), sel:null, hl:null, cmode:"pictures"};
+  clues.filter(c=>c.k==="open").forEach(c=>{ g.ans[c.a.c][c.pos]=c.a.t; });
+  return g;
+}
+const emo = ({c,t}) => CATS[c].t[t][0];
+const nm  = ({c,t}) => CATS[c].t[t][1];
+const clueText = q => ({
+  open:()=>`${nm(q.a)} is in position ${q.pos+1}`,
+  near:()=>`${nm(q.a)} is next to ${nm(q.b)}`,
+  left:()=>`${nm(q.a)} is somewhere left of ${nm(q.b)}`,
+  same:()=>`${nm(q.a)} is in the same position as ${nm(q.b)}`,
+  between:()=>`${nm(q.m)} is right beside both ${nm(q.a)} and ${nm(q.b)}`,
+}[q.k])();
+const clueTiles = q => [q.a,q.b,q.m].filter(Boolean);
+
+/* ---------- state + actions (stand-ins for step/Action) ---------- */
+let G, SIZE="small", V=new URLSearchParams(location.search).get("variant") || "A";
+const sizes = {small:[3,4], large:[6,6]};
+const newGame = () => { seedv = 7; G = makeGame(...sizes[SIZE]); };
+function act(kind, t){
+  const {c,p} = G.sel, s = G.cand[c][p];
+  if (kind==="choose") G.ans[c][p]=t;
+  else if (kind==="hide") s.has(t) ? s.delete(t) : s.add(t); // hide / restore toggles
+  else if (kind==="clear") G.ans[c][p]=null;
+  G.sel=null;
+}
+const hlSet = () => new Set(G.hl===null ? [] : clueTiles(G.clues[G.hl]).map(x=>x.c+":"+x.t));
+
+/* ---------- renderers ---------- */
+const tb = (c,t,hl,extra="") => `<span class="tb ${hl.has(c+":"+t)?"hl":""} ${extra}">${CATS[c].t[t][0]}</span>`;
+function cellHTML(c,p,hl){
+  const a=G.ans[c][p], mc=Math.ceil(Math.sqrt(G.P));
+  const cb = (t,hid) => `<button class="tb ${hl.has(c+":"+t)?"hl":""} ${hid?"hid":""}" data-cand="${c},${p},${t}" aria-label="${CATS[c].n} position ${p+1}: ${nm({c,t})}, ${a===t?"chosen":hid?"hidden":"candidate"}">${CATS[c].t[t][0]}</button>`;
+  const hasHl = a!==null ? hl.has(c+":"+a) : [...G.cand[c][p]].some(t=>hl.has(c+":"+t));
+  const inner = a!==null ? cb(a,false) : `<span class="sub" style="--mc:${mc}">${[...Array(G.P).keys()].map(t=>cb(t,!G.cand[c][p].has(t))).join("")}</span>`;
+  return `<div class="cell ${a!==null?"done":""} ${hasHl&&G.hl!==null?"hlc":""}" role="group" aria-label="${CATS[c].n} position ${p+1}">${inner}</div>`;
+}
+function board(){
+  const hl=hlSet(), big=G.P>4, cellMin=big?84:76;
+  let h=`<div class="bscroll"><div class="board" style="--cf:${big?17:24}px;--dn:${big?44:52}px;grid-template-columns:34px repeat(${G.P},minmax(${cellMin}px,1fr))">`;
+  for (let c=0;c<G.C;c++){ h+=`<span class="catlab" aria-hidden="true">${CATS[c].t[0][0]}</span>`; for (let p=0;p<G.P;p++) h+=cellHTML(c,p,hl); }
+  return h+`</div></div>`;
+}
+function cluePic(q){
+  const t = x => `<span class="tb">${emo(x)}</span>`;
+  return {
+    open:   ()=>`<span class="cv">${t(q.a)}<span class="op">•</span></span>`,
+    near:   ()=>`<span class="cv">${t(q.a)}<span class="op">↔</span>${t(q.b)}</span>`,
+    left:   ()=>`<span class="cv">${t(q.a)}<span class="op">⇢</span>${t(q.b)}</span>`,
+    same:   ()=>`<span class="cv"><span class="stack">${t(q.a)}${t(q.b)}</span><span class="op">⇕</span></span>`,
+    between:()=>`<span class="cv">${t(q.a)}<span class="op">↔</span>${t(q.m)}<span class="op">↔</span>${t(q.b)}</span>`,
+  }[q.k]();
+}
+function clueCard(i){
+  const q=G.clues[i], u=G.used.has(i), m=G.cmode;
+  return `<div class="cc ${u?"used":""} ${G.hl===i?"hlc":""}">
+    <button class="cbody" data-hl="${i}" aria-pressed="${G.hl===i}" aria-label="Clue ${i+1}: ${clueText(q)}${u?" (used)":""}">
+      ${m!=="words"?cluePic(q):""}${m!=="pictures"?`<span class="cv"><span class="words">${clueText(q)}</span></span>`:""}</button>
+    <button class="cuse" data-used="${i}" aria-pressed="${u}" aria-label="Mark clue ${i+1} as used">${u?"☑":"☐"}</button></div>`;
+}
+const cluePanel = () => `<div class="chead"><span>Clues (${G.clues.length-G.used.size} left)</span>
+  <span class="grp">View:<button data-cm="pictures" aria-pressed="${G.cmode==="pictures"}" aria-label="Pictures">🖼</button><button data-cm="words" aria-pressed="${G.cmode==="words"}" aria-label="Words">Aa</button><button data-cm="both" aria-pressed="${G.cmode==="both"}">both</button></span></div>
+  <div class="cpanel">${G.clues.map((_,i)=>clueCard(i)).join("")}</div>`;
+function pop(){
+  if (!G.sel) return "";
+  const {c,p,t}=G.sel, chosen=G.ans[c][p]===t, hid=!G.cand[c][p].has(t), name=nm({c,t});
+  const btns = chosen
+    ? `<button class="act" data-act="clear" aria-label="Clear answer">↶<small>Clear</small></button>`
+    : `<button class="act" data-act="choose,${t}" aria-label="Choose ${name}">✓<small>Choose</small></button>
+       <button class="act" data-act="hide,${t}" aria-label="${hid?"Restore":"Hide"} ${name}">${hid?"↺":"✕"}<small>${hid?"Restore":"Hide"}</small></button>`;
+  return `<div class="pop" id="pop" role="dialog" aria-label="${name}, ${CATS[c].n} position ${p+1}"><span class="tb big">${emo({c,t})}</span>${btns}</div>`;
+}
+function place(){
+  const el0=document.getElementById("pop"); if (!el0 || !G.sel) return;
+  const {c,p,t}=G.sel, el=document.querySelector(`[data-cand="${c},${p},${t}"]`); if (!el) return;
+  const r=el.getBoundingClientRect(), w=el0.offsetWidth, h=el0.offsetHeight;
+  el0.style.left=Math.min(Math.max(4,r.left+r.width/2-w/2),window.innerWidth-w-4)+"px";
+  el0.style.top=(r.bottom+h+80>window.innerHeight ? Math.max(4,r.top-h-6) : r.bottom+6)+"px";
+}
+
+/* ---------- variants ---------- */
+const VA = () => `<div class="note">A: board first, clues just below (scroll).</div>${board()}${cluePanel()}`;
+const VB = () => `<div class="note">B: split screen. Board on top, every clue always visible below.</div>
+  <div class="split"><div class="top">${board()}</div><div class="bot">${cluePanel()}</div></div>`;
+const VARS = {A:["Scrolling clues",VA],B:["Split screen",VB]};
+
+/* ---------- shell ---------- */
+function render(){
+  const keep = window.scrollY;
+  document.getElementById("app").innerHTML =
+    `<h1><span>PROTOTYPE v3 · ${G.C}×${G.P}</span>
+     <span class="grp"><button data-size="small" aria-pressed="${SIZE==="small"}">3×4</button><button data-size="large" aria-pressed="${SIZE==="large"}">6×6</button></span>
+</h1>`
+    + VARS[V][1]() + pop();
+  document.getElementById("sw").innerHTML = `<button data-v="-1" aria-label="Previous variant">◀</button><span>${V} (${VARS[V][0]})</span><button data-v="1" aria-label="Next variant">▶</button>`;
+  window.scrollTo(0, keep);
+  place();
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("button");
+  if (!b || (!b.dataset.cand && !e.target.closest("#pop"))){ if (G.sel){ G.sel=null; render(); } if (!b) return; } // tap outside closes the popover
+  const d = b.dataset;
+  if (d.size){ SIZE=d.size; newGame(); }
+  else if (d.v){ const k=Object.keys(VARS); V=k[(k.indexOf(V)+ +d.v+k.length)%k.length]; try{ history.replaceState(null,"","?variant="+V); }catch(_){ /* file:// pages can't rewrite the URL */ } }
+  else if (d.cand){ const [c,p,t]=d.cand.split(",").map(Number); const same=G.sel&&G.sel.c===c&&G.sel.p===p&&G.sel.t===t; G.sel=same?null:{c,p,t}; }
+  else if (d.act){ const [k,t]=d.act.split(","); act(k, t===undefined?undefined:+t); }
+  else if (d.used!==undefined){ const i=+d.used; G.used.has(i)?G.used.delete(i):G.used.add(i); }
+  else if (d.hl!==undefined){ const i=+d.hl; G.hl = G.hl===i ? null : i; }
+  else if (d.cm) G.cmode=d.cm;
+  render();
+});
+document.addEventListener("scroll", place, true); // keep the popover on its icon while the page or board scrolls
+document.addEventListener("keydown", e => {
+  if (e.key==="Escape" && G.sel){ G.sel=null; render(); return; }
+  if ((e.key==="ArrowLeft"||e.key==="ArrowRight") && !G.sel && !e.target.matches("input,textarea,[contenteditable]")) document.querySelector(`#sw [data-v="${e.key==="ArrowLeft"?-1:1}"]`).click();
+});
+if (!VARS[V]) V="A";
+newGame(); render();
+</script>
+</body>
+</html>

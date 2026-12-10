@@ -1,0 +1,262 @@
+<!doctype html>
+<!-- PROTOTYPE v2 (throwaway): "Board and clue layout on a phone".
+     Changes from v1 after feedback: bigger icons in their own square boxes; every cell opens ONE modal
+     (no choose/hide mode): swipe a tile right = choose, left = hide, or use the visible buttons;
+     all clues visible at once, drawn as pictures like the original, with an English-words option.
+     Variants: A = clue drawer, B = split screen (board over always-visible clues), C = one category at a time.
+     Clues are random but true to a hidden solution; NOT guaranteed unique. Nothing persists. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PROTOTYPE phone layout v2</title>
+<style>
+:root{--bg:#fff;--fg:#1a1a1a;--mut:#666;--line:#bdbdbd;--acc:#2b59c3;--soft:#eef2fb;--hi:#ffe27a;--ok:#dff3df;--box:#f6f6f6}
+@media (prefers-color-scheme:dark){:root{--bg:#16181d;--fg:#eee;--mut:#9aa;--line:#4a4a4a;--acc:#8aa8ff;--soft:#222a3d;--hi:#7a6200;--ok:#183018;--box:#20232a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.3 system-ui,sans-serif;padding-bottom:70px}
+button{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:8px;min-height:44px;min-width:44px;padding:4px 10px;cursor:pointer}
+button[aria-pressed=true]{background:var(--soft);border-color:var(--acc);font-weight:600}
+h1{font-size:15px;margin:0;padding:6px 10px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap}
+.grp{display:flex;gap:4px;align-items:center}
+.note{color:var(--mut);font-size:12px;padding:4px 10px}
+/* tile box: every icon lives in its own square */
+.tb{display:grid;place-items:center;aspect-ratio:1;border:1px solid var(--line);border-radius:8px;background:var(--box);line-height:1}
+.tb.hl{background:var(--hi);border-color:#b58900}
+/* board */
+.bscroll{overflow-x:auto;padding:6px}
+.board{display:grid;gap:4px;width:max-content;min-width:100%}
+.catlab{display:grid;place-items:center;font-size:22px;position:sticky;left:0;background:var(--bg);z-index:1}
+.cell{aspect-ratio:1;border:2px solid var(--line);border-radius:10px;padding:3px;display:grid;background:var(--bg);width:100%;min-height:0}
+.cell.done{background:var(--ok);place-items:center}
+.cell.done .tb{width:100%;height:100%;font-size:var(--dn);border:0;background:transparent}
+.cell.hlc{outline:3px solid #b58900}
+.sub{display:grid;gap:3px;grid-template-columns:repeat(var(--mc),1fr);width:100%;height:100%;align-content:stretch}
+.sub .tb{font-size:var(--cf);aspect-ratio:auto;border-radius:6px;padding:0}
+.sub .tb.hid{opacity:.22;text-decoration:line-through}
+/* clues as pictures */
+.cpanel{display:flex;flex-wrap:wrap;gap:6px;padding:8px}
+.cc{display:flex;align-items:stretch;border:1px solid var(--line);border-radius:10px;background:var(--bg);overflow:hidden}
+.cc.hlc{border:2px solid #b58900}
+.cc.used{opacity:.45}
+.cc.used .cbody{text-decoration:line-through}
+.cbody{border:0;border-radius:0;display:flex;align-items:center;gap:4px;padding:4px 6px;text-align:left}
+.cuse{border:0;border-left:1px solid var(--line);border-radius:0;padding:0 8px}
+.cv{display:flex;align-items:center;gap:3px}
+.cv .tb{width:40px;font-size:24px}
+.cv .op{font-size:18px;color:var(--mut)}
+.cv .stack{display:grid;gap:2px}
+.cv .stack .tb{width:34px;font-size:20px}
+.cv .words{font-size:13px;max-width:190px}
+/* modal */
+.modal-bg{position:fixed;inset:0;background:#0007;z-index:20;display:grid;place-items:center;padding:10px}
+.modal{background:var(--bg);border-radius:14px;width:min(440px,100%);max-height:92vh;overflow:auto;padding:10px;box-shadow:0 8px 30px #0008}
+.modal h2{font-size:16px;margin:0 0 4px;display:flex;justify-content:space-between;align-items:center}
+.opts{display:grid;grid-template-columns:repeat(var(--oc),1fr);gap:8px;margin:8px 0}
+.opt{border:1px solid var(--line);border-radius:12px;padding:6px;touch-action:pan-y;user-select:none;background:var(--bg);transition:background .1s}
+.opt .tb{font-size:38px;width:100%}
+.opt.hid .tb{opacity:.3;text-decoration:line-through}
+.opt.cur{border-color:var(--acc);border-width:2px}
+.opt.right{background:var(--ok)}
+.opt.left{background:var(--hi)}
+.obtns{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-top:6px}
+.obtns button{padding:0;font-size:18px}
+.hint{font-size:12px;color:var(--mut);margin:0}
+/* variants */
+.split{display:flex;flex-direction:column;height:calc(100dvh - 120px)}
+.split .top{flex:1 1 auto;overflow:auto;min-height:120px}
+.split .bot{flex:0 0 38%;overflow:auto;border-top:2px solid var(--acc)}
+.drawer{position:fixed;left:0;right:0;bottom:64px;max-height:58vh;overflow:auto;background:var(--bg);border-top:2px solid var(--acc);z-index:5;box-shadow:0 -4px 12px #0003}
+.tabs{display:flex;overflow-x:auto;gap:6px;padding:6px 10px}
+.tabs button{flex:none;min-width:60px}
+.pos{border:1px solid var(--line);border-radius:12px;margin:8px 10px;padding:6px}
+.pos>button.head{width:100%;text-align:left;font-size:17px;display:flex;gap:8px;align-items:center}
+.pos .row{display:flex;gap:4px;flex-wrap:wrap;margin-top:6px}
+.pos .row .tb{width:44px;font-size:28px}
+.pos .row .tb.hid{opacity:.22;text-decoration:line-through}
+.pos.done{background:var(--ok)}
+/* switcher */
+#sw{position:fixed;left:50%;bottom:8px;transform:translateX(-50%);background:#111;color:#fff;border-radius:99px;padding:4px 8px;display:flex;gap:6px;align-items:center;z-index:99;font-size:13px;box-shadow:0 2px 10px #0006;max-width:96vw}
+#sw button{background:#333;color:#fff;border:0;border-radius:99px}
+#sw span{min-width:130px;text-align:center}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="sw"></div>
+<script>
+"use strict";
+/* ---------- puzzle data ---------- */
+const CATS = [
+  {n:"animal", t:[["🐱","cat"],["🐶","dog"],["🐰","rabbit"],["🐦","bird"],["🐟","fish"],["🐢","turtle"]]},
+  {n:"fruit",  t:[["🍎","apple"],["🍌","banana"],["🍇","grapes"],["🍓","strawberry"],["🍊","orange"],["🍉","melon"]]},
+  {n:"toy",    t:[["⚽","ball"],["🎲","dice"],["🎯","dart"],["🎸","guitar"],["🧸","bear"],["🪁","kite"]]},
+  {n:"vehicle",t:[["🚗","car"],["🚲","bike"],["🚀","rocket"],["⛵","boat"],["🚂","train"],["✈️","plane"]]},
+  {n:"plant",  t:[["🌸","blossom"],["🌵","cactus"],["🌲","pine"],["🍄","mushroom"],["🌻","sunflower"],["🍁","maple"]]},
+  {n:"home",   t:[["🏠","house"],["🏰","castle"],["⛺","tent"],["🏯","pagoda"],["🗼","tower"],["🛖","hut"]]},
+];
+let seedv = 7; const rnd = () => (seedv = (seedv*16807) % 2147483647) / 2147483647;
+const shuffle = a => { a = a.slice(); for (let i=a.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[a[i],a[j]]=[a[j],a[i]];} return a; };
+
+function makeGame(C, P){
+  const sol = Array.from({length:C}, () => shuffle([...Array(P).keys()]));
+  const posOf = (c,t) => sol[c].indexOf(t);
+  const clues = [];
+  const pick = () => ({c:Math.floor(rnd()*C), t:Math.floor(rnd()*P)});
+  const open = Math.max(1, Math.floor(C*P/10));
+  for (let i=0;i<open;i++){ const a=pick(); clues.push({k:"open",a,pos:posOf(a.c,a.t)}); }
+  const want = Math.round(C*P*1.1) + 2;
+  let guard = 0;
+  while (clues.length < open + want && guard++ < 3000){
+    const a=pick(), b=pick(); if (a.c===b.c) continue;
+    const pa=posOf(a.c,a.t), pb=posOf(b.c,b.t), kind=["near","left","same","between"][Math.floor(rnd()*4)];
+    if (kind==="same" && pa===pb) clues.push({k:"same",a,b});
+    else if (kind==="near" && Math.abs(pa-pb)===1) clues.push({k:"near",a,b});
+    else if (kind==="left" && pa<pb) clues.push({k:"left",a,b});
+    else if (kind==="between"){ const m=pick(); if (m.c!==a.c && m.c!==b.c){ const pm=posOf(m.c,m.t); if (Math.abs(pm-pa)===1 && Math.abs(pm-pb)===1 && pa!==pb) clues.push({k:"between",a,b,m}); } }
+  }
+  const g = {C,P,sol,clues,
+    cand: Array.from({length:C},()=>Array.from({length:P},()=>new Set([...Array(P).keys()]))),
+    ans: Array.from({length:C},()=>Array(P).fill(null)),
+    used:new Set(), sel:null, hl:null, drawer:false, cat:0, cmode:"pictures"};
+  clues.filter(c=>c.k==="open").forEach(c=>{ g.ans[c.a.c][c.pos]=c.a.t; });
+  return g;
+}
+const emo = ({c,t}) => CATS[c].t[t][0];
+const nm  = ({c,t}) => CATS[c].t[t][1];
+const clueText = q => ({
+  open:()=>`${nm(q.a)} is in position ${q.pos+1}`,
+  near:()=>`${nm(q.a)} is next to ${nm(q.b)}`,
+  left:()=>`${nm(q.a)} is somewhere left of ${nm(q.b)}`,
+  same:()=>`${nm(q.a)} is in the same position as ${nm(q.b)}`,
+  between:()=>`${nm(q.m)} is right beside both ${nm(q.a)} and ${nm(q.b)}`,
+}[q.k])();
+const clueTiles = q => [q.a,q.b,q.m].filter(Boolean);
+
+/* ---------- state + actions (stand-ins for step/Action) ---------- */
+let G, SIZE="small", V=new URLSearchParams(location.search).get("variant") || "A";
+const sizes = {small:[3,4], large:[6,6]};
+const newGame = () => { seedv = 7; G = makeGame(...sizes[SIZE]); };
+function act(kind, t){
+  const {c,p} = G.sel, s = G.cand[c][p];
+  if (kind==="choose"){ G.ans[c][p]=t; G.sel=null; }          // choosing closes the modal
+  else if (kind==="hide"){ s.has(t) ? s.delete(t) : s.add(t); } // hide / restore toggles, modal stays open
+  else if (kind==="clear"){ G.ans[c][p]=null; }
+}
+const hlSet = () => new Set(G.hl===null ? [] : clueTiles(G.clues[G.hl]).map(x=>x.c+":"+x.t));
+
+/* ---------- renderers ---------- */
+const tb = (c,t,hl,extra="") => `<span class="tb ${hl.has(c+":"+t)?"hl":""} ${extra}">${CATS[c].t[t][0]}</span>`;
+function cellHTML(c,p,hl){
+  const a=G.ans[c][p], mc=Math.ceil(Math.sqrt(G.P));
+  const lab = a!==null ? `${CATS[c].n} position ${p+1}: ${nm({c,t:a})}` : `${CATS[c].n} position ${p+1}: ${G.cand[c][p].size} candidates`;
+  const hasHl = a!==null ? hl.has(c+":"+a) : [...G.cand[c][p]].some(t=>hl.has(c+":"+t));
+  let inner = a!==null ? tb(c,a,hl) : `<span class="sub" style="--mc:${mc}">${[...Array(G.P).keys()].map(t=>tb(c,t,hl,G.cand[c][p].has(t)?"":"hid")).join("")}</span>`;
+  return `<button class="cell ${a!==null?"done":""} ${hasHl&&G.hl!==null?"hlc":""}" data-cell="${c},${p}" aria-label="${lab}">${inner}</button>`;
+}
+function board(){
+  const hl=hlSet(), big=G.P>4, cellMin=big?84:76;
+  let h=`<div class="bscroll"><div class="board" style="--cf:${big?17:24}px;--dn:${big?44:52}px;grid-template-columns:34px repeat(${G.P},minmax(${cellMin}px,1fr))">`;
+  for (let c=0;c<G.C;c++){ h+=`<span class="catlab" aria-hidden="true">${CATS[c].t[0][0]}</span>`; for (let p=0;p<G.P;p++) h+=cellHTML(c,p,hl); }
+  return h+`</div></div>`;
+}
+function cluePic(q){
+  const t = x => `<span class="tb">${emo(x)}</span>`;
+  return {
+    open:   ()=>`<span class="cv">${t(q.a)}<span class="op">@${q.pos+1}</span></span>`,
+    near:   ()=>`<span class="cv">${t(q.a)}<span class="op">↔</span>${t(q.b)}</span>`,
+    left:   ()=>`<span class="cv">${t(q.a)}<span class="op">⇢</span>${t(q.b)}</span>`,
+    same:   ()=>`<span class="cv"><span class="stack">${t(q.a)}${t(q.b)}</span><span class="op">⇕</span></span>`,
+    between:()=>`<span class="cv">${t(q.a)}<span class="op">↔</span>${t(q.m)}<span class="op">↔</span>${t(q.b)}</span>`,
+  }[q.k]();
+}
+function clueCard(i){
+  const q=G.clues[i], u=G.used.has(i), m=G.cmode;
+  return `<div class="cc ${u?"used":""} ${G.hl===i?"hlc":""}">
+    <button class="cbody" data-hl="${i}" aria-pressed="${G.hl===i}" aria-label="Clue ${i+1}: ${clueText(q)}${u?" (used)":""}">
+      ${m!=="words"?cluePic(q):""}${m!=="pictures"?`<span class="cv"><span class="words">${clueText(q)}</span></span>`:""}</button>
+    <button class="cuse" data-used="${i}" aria-pressed="${u}" aria-label="Mark clue ${i+1} as used">${u?"☑":"☐"}</button></div>`;
+}
+const cluePanel = () => `<div class="cpanel">${G.clues.map((_,i)=>clueCard(i)).join("")}</div>`;
+function modal(){
+  if (!G.sel) return "";
+  const {c,p}=G.sel, cur=G.ans[c][p], oc = G.P>4?3:2;
+  const cands = [...Array(G.P).keys()].map(t=>{
+    const hid=!G.cand[c][p].has(t);
+    return `<div class="opt ${hid?"hid":""} ${cur===t?"cur":""}" data-swipe="${t}">
+      <span class="tb">${CATS[c].t[t][0]}</span>
+      <div class="obtns"><button data-act="choose,${t}" aria-label="Choose ${CATS[c].t[t][1]}">✓</button>
+      <button data-act="hide,${t}" aria-label="${hid?"Restore":"Hide"} ${CATS[c].t[t][1]}">${hid?"↺":"✕"}</button></div></div>`;
+  }).join("");
+  return `<div class="modal-bg" data-bg><div class="modal" role="dialog" aria-modal="true" aria-label="${CATS[c].n}, position ${p+1}">
+    <h2><span>${CATS[c].t[0][0]} ${CATS[c].n}, position ${p+1}</span><button data-close aria-label="Close">✕</button></h2>
+    <p class="hint">Swipe a tile right to choose it, left to hide it. Or use ✓ and ✕.</p>
+    <div class="opts" style="--oc:${oc}">${cands}</div>
+    ${cur!==null?`<button data-act="clear">Clear answer</button> `:""}<button data-close>Done</button></div></div>`;
+}
+
+/* ---------- variants ---------- */
+const VA = () => `<div class="note">A: board fills the screen; all clues open in one drawer.</div>${board()}
+  <div style="padding:0 10px"><button data-drawer aria-pressed="${G.drawer}">Clues (${G.clues.length-G.used.size} left) ${G.drawer?"▼":"▲"}</button></div>
+  ${G.drawer?`<div class="drawer">${cluePanel()}</div>`:""}`;
+const VB = () => `<div class="note">B: split screen. Board on top, every clue always visible below.</div>
+  <div class="split"><div class="top">${board()}</div><div class="bot">${cluePanel()}</div></div>`;
+function VC(){
+  const c=G.cat, hl=hlSet();
+  let h=`<div class="note">C: one category at a time, big tiles, clues below.</div><div class="tabs">`;
+  for (let k=0;k<G.C;k++){
+    const strip=G.ans[k].map(a=>a===null?"·":emo({c:k,t:a})).join("");
+    h+=`<button data-cat="${k}" aria-pressed="${k===c}" aria-label="${CATS[k].n}: ${G.ans[k].filter(a=>a!==null).length} of ${G.P} answered">${CATS[k].t[0][0]}<br><small>${strip}</small></button>`;
+  }
+  h+=`</div>`;
+  for (let p=0;p<G.P;p++){
+    const a=G.ans[c][p];
+    h+=`<div class="pos ${a!==null?"done":""}"><button class="head" data-cell="${c},${p}" aria-label="${CATS[c].n} position ${p+1}: ${a!==null?nm({c,t:a}):G.cand[c][p].size+" candidates"}">
+      <b>#${p+1}</b>${a!==null?tb(c,a,hl)+" "+nm({c,t:a}):"choose or hide…"}</button>
+      ${a===null?`<div class="row">${[...Array(G.P).keys()].map(t=>tb(c,t,hl,G.cand[c][p].has(t)?"":"hid")).join("")}</div>`:""}</div>`;
+  }
+  return h+cluePanel();
+}
+const VARS = {A:["Clue drawer",VA],B:["Split screen",VB],C:["One category",VC]};
+
+/* ---------- shell ---------- */
+function render(){
+  const keep = window.scrollY;
+  document.getElementById("app").innerHTML =
+    `<h1><span>PROTOTYPE v2 · ${G.C}×${G.P}</span>
+     <span class="grp"><button data-size="small" aria-pressed="${SIZE==="small"}">3×4</button><button data-size="large" aria-pressed="${SIZE==="large"}">6×6</button></span>
+     <span class="grp">Clues:<button data-cm="pictures" aria-pressed="${G.cmode==="pictures"}">🖼</button><button data-cm="words" aria-pressed="${G.cmode==="words"}">Aa</button><button data-cm="both" aria-pressed="${G.cmode==="both"}">both</button></span></h1>`
+    + VARS[V][1]() + modal();
+  document.getElementById("sw").innerHTML = `<button data-v="-1" aria-label="Previous variant">◀</button><span>${V} (${VARS[V][0]})</span><button data-v="1" aria-label="Next variant">▶</button>`;
+  window.scrollTo(0, keep);
+}
+document.addEventListener("click", e => {
+  if (e.target.dataset && e.target.dataset.bg!==undefined){ G.sel=null; return render(); } // click on the dimmed backdrop
+  const b = e.target.closest("button"); if (!b) return; const d = b.dataset;
+  if (d.size){ SIZE=d.size; newGame(); }
+  else if (d.v){ const k=Object.keys(VARS); V=k[(k.indexOf(V)+ +d.v+k.length)%k.length]; try{ history.replaceState(null,"","?variant="+V); }catch(_){ /* file:// pages can't rewrite the URL */ } G.drawer=false; }
+  else if (d.cell){ const [c,p]=d.cell.split(",").map(Number); G.sel={c,p}; if (V==="C") G.cat=c; }
+  else if (d.act){ const [k,t]=d.act.split(","); act(k, t===undefined?undefined:+t); }
+  else if (d.close!==undefined) G.sel=null;
+  else if (d.used!==undefined){ const i=+d.used; G.used.has(i)?G.used.delete(i):G.used.add(i); }
+  else if (d.hl!==undefined){ const i=+d.hl; G.hl = G.hl===i ? null : i; }
+  else if (d.cat) { G.cat=+d.cat; }
+  else if (d.cm) G.cmode=d.cm;
+  else if (d.drawer!==undefined) G.drawer=!G.drawer;
+  render();
+});
+/* swipe: right = choose, left = hide/restore. The ✓ ✕ buttons do the same, so a swipe is never the only way. */
+let sw=null;
+document.addEventListener("pointerdown", e => { const o=e.target.closest(".opt"); if (!o || e.target.closest("button")) return; sw={o,x:e.clientX,dx:0}; o.setPointerCapture(e.pointerId); });
+document.addEventListener("pointermove", e => { if(!sw) return; sw.dx=e.clientX-sw.x; sw.o.style.transform=`translateX(${sw.dx}px) rotate(${sw.dx/20}deg)`; sw.o.classList.toggle("right",sw.dx>50); sw.o.classList.toggle("left",sw.dx<-50); });
+document.addEventListener("pointerup", () => { if(!sw) return; const {o,dx}=sw; sw=null; o.style.transform=""; const t=+o.dataset.swipe;
+  if (dx>60){ act("choose",t); render(); } else if (dx<-60){ act("hide",t); render(); } else { o.classList.remove("right","left"); } });
+document.addEventListener("keydown", e => {
+  if (e.key==="Escape" && G.sel){ G.sel=null; render(); return; }
+  if ((e.key==="ArrowLeft"||e.key==="ArrowRight") && !G.sel && !e.target.matches("input,textarea,[contenteditable]")) document.querySelector(`#sw [data-v="${e.key==="ArrowLeft"?-1:1}"]`).click();
+});
+if (!VARS[V]) V="A";
+newGame(); render();
+</script>
+</body>
+</html>
