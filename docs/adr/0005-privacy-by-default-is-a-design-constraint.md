@@ -21,3 +21,15 @@ Sharing is opt-in, per feature, and the default is the most private choice. Cons
 - **Honest deletion.** "Delete everything" removes all local data, and tells the player what it can't reach, such as copies others already hold.
 - **No fingerprinting or cross-site tracking.** The game reads no device details beyond what play needs.
 - **Verifiable.** The code is open source, so these claims can be checked.
+
+## How we check
+
+Methods: **Test**, **Lint**, **Checklist**, **Player test**, **Intent** (see ADR 0001).
+
+- **Nothing leaves the device.** Test. A browser test records every network request in a full play session and fails on anything but same-origin loads of the app. A lint bans network APIs (`fetch`, XHR, WebSocket, beacons) outside one named module, which has no callers in the first release.
+- **No third-party requests.** Test. CI asserts a strict Content Security Policy and that no built file references an external origin.
+- **Unreadable settings mean the most private choice.** Test. Corrupt or missing settings produce the private defaults.
+- **Honest deletion.** Test that "delete everything" empties stored data. Checklist that the screen says what it can't reach.
+- **No fingerprinting.** Lint bans reading device details beyond what layout needs. Anything else is Checklist.
+- **Verifiable by reading the code.** Holds by being open source, with no separate check.
+- **Encryption, pseudonymous identity, opt-in telemetry and public records.** Intent, not applicable yet: nothing in the first release uses them. Real checks are added with the feature.

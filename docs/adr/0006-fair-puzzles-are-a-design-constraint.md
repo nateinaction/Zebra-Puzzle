@@ -15,3 +15,15 @@ This is a logic game. A puzzle that has two solutions, or that can only be finis
 - **Fail closed.** If generation can't produce a verified puzzle for the chosen settings, for example a restricted clue type leaves no unique puzzle, the generator returns a failure and the game says so. It never ships an unverified puzzle.
 - **Honest difficulty.** A puzzle's difficulty label describes the puzzle, so it can't be overclaimed (#5).
 - **Clues are never contradictory or redundant by accident.** The generator guarantees the fewest clues necessary (#4), so every clue the player sees is needed. "Needed" means technically necessary: no clue can be removed without breaking deduction. The generator guarantees that. It does not guarantee the true minimum, which is practical to prove only on small boards, so how close we get is measured and reported.
+
+## How we check
+
+Methods: **Test**, **Lint**, **Checklist**, **Player test**, **Intent** (see ADR 0001).
+
+- **Exactly one solution.** Test. An independent brute-force solver confirms it for generated puzzles.
+- **Solvable by deduction.** Test. Deduction rule set v1 solves every generated puzzle.
+- **Every clue is necessary.** Test. Removing any one clue leaves a puzzle the rule set can't solve.
+- **Fails closed.** Test. When no puzzle exists the generator returns a typed error, never an unverified puzzle.
+- **Identical output on native and wasm.** Test. Golden vectors run on both in CI.
+- **Close to the true minimum.** Measured and reported on small boards, not a pass/fail gate, as the ADR says.
+- **Honest difficulty.** Holds by construction while no label is recorded (see the difficulty ticket). Intent if labels are ever added.

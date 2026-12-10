@@ -17,3 +17,13 @@ A player's browser storage can be cleared, a device can be lost, and a server ca
 - **Loss is recoverable only with a copy.** Clearing browser storage doesn't have to mean losing everything if the player has exported. The game makes exporting easy and mentions it at sensible points, without nagging (ADR 0003). Data protected by a player-held key (ADR 0005) can't be recovered without that key, because we hold no spare. The game says so plainly when the player sets it up.
 - **Versioned formats.** Stored data and exports carry an explicit format version, so data written today stays readable. Puzzles are versioned by their generator version (#5). How long old versions stay supported is a longer conversation, tracked in #20.
 - **Identity belongs to the player.** Keys and any future identity are created and held by the player. Backup and recovery for players who don't want to manage keys is an open question for #5.
+
+## How we check
+
+Methods: **Test**, **Lint**, **Checklist**, **Player test**, **Intent** (see ADR 0001).
+
+- **Works with no service.** Test. A browser test blocks all network access after load, then plays a puzzle and exports.
+- **Anything exported can be imported.** Test. A round trip, and a test that wipes storage and imports the export.
+- **Old data stays readable.** Test. Golden export files for every released format version must still import.
+- **Open, documented format.** Test plus Checklist. The format is documented in the repository, and a test validates the golden files against its schema.
+- **Sync is the player's choice, servers hold nothing the player can't take, identity belongs to the player.** Intent, not applicable yet: the first release has no server, sync or keys. Real checks are added when one exists.

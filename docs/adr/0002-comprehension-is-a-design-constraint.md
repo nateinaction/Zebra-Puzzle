@@ -20,3 +20,15 @@ Teaching tools are always available and never forced. They can be dismissed, ski
 - **No hard-coded text.** Player-facing text is a translatable message, and the interface declares the language it is using, so screen readers pronounce it correctly. The mechanism is still to be chosen.
 - **Consistent terms.** The interface uses the words in `GLOSSARY.md`, so "clue" never becomes "hint" halfway through.
 - **No hidden state.** Hidden candidates and used clues are visible and reversible, so the player never has to hold them in their head.
+
+## How we check
+
+Methods: **Test**, **Lint**, **Checklist**, **Player test**, **Intent** (see ADR 0001).
+
+- **Every feature answers "how is this taught?"** Checklist. The pull request template asks, and a blank answer blocks the merge.
+- **No hard-coded text.** Test. A pseudo-locale run fails if any player-facing string is not from the message files.
+- **Every message exists in English and Spanish.** Test.
+- **Spanish preserves meaning.** Checklist. A fluent reader signs off, as decided in the text ticket, and the golden sentence per clue kind is checked.
+- **Consistent terms.** Lint. Words `GLOSSARY.md` tells us to avoid ("hint", "grid", "piece") fail in message files and UI strings.
+- **No hidden state.** Test. Hidden candidates and used clues are fields of `View`.
+- **A player who never saw the feature can use it correctly after the tool.** Player test, not a release gate, so it is Intent until it is run.
