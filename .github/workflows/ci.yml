@@ -31,7 +31,8 @@ jobs:
         run: nix develop --command cargo test -p zebra-core -p zebra-text -p zebra-data --target wasm32-unknown-unknown
 
   e2e:
-    runs-on: ubuntu-latest
+    # Playwright does not support the newest Ubuntu image yet.
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
