@@ -30,16 +30,31 @@ jobs:
       - name: Test wasm32
         run: nix develop --command cargo test -p zebra-core -p zebra-text -p zebra-data --target wasm32-unknown-unknown
 
-  e2e:
-    # Playwright does not support the newest Ubuntu image yet.
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
+  deny:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: DeterminateSystems/nix-installer-action@v16
       - uses: DeterminateSystems/magic-nix-cache-action@v8
-      - name: Build the page
-        run: nix develop --command bash -c 'cd crates/web && trunk build --release'
+      - name: Licences, advisories, bans and sources
+        run: nix develop --command cargo deny check
+
+  site:
+    # Playwright does not support the newest Ubuntu image yet.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: DeterminateSystems/nix-installer-action@v16
+      - uses: DeterminateSystems/magic-nix-cache-action@v8
+      - name: Build the site
+        run: nix build .#site -L
+      - name: Building again gives identical output
+        run: nix build .#site --rebuild
+      - name: Size report and budget
+        run: |
+          ./scripts/size-report.sh result size-budget.txt | tee -a "$GITHUB_STEP_SUMMARY"
       # The browser steps use the runner's own Node, outside the Nix shell,
       # so the browser finds the system libraries it needs.
       - uses: actions/setup-node@v4
@@ -47,9 +62,9 @@ jobs:
           node-version: 22
       - name: Install the browser
         run: cd e2e && npm ci && npx playwright install --with-deps chromium
-      - name: Browser checks
+      - name: Browser checks against the built site
         run: |
-          python3 -m http.server 8765 --bind 127.0.0.1 --directory crates/web/dist &
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory result &
           server=$!
           sleep 2
           (cd e2e && node play.mjs) ; status=$?

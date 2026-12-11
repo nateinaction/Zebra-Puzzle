@@ -7,18 +7,19 @@ const base = process.env.BASE_URL ?? 'http://127.0.0.1:8765';
 const browser = await chromium.launch();
 const results = [];
 async function check(name, fn) {
-  const page = await browser.newPage();
+  const context = await browser.newContext();
+  const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   try {
-    await fn(page);
+    await fn(page, context);
     assert.deepEqual(errors, [], 'page errors');
     results.push(`ok   ${name}`);
   } catch (e) {
     results.push(`FAIL ${name}\n     ${e.message}`);
     process.exitCode = 1;
   } finally {
-    await page.close();
+    await context.close();
   }
 }
 
@@ -707,6 +708,58 @@ await check('the first warning brings its own tip, which can be dismissed for go
   await page.goto(`${base}/?${settings}&failure=warning`);
   await page.waitForSelector('[role=grid]');
   assert.equal(await page.locator('[data-note=first-warning]').count(), 0);
+});
+
+await check('the page works under its Content Security Policy and talks only to its own server', async (page) => {
+  const violations = [];
+  const foreign = [];
+  await page.addInitScript(() => {
+    window.__csp = [];
+    document.addEventListener('securitypolicyviolation', (e) => window.__csp.push(`${e.violatedDirective} ${e.blockedURI}`));
+  });
+  page.on('console', (m) => { if (/Content Security Policy|Refused to/.test(m.text())) violations.push(m.text()); });
+  page.on('request', (r) => {
+    const url = new URL(r.url());
+    if (!['data:', 'blob:'].includes(url.protocol) && url.origin !== new URL(base).origin) foreign.push(r.url());
+  });
+  const csp = (await (await page.request.get(`${base}/index.html`)).text()).match(/Content-Security-Policy"\s+content="([^"]+)"/);
+  if (!csp) return; // the development build has no policy; only the real site is checked
+  await page.goto(`${base}/?${settings}&failure=warning`);
+  await page.waitForSelector('[role=grid]');
+  await page.locator('[data-state=open] button.cand[data-status=candidate]').first().click();
+  await page.locator('#pop-primary').click();
+  await page.getByRole('button', { name: 'Español' }).click();
+  await page.locator('#help-board').click();
+  await page.goto(`${base}/`);
+  await page.locator('#data summary').click();
+  assert.deepEqual(await page.evaluate(() => window.__csp), []);
+  assert.deepEqual(violations, []);
+  assert.deepEqual(foreign, []);
+});
+
+await check('after one visit the game reloads and plays offline', async (page, context) => {
+  const probe = await page.request.get(`${base}/sw.js`);
+  if (!probe.ok()) return; // the development build has no service worker
+  await page.goto(`${base}/`);
+  await page.getByRole('heading', { name: 'New puzzle' }).waitFor();
+  // Wait for the worker to take over and fill its cache.
+  await page.waitForFunction(async () => {
+    const reg = await navigator.serviceWorker.ready;
+    const keys = await caches.keys();
+    const files = keys.length ? await (await caches.open(keys[0])).keys() : [];
+    return Boolean(reg.active) && files.length >= 6;
+  });
+  await page.reload();
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  await context.setOffline(true);
+  await page.goto(`${base}/?${settings}&failure=warning`);
+  await page.waitForSelector('[role=grid]');
+  await page.locator('[data-state=open] button.cand[data-status=candidate]').first().click();
+  await page.locator('#pop-primary').click();
+  await page.locator('.announcer p').first().waitFor();
+  await page.goto(`${base}/`);
+  await page.getByRole('heading', { name: 'New puzzle' }).waitFor();
+  await context.setOffline(false);
 });
 
 console.log(results.join('\n'));

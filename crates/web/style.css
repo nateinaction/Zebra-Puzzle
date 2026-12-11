@@ -154,6 +154,11 @@ input:focus, form button:focus { outline: 3px solid var(--focus); outline-offset
 .note button { font: inherit; padding: 4px 12px; min-height: 2.25rem; background: var(--cell); color: var(--fg); border: 2px solid var(--fg); cursor: pointer; }
 .toolbar a { color: var(--fg); font-weight: 600; }
 @media (max-width: 600px) { .explainer { left: 8px; right: 8px; } }
+
+/* Candidate columns by count (no inline styles, so a strict CSP can forbid them). */
+.candidates[data-cols="1"] { --cols: 1; }
+.candidates[data-cols="2"] { --cols: 2; }
+.candidates[data-cols="3"] { --cols: 3; }
 /* Every cell is as big as an open cell, so answering one does not change the
    layout and the same position lines up across categories. The header takes
    two lines so wrapped names do not push a column out of line. */

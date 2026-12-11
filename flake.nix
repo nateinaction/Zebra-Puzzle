@@ -19,7 +19,80 @@
         };
         # Pinned by rust-toolchain.toml so CI and the dev shell agree.
         rust = pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml;
+        rustPlatform = pkgs.makeRustPlatform {
+          cargo = rust;
+          rustc = rust;
+        };
+        # The static site: built from the locked sources with no network, so
+        # building twice gives the same bytes.
+        site = rustPlatform.buildRustPackage {
+          pname = "zebra-site";
+          version = "0.0.0";
+          src = pkgs.lib.fileset.toSource {
+            root = ./.;
+            fileset = pkgs.lib.fileset.unions [
+              ./Cargo.toml
+              ./Cargo.lock
+              ./clippy.toml
+              ./rust-toolchain.toml
+              ./crates
+              ./site
+            ];
+          };
+          cargoLock.lockFile = ./Cargo.lock;
+          nativeBuildInputs = [ pkgs.wasm-bindgen-cli pkgs.binaryen pkgs.perl ];
+          doCheck = false;
+          auditable = false;
+          dontCargoInstall = true;
+          buildPhase = ''
+            runHook preBuild
+            # cargo's source copy lives in a randomly named build directory, and
+            # a dependency hashes its manifest path into the binary. Point cargo
+            # at the immutable vendor directory in the store instead.
+            mkdir -p "$NIX_BUILD_TOP/cargo-home"
+            sed "s|$NIX_BUILD_TOP/cargo-vendor-dir|$cargoDeps|g" "$NIX_BUILD_TOP/.cargo/config.toml" \
+              > "$NIX_BUILD_TOP/cargo-home/config.toml"
+            export CARGO_HOME="$NIX_BUILD_TOP/cargo-home"
+            # The sandbox's build directory has a random name; keep it out of
+            # the binary's embedded source paths so two builds match.
+            export RUSTFLAGS="--remap-path-prefix=$NIX_BUILD_TOP=/build"
+            # Some dependencies draw random constants at compile time; a fixed
+            # seed makes them the same every build.
+            export CONST_RANDOM_SEED=zebra-puzzle-site
+            # Build from the source's store path, whose name depends only on its
+            # contents, so manifest paths (which a dependency hashes) are stable.
+            cargo build --release --frozen --target wasm32-unknown-unknown \
+              --manifest-path "$src/Cargo.toml" --target-dir target \
+              -p zebra-web --bin zebra-web
+            # A dependency names one export after a hash of a build path. It only
+            # labels code for wasm splitting, which this site does not use, so
+            # pin it to a constant and the output is the same on every machine.
+            perl -pi -e 's/(_WASM_SPLIT_MARKER_)[0-9a-f]{16}/''${1}0000000000000000/g' \
+              target/wasm32-unknown-unknown/release/zebra-web.wasm
+            wasm-bindgen --target web --no-typescript --out-dir out \
+              target/wasm32-unknown-unknown/release/zebra-web.wasm
+            # Only the features rustc emits for wasm32, not every experimental one.
+            wasm-opt -Oz \
+              --enable-bulk-memory --enable-sign-ext --enable-nontrapping-float-to-int \
+              --enable-reference-types --enable-multivalue --enable-mutable-globals \
+              -o out/zebra-web_bg.opt.wasm out/zebra-web_bg.wasm
+            mv out/zebra-web_bg.opt.wasm out/zebra-web_bg.wasm
+            runHook postBuild
+          '';
+          installPhase = ''
+            runHook preInstall
+            mkdir -p $out
+            cp site/index.html site/start.js site/_headers $out/
+            cp crates/web/style.css $out/style.css
+            cp out/zebra-web.js out/zebra-web_bg.wasm $out/
+            version=$(cat $out/index.html $out/start.js $out/style.css $out/zebra-web.js $out/zebra-web_bg.wasm | sha256sum | cut -c1-16)
+            sed "s/__VERSION__/$version/" site/sw.js > $out/sw.js
+            runHook postInstall
+          '';
+        };
       in {
+        packages.site = site;
+        packages.default = site;
         devShells.default = pkgs.mkShell {
           packages = [
             rust

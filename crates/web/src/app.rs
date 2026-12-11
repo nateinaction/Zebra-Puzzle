@@ -600,7 +600,7 @@ fn Game(
                 on:focusin=move |_| cursor.set((r, c))
             >
                 <div class="answer" hidden=move || answer().is_none()>{answer_view}</div>
-                <div class="candidates" role="group" style=format!("--cols:{columns}") hidden=move || answer().is_some()>{candidates}</div>
+                <div class="candidates" role="group" data-cols=columns hidden=move || answer().is_some()>{candidates}</div>
                 <Show when=move || popover_here().is_some()>
                     <div
                         role="dialog"

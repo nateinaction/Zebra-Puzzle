@@ -1,0 +1,38 @@
+# Publishes the built site to GitHub Pages. Manual only: nothing is published
+# until someone runs this workflow, and Pages must be enabled for the repository
+# first (Settings > Pages > Source: GitHub Actions).
+name: deploy
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: DeterminateSystems/nix-installer-action@v16
+      - uses: DeterminateSystems/magic-nix-cache-action@v8
+      - name: Build the site
+        run: nix build .#site -L
+      - name: Check the build is reproducible
+        run: nix build .#site --rebuild
+      - name: Collect the files
+        run: cp -rL result _site
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4
