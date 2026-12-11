@@ -7,10 +7,12 @@ pub mod clue;
 pub mod deduce;
 pub mod generate;
 pub mod grid;
+pub mod language;
 pub mod params;
 pub mod play;
 pub mod puzzle;
 pub mod solver;
+pub mod tiles;
 pub mod verify;
 
 #[cfg(test)]
