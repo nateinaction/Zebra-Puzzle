@@ -1,0 +1,186 @@
+//! The five clue kinds and their exact meaning.
+
+use crate::grid::{Board, Tile};
+
+/// A rule that limits where tiles can go.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Clue {
+    /// The two tiles are in adjacent positions.
+    Near(Tile, Tile),
+    /// `left` is somewhere to the left of `right`, at any distance.
+    Directional {
+        /// The tile that is further left.
+        left: Tile,
+        /// The tile that is further right.
+        right: Tile,
+    },
+    /// The two tiles, of different categories, share a position.
+    Vertical(Tile, Tile),
+    /// `middle` is exactly one position from each of `a` and `b`, which
+    /// therefore sit on opposite sides of it.
+    Between {
+        /// The tile in the middle.
+        middle: Tile,
+        /// One neighbour.
+        a: Tile,
+        /// The other neighbour.
+        b: Tile,
+    },
+    /// The tile is revealed at `position` from the start.
+    Open {
+        /// The revealed tile.
+        tile: Tile,
+        /// Where it sits.
+        position: u8,
+    },
+}
+
+impl Clue {
+    /// Judges the clue given where tiles sit.
+    ///
+    /// `place` returns a tile's position, or `None` if it is not placed yet.
+    /// The answer is `None` while any tile the clue mentions is unplaced.
+    pub fn eval(&self, place: impl Fn(Tile) -> Option<u8>) -> Option<bool> {
+        match *self {
+            Self::Near(a, b) => Some(place(a)?.abs_diff(place(b)?) == 1),
+            Self::Directional { left, right } => Some(place(left)? < place(right)?),
+            Self::Vertical(a, b) => Some(place(a)? == place(b)?),
+            Self::Between { middle, a, b } => {
+                let (m, pa, pb) = (place(middle)?, place(a)?, place(b)?);
+                Some(m.abs_diff(pa) == 1 && m.abs_diff(pb) == 1 && pa != pb)
+            }
+            Self::Open { tile, position } => Some(place(tile)? == position),
+        }
+    }
+
+    /// True when every tile exists on `board`, the tiles a clue relates are
+    /// distinct, and a Vertical clue spans two categories.
+    #[must_use]
+    pub fn is_well_formed(&self, board: Board) -> bool {
+        let exists = |t: Tile| t.category < board.categories() && t.index < board.positions();
+        match *self {
+            Self::Near(a, b) | Self::Directional { left: a, right: b } => {
+                exists(a) && exists(b) && a != b
+            }
+            Self::Vertical(a, b) => exists(a) && exists(b) && a.category != b.category,
+            Self::Between { middle, a, b } => {
+                exists(middle) && exists(a) && exists(b) && middle != a && middle != b && a != b
+            }
+            Self::Open { tile, position } => exists(tile) && position < board.positions(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Clue;
+    use crate::grid::Grid;
+    use crate::testing::{board, tile};
+
+    // Row 0: tiles 0,1,2,3 at positions 0..4. Row 1: positions of tiles are
+    // 2,0,3,1 (cells hold the tile at each position).
+    fn grid() -> Grid {
+        Grid::new(board(2, 4), vec![vec![0, 1, 2, 3], vec![1, 3, 0, 2]]).expect("valid")
+    }
+
+    fn holds(c: Clue) -> Option<bool> {
+        let g = grid();
+        c.eval(|t| g.position_of(t))
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn near_means_adjacent_in_either_order() {
+        assert_eq!(holds(Clue::Near(tile(0, 0), tile(0, 1))), Some(true));
+        assert_eq!(holds(Clue::Near(tile(0, 1), tile(0, 0))), Some(true));
+        assert_eq!(holds(Clue::Near(tile(0, 0), tile(0, 2))), Some(false));
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn directional_means_strictly_left_at_any_distance() {
+        let left = |a, b| Clue::Directional { left: a, right: b };
+        assert_eq!(holds(left(tile(0, 0), tile(0, 3))), Some(true));
+        assert_eq!(holds(left(tile(0, 3), tile(0, 0))), Some(false));
+        assert_eq!(holds(left(tile(0, 1), tile(0, 1))), Some(false));
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn vertical_means_same_position() {
+        // Tile (1,1) is at position 0 and tile (0,0) is at position 0.
+        assert_eq!(holds(Clue::Vertical(tile(0, 0), tile(1, 1))), Some(true));
+        assert_eq!(holds(Clue::Vertical(tile(0, 0), tile(1, 0))), Some(false));
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn between_means_one_step_from_each_on_opposite_sides() {
+        let between = |m, a, b| Clue::Between { middle: m, a, b };
+        assert_eq!(
+            holds(between(tile(0, 1), tile(0, 0), tile(0, 2))),
+            Some(true)
+        );
+        assert_eq!(
+            holds(between(tile(0, 1), tile(0, 2), tile(0, 0))),
+            Some(true)
+        );
+        assert_eq!(
+            holds(between(tile(0, 1), tile(0, 0), tile(0, 3))),
+            Some(false)
+        );
+        // Two neighbours that coincide are not on opposite sides.
+        assert_eq!(
+            holds(between(tile(0, 1), tile(0, 0), tile(0, 0))),
+            Some(false)
+        );
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn open_means_tile_at_position() {
+        assert_eq!(
+            holds(Clue::Open {
+                tile: tile(0, 2),
+                position: 2
+            }),
+            Some(true)
+        );
+        assert_eq!(
+            holds(Clue::Open {
+                tile: tile(0, 2),
+                position: 1
+            }),
+            Some(false)
+        );
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn an_unplaced_tile_leaves_the_clue_undecided() {
+        let only_row_zero = |t: crate::grid::Tile| (t.category == 0).then_some(t.index);
+        let clue = Clue::Vertical(tile(0, 0), tile(1, 0));
+        assert_eq!(clue.eval(only_row_zero), None);
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn malformed_clues_are_recognised() {
+        let b = board(3, 4);
+        assert!(Clue::Near(tile(0, 0), tile(1, 0)).is_well_formed(b));
+        assert!(!Clue::Near(tile(0, 0), tile(0, 0)).is_well_formed(b));
+        assert!(!Clue::Near(tile(3, 0), tile(0, 0)).is_well_formed(b));
+        assert!(!Clue::Vertical(tile(0, 0), tile(0, 1)).is_well_formed(b));
+        assert!(!Clue::Between {
+            middle: tile(0, 0),
+            a: tile(0, 1),
+            b: tile(0, 1)
+        }
+        .is_well_formed(b));
+        assert!(!Clue::Open {
+            tile: tile(0, 0),
+            position: 4
+        }
+        .is_well_formed(b));
+    }
+}
