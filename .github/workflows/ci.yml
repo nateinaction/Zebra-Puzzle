@@ -29,3 +29,24 @@ jobs:
         run: nix develop --command cargo test --workspace
       - name: Test wasm32
         run: nix develop --command cargo test -p zebra-core -p zebra-text --target wasm32-unknown-unknown
+
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: DeterminateSystems/nix-installer-action@v16
+      - uses: DeterminateSystems/magic-nix-cache-action@v8
+      - name: Build the page
+        run: nix develop --command bash -c 'cd crates/web && trunk build --release'
+      - name: Install the browser
+        run: nix develop --command bash -c 'cd e2e && npm ci && npx playwright install --with-deps chromium'
+      - name: Browser checks
+        run: |
+          nix develop --command bash -c '
+            python3 -m http.server 8765 --bind 127.0.0.1 --directory crates/web/dist &
+            server=$!
+            sleep 2
+            (cd e2e && node play.mjs) ; status=$?
+            kill $server
+            exit $status'

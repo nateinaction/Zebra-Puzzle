@@ -1,0 +1,6 @@
+//! The browser front end. It reads the world, calls the core and writes the
+//! result back; the rules live in `zebra-core`.
+
+pub mod app;
+pub mod config;
+pub mod game;

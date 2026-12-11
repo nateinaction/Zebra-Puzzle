@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/core", "crates/terminal", "crates/text"]
+members = ["crates/core", "crates/terminal", "crates/text", "crates/web"]
 
 [workspace.package]
 edition = "2021"
@@ -22,3 +22,9 @@ expect_used = "deny"
 panic = "deny"
 indexing_slicing = "deny"
 float_arithmetic = "deny"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"

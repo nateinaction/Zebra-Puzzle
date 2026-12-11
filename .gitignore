@@ -6,3 +6,4 @@ images/.DS_Store
 javascript/game-board.js
 /target
 .direnv
+dist/
