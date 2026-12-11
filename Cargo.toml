@@ -11,6 +11,7 @@ publish = false
 # a written reason at the site.
 [workspace.lints.rust]
 unsafe_code = "forbid"
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
 missing_docs = "warn"
 unreachable_pub = "warn"
 

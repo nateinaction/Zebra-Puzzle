@@ -1,0 +1,7 @@
+# Maximum gzip size in bytes for each built file. Set after the first
+# measurement of the finished game (see the PR that introduced it): the
+# measured size plus about 10%, rounded up to the next 5 KB. Raise a number only
+# in a change that says why.
+zebra-web_bg.wasm 305000
+zebra-web.js 10000
+style.css 5000

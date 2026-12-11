@@ -7,3 +7,4 @@ javascript/game-board.js
 /target
 .direnv
 dist/
+result
