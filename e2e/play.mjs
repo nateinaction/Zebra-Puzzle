@@ -557,6 +557,9 @@ await onPhone('rotating keeps focus and reading order, and the arrows follow the
   const c = await at('cell-1-0');
   assert.ok(Math.abs(a.x - b.x) < 2 && b.y > a.y, 'positions run down in portrait');
   assert.ok(Math.abs(a.y - c.y) < 2 && c.x > a.x, 'categories run across in portrait');
+  // Every cell is the same size, so positions line up across categories.
+  const sizes = await page.$$eval('[role=gridcell]', (cs) => cs.map((c) => { const r = c.getBoundingClientRect(); return `${Math.round(r.width)}x${Math.round(r.height)}`; }));
+  assert.equal(new Set(sizes).size, 1, `cell sizes differ: ${[...new Set(sizes)].join(' ')}`);
   await page.locator('#cell-0-0').focus();
   await page.keyboard.press('ArrowDown');
   assert.equal(await page.evaluate(() => document.activeElement.id), 'cell-0-1');
