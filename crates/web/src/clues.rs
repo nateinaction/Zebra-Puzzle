@@ -11,6 +11,10 @@ use leptos::prelude::*;
 use zebra_core::clue::Clue;
 use zebra_core::grid::Tile;
 
+use crate::i18n::I18n;
+use crate::teach::Topic;
+use crate::teach_view::HelpButton;
+
 /// The five kinds of clue, in the order the panel groups them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -57,6 +61,18 @@ impl Kind {
             Self::Vertical => "vertical",
             Self::Between => "between",
             Self::Open => "open",
+        }
+    }
+
+    /// The help topic that explains this kind.
+    #[must_use]
+    pub const fn topic(self) -> Topic {
+        match self {
+            Self::Near => Topic::Near,
+            Self::Directional => Topic::Directional,
+            Self::Vertical => Topic::Vertical,
+            Self::Between => Topic::Between,
+            Self::Open => Topic::Open,
         }
     }
 
@@ -188,6 +204,10 @@ pub fn Panel<S>(
     broken: RwSignal<Option<usize>>,
     /// Looks up an interface message.
     say: S,
+    /// The open explanation, shared across the page.
+    open: RwSignal<Option<Topic>>,
+    /// The language in force.
+    i18n: I18n,
 ) -> impl IntoView
 where
     S: Fn(&str) -> String + Copy + Send + Sync + 'static,
@@ -209,7 +229,7 @@ where
                 .collect_view();
             view! {
                 <section class="clue-group">
-                    <h3>{move || say(kind.message())}</h3>
+                    <h3>{move || say(kind.message())}<HelpButton topic=kind.topic() open i18n /></h3>
                     <ul>{cards}</ul>
                 </section>
             }

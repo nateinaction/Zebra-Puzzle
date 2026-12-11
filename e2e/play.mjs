@@ -604,5 +604,107 @@ await onPhone('the tile popover is a sheet that is fully visible, labelled and e
   await page.locator('.announcer p').first().waitFor();
 });
 
+await check('the How to play page explains every topic with a sentence, a picture and text', async (page) => {
+  await page.goto(`${base}/`);
+  await page.getByRole('link', { name: 'How to play' }).click();
+  await page.getByRole('heading', { name: 'How to play', level: 1 }).waitFor();
+  const topics = await page.locator('.explain-body').count();
+  assert.equal(topics, 8);
+  for (const topic of ['goal', 'board', 'near', 'directional', 'vertical', 'between', 'open', 'failure']) {
+    const body = page.locator(`.explain-body[data-topic=${topic}]`);
+    assert.ok((await body.locator('h3').textContent()).length > 0, `${topic} title`);
+    assert.ok((await body.locator('.explain-text').textContent()).length > 20, `${topic} sentence`);
+    assert.ok((await body.locator('.example-sentence').textContent()).length > 10, `${topic} example text`);
+    assert.ok((await body.locator('.picture, .strip').count()) > 0, `${topic} picture`);
+  }
+  // A clue example reads as a real clue sentence, and a worked arrangement follows it.
+  const near = page.locator('.explain-body[data-topic=near]');
+  assert.equal(await near.locator('.example-sentence').textContent(), 'The dog is next to the cat.');
+  assert.match(await near.locator('.example-arrangement').textContent(), /dog: position 2; cat: position 3/);
+  // In Spanish the same example is in Spanish.
+  await page.getByRole('button', { name: 'Español' }).click();
+  assert.equal(await near.locator('.example-sentence').textContent(), 'El perro está al lado del gato.');
+  await page.getByRole('link', { name: 'Volver al juego' }).click();
+  await page.getByRole('heading', { name: 'Nuevo rompecabezas' }).waitFor();
+});
+
+await check('a ? opens its explanation, takes focus, and gives it back on Escape or Close', async (page) => {
+  await page.goto(`${base}/?${settings}&failure=warning`);
+  await page.waitForSelector('.clue-group');
+  const button = page.locator('.clue-group .help').first();
+  const id = await button.getAttribute('id');
+  const label = await button.getAttribute('aria-label');
+  assert.match(label, /^Help: .+/);
+  await button.focus();
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog');
+  await dialog.waitFor();
+  await page.waitForFunction(() => document.activeElement?.id === 'explain-close');
+  const title = await dialog.getByRole('heading').textContent();
+  assert.equal(label, `Help: ${title}`);
+  assert.ok((await dialog.locator('.example-sentence').textContent()).endsWith('.'));
+  assert.ok((await dialog.locator('.picture, .strip').count()) > 0);
+  await page.keyboard.press('Escape');
+  await page.waitForFunction((want) => document.activeElement?.id === want, id);
+  assert.equal(await page.getByRole('dialog').count(), 0);
+  await page.locator('#help-board').click();
+  await page.locator('#explain-close').click();
+  await page.waitForFunction(() => document.activeElement?.id === 'help-board');
+});
+
+await check('failure options and given positions are explained where they are chosen', async (page) => {
+  await page.goto(`${base}/`);
+  await page.locator('#help-failure').click();
+  await page.getByRole('dialog').waitFor();
+  assert.match(await page.getByRole('dialog').textContent(), /stays that way until the puzzle ends/);
+  await page.keyboard.press('Escape');
+  await page.locator('#help-open').click();
+  assert.equal(await page.getByRole('dialog').getByRole('heading').textContent(), 'Given position');
+});
+
+await check('first-sight tips show once, do not block play, stay dismissed, and can be reset', async (page) => {
+  await page.goto(`${base}/?${settings}&failure=warning`);
+  const board = page.locator('[data-note=first-board]');
+  await board.waitFor();
+  assert.equal(await page.locator('[data-note=first-warning]').count(), 0);
+  // Non-blocking: play carries on with the tip showing, and focus is not taken.
+  assert.notEqual(await page.evaluate(() => document.activeElement?.closest('[role=note]') !== null), true);
+  await page.locator('[data-state=open] button.cand[data-status=candidate]').first().click();
+  await page.locator('#pop-primary').click();
+  await page.locator('.message').filter({ hasText: /./ }).first().waitFor();
+  await board.getByRole('button', { name: 'Got it' }).click();
+  await page.goto(`${base}/?${settings}&failure=warning`);
+  await page.waitForSelector('[role=grid]');
+  assert.equal(await page.locator('[data-note=first-board]').count(), 0);
+  await openData(page);
+  await page.locator('#tips-reset').click();
+  await page.getByText('The tips will show again.').waitFor();
+  await page.goto(`${base}/?${settings}&failure=warning`);
+  await page.locator('[data-note=first-board]').waitFor();
+});
+
+await check('the first warning brings its own tip, which can be dismissed for good', async (page) => {
+  const rows = await (async () => {
+    const other = await browser.newPage();
+    try { return await loseAndRead(other); } finally { await other.close(); }
+  })();
+  await page.goto(`${base}/?${settings}&failure=warning`);
+  await page.waitForSelector('[role=grid]');
+  assert.equal(await page.locator('[data-note=first-warning]').count(), 0);
+  const cell = page.locator('[data-state=open]').first();
+  const [, r, c] = (await cell.getAttribute('id')).split('-').map(Number);
+  const labels = await cell.locator('button.cand[data-status=candidate]').evaluateAll((bs) => bs.map((b) => b.getAttribute('aria-label')));
+  const wrong = labels.find((l) => !l.startsWith(`${rows[r][c]},`));
+  await cell.locator(`button[aria-label="${wrong}"]`).click();
+  await page.locator('#pop-primary').click();
+  const tip = page.locator('[data-note=first-warning]');
+  await tip.waitFor();
+  await tip.getByRole('button', { name: 'Got it' }).click();
+  assert.equal(await tip.count(), 0);
+  await page.goto(`${base}/?${settings}&failure=warning`);
+  await page.waitForSelector('[role=grid]');
+  assert.equal(await page.locator('[data-note=first-warning]').count(), 0);
+});
+
 console.log(results.join('\n'));
 await browser.close();

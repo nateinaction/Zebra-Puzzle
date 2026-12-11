@@ -14,12 +14,14 @@ use zebra_core::generate::generate;
 use zebra_core::grid::Tile;
 use zebra_core::params::Params;
 use zebra_core::play::{Action, CellContent, CellId, Failure, Outcome, Play, Status};
-use zebra_core::tiles::{builtin, draw_families, Art, Color, Family, Name, Shape};
+use zebra_core::tiles::{builtin, draw_families, Family, Name};
 
 use zebra_data::{record, ClueView, GameResult, PlayerData};
 
+use crate::art::art_view;
 use crate::clues::{self, Mode};
 use crate::config::{parse_query, seed_hex, Config};
+use crate::dom::{focus_id, focus_soon, is_portrait};
 use crate::game::{
     candidate_id, cell_id, cell_state, parse_id, step_cell, tile_status, Focused, TileStatus,
 };
@@ -27,6 +29,8 @@ use crate::i18n::{initial_language, I18n, Texts};
 use crate::setup_screen::SetupScreen;
 use crate::sound::{self, Cue};
 use crate::storage::{self, commit, Notice};
+use crate::teach::{Topic, NOTE_BOARD, NOTE_WARNING};
+use crate::teach_view::{Explainer, HelpButton, HelpPage, Note};
 use crate::toolbar::{apply_to_document, Toolbar};
 
 /// Everything chosen before the first frame.
@@ -104,81 +108,22 @@ pub fn App() -> impl IntoView {
     };
     let i18n = I18n::new(texts, lang);
     apply_to_document(i18n, data);
-    let page = if query.trim_start_matches('?').is_empty() {
-        view! { <SetupScreen i18n data notice /> }.into_any()
+    let open = RwSignal::new(None::<Topic>);
+    let wants_help = query
+        .trim_start_matches('?')
+        .split('&')
+        .any(|p| p == "help=1");
+    let page = if wants_help {
+        view! { <HelpPage i18n /> }.into_any()
+    } else if query.trim_start_matches('?').is_empty() {
+        view! { <SetupScreen i18n data notice help=open /> }.into_any()
     } else {
         match setup(&enabled) {
-            Ok(setup) => view! { <Game setup i18n data notice /> }.into_any(),
+            Ok(setup) => view! { <Game setup i18n data notice open /> }.into_any(),
             Err(e) => view! { <p role="alert">{e}</p> }.into_any(),
         }
     };
-    view! { <Toolbar i18n data notice />{page} }.into_any()
-}
-
-/// True while the screen is taller than it is wide, when the board is turned.
-fn is_portrait() -> bool {
-    web_sys::window()
-        .and_then(|w| w.match_media("(orientation: portrait)").ok().flatten())
-        .is_some_and(|m| m.matches())
-}
-
-fn focus_id(id: &str) {
-    let found = web_sys::window()
-        .and_then(|w| w.document())
-        .and_then(|d| d.get_element_by_id(id))
-        .and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok());
-    if let Some(element) = found {
-        // A failed focus leaves focus where it was, which is the safe place.
-        let _ = element.focus();
-    }
-}
-
-/// Focus once the DOM has caught up with the state change.
-fn focus_soon(id: String) {
-    set_timeout(move || focus_id(&id), Duration::from_millis(0));
-}
-
-fn art_view(art: &Art) -> AnyView {
-    match art {
-        Art::Emoji(glyph) => {
-            view! { <span class="emoji" aria-hidden="true">{glyph.clone()}</span> }.into_any()
-        }
-        Art::Shape(shape, color) => shape_view(*shape, *color),
-    }
-}
-
-fn shape_view(shape: Shape, color: Color) -> AnyView {
-    let class = format!("shape {}", color_class(color));
-    let body = match shape {
-        Shape::Circle => view! { <circle cx="12" cy="12" r="9" /> }.into_any(),
-        Shape::Square => view! { <rect x="3" y="3" width="18" height="18" /> }.into_any(),
-        Shape::Triangle => view! { <polygon points="12,3 21,20 3,20" /> }.into_any(),
-        Shape::Diamond => view! { <polygon points="12,2 22,12 12,22 2,12" /> }.into_any(),
-        Shape::Pentagon => {
-            view! { <polygon points="12,2 22,9.5 18.5,21 5.5,21 2,9.5" /> }.into_any()
-        }
-        Shape::Hexagon => view! { <polygon points="7,3 17,3 22,12 17,21 7,21 2,12" /> }.into_any(),
-        Shape::Star => view! {
-            <polygon points="12,2 14.9,8.6 22,9.3 16.6,14 18.2,21 12,17.3 5.8,21 7.4,14 2,9.3 9.1,8.6" />
-        }
-        .into_any(),
-        Shape::Cross => view! {
-            <polygon points="9,2 15,2 15,9 22,9 22,15 15,15 15,22 9,22 9,15 2,15 2,9 9,9" />
-        }
-        .into_any(),
-    };
-    view! { <svg class=class viewBox="0 0 24 24" aria-hidden="true">{body}</svg> }.into_any()
-}
-
-const fn color_class(color: Color) -> &'static str {
-    match color {
-        Color::Red => "red",
-        Color::Blue => "blue",
-        Color::Green => "green",
-        Color::Orange => "orange",
-        Color::Purple => "purple",
-        Color::Yellow => "yellow",
-    }
+    view! { <Toolbar i18n data notice />{page}<Explainer open i18n /> }.into_any()
 }
 
 /// What the popover is open for.
@@ -209,6 +154,7 @@ fn Game(
     i18n: I18n,
     data: RwSignal<PlayerData>,
     notice: RwSignal<Option<Notice>>,
+    open: RwSignal<Option<Topic>>,
 ) -> impl IntoView {
     let Setup {
         config,
@@ -755,6 +701,12 @@ fn Game(
             </p>
             <p class=move || if message.get().1 { "message warn" } else { "message" }>{move || message.get().0}</p>
             <p class=status_class>{status_text}</p>
+            <Note id=NOTE_BOARD message="note-first-board" show=Signal::derive(|| true) data notice i18n />
+            <Note id=NOTE_WARNING message="note-first-warning" show=warned.into() data notice i18n />
+            <p class="board-tools">
+                <HelpButton topic=Topic::Goal open i18n />
+                <HelpButton topic=Topic::Board open i18n />
+            </p>
             <div class="board-wrap">
                 <div role="grid" class="board" data-n=positions
                     aria-label=move || say("board-label", &[]) on:keydown=on_grid_key>
@@ -763,7 +715,7 @@ fn Game(
             </div>
             <section>
                 <h2>{move || say("clues-heading", &[])}</h2>
-                <clues::Panel items=clue_items mode=clue_mode used=clues_used broken say=say_plain />
+                <clues::Panel items=clue_items mode=clue_mode used=clues_used broken say=say_plain open i18n />
             </section>
             {solution}
             <p class="actions">

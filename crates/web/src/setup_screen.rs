@@ -9,6 +9,8 @@ use crate::data_panel::DataPanel;
 use crate::i18n::I18n;
 use crate::setup::{open_cap, plan, presets, SetupError};
 use crate::storage::Notice;
+use crate::teach::Topic;
+use crate::teach_view::HelpButton;
 
 fn seed() -> Result<[u8; 32], String> {
     let crypto = web_sys::window()
@@ -43,6 +45,8 @@ pub fn SetupScreen(
     data: RwSignal<PlayerData>,
     /// The storage notice.
     notice: RwSignal<Option<Notice>>,
+    /// The open explanation, shared across the page.
+    help: RwSignal<Option<Topic>>,
 ) -> impl IntoView {
     let say = move |id: &str, args: &[(&str, &str)]| i18n.say(id, args);
     let categories = RwSignal::new("4".to_string());
@@ -150,7 +154,7 @@ pub fn SetupScreen(
                     </p>
                 </fieldset>
                 <fieldset>
-                    <legend>{move || say("setup-open", &[])}</legend>
+                    <legend>{move || say("setup-open", &[])}<HelpButton topic=Topic::Open open=help i18n /></legend>
                     <p>
                         <label for="open" class="visually-hidden">{move || say("setup-open", &[])}</label>
                         <input type="number" id="open" min="0" inputmode="numeric"
@@ -169,7 +173,7 @@ pub fn SetupScreen(
                     </div>
                 </fieldset>
                 <fieldset>
-                    <legend>{move || say("setup-failure", &[])}</legend>
+                    <legend>{move || say("setup-failure", &[])}<HelpButton topic=Topic::Failure open=help i18n /></legend>
                     {failure_option(Failure::WarningOnly, "failure-warning-only", "failure-warning-only-help", "f-warning")}
                     {failure_option(Failure::LossOnFail, "failure-loss-on-fail", "failure-loss-on-fail-help", "f-loss")}
                     {failure_option(Failure::Quiet, "failure-quiet", "failure-quiet-help", "f-quiet")}

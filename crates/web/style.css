@@ -136,3 +136,21 @@ input:focus, form button:focus { outline: 3px solid var(--focus); outline-offset
   .popover button { min-height: 3rem; flex: 1; }
   body { padding: 8px; }
 }
+
+.help { font: inherit; font-weight: 700; width: 2rem; height: 2rem; min-width: 2rem; margin-left: 6px; padding: 0; border-radius: 50%; background: var(--cell); color: var(--fg); border: 2px solid var(--fg); cursor: pointer; vertical-align: middle; }
+.help:focus, #explain-close:focus, .note button:focus, #help-link:focus, #help-back:focus { outline: 3px solid var(--focus); outline-offset: 1px; }
+.explainer { position: fixed; left: 8px; bottom: 8px; z-index: 10; max-width: min(36rem, calc(100vw - 16px)); max-height: 80vh; overflow: auto; padding: 12px 16px; background: var(--cell); color: var(--fg); border: 3px solid var(--fg); }
+.explain-body h3 { margin: 0 0 4px; }
+.example { margin-top: 8px; padding: 8px; background: var(--bg); border: 1px dashed var(--line); }
+.example-label { margin: 0 0 4px; font-weight: 700; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.example .picture { margin: 4px 0; }
+.strip { display: inline-block; margin: 4px 0; }
+.strip-row { display: flex; }
+.strip-cell { width: 2.5rem; height: 2.5rem; display: flex; align-items: center; justify-content: center; border: 1px solid var(--line); margin: -1px 0 0 -1px; background: var(--cell); }
+.strip-cell .emoji { font-size: 1.5rem; line-height: 1; }
+.example-sentence, .example-arrangement { margin: 4px 0; }
+.topic { margin: 0 0 16px; max-width: 40rem; }
+.note { display: flex; gap: 12px; align-items: center; max-width: 40rem; margin: 8px 0; padding: 8px 12px; background: var(--answer); border: 2px solid var(--fg); }
+.note button { font: inherit; padding: 4px 12px; min-height: 2.25rem; background: var(--cell); color: var(--fg); border: 2px solid var(--fg); cursor: pointer; }
+.toolbar a { color: var(--fg); font-weight: 600; }
+@media (max-width: 600px) { .explainer { left: 8px; right: 8px; } }
