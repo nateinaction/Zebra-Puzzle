@@ -135,5 +135,47 @@ await check('the page respects reduced motion and does not animate', async (page
   assert.equal(animated, 0);
 });
 
+await check('clues are grouped, drawn, switchable and can be marked as used', async (page) => {
+  await page.goto(`${base}/?${settings}&failure=warning`);
+  await page.waitForSelector('.clue');
+  assert.ok((await page.locator('.clue-group').count()) >= 2);
+  const names = await page.$$eval('.clue [role=img]', (els) => els.map((e) => e.getAttribute('aria-label')));
+  assert.ok(names.length > 0 && names.every((n) => n && n.endsWith('.')));
+  // Pictures are the default view, and every card carries a text tag.
+  assert.equal(await page.locator('.clue .picture-wrap').first().isVisible(), true);
+  assert.equal(await page.locator('.clue .words').first().isVisible(), false);
+  assert.ok((await page.locator('.clue .tag').first().textContent()).length > 0);
+  await page.getByRole('button', { name: 'Words' }).click();
+  assert.equal(await page.locator('.clue .words').first().isVisible(), true);
+  assert.equal(await page.locator('.clue .picture-wrap').first().isVisible(), false);
+  assert.equal(await page.getByRole('button', { name: 'Words' }).getAttribute('aria-pressed'), 'true');
+  // Marking as used is visible and keyboard operable.
+  const first = page.locator('.clue').first();
+  const button = first.locator('button.used');
+  await button.focus();
+  await page.keyboard.press('Enter');
+  assert.equal(await first.getAttribute('data-used'), 'true');
+  assert.equal(await button.getAttribute('aria-pressed'), 'true');
+  await page.keyboard.press('Enter');
+  assert.equal(await first.getAttribute('data-used'), 'false');
+});
+
+await check('a warning highlights the clue it names', async (page) => {
+  const rows = await loseAndRead(page);
+  await page.goto(`${base}/?${settings}&failure=warning`);
+  await page.waitForSelector('[role=grid]');
+  const cell = page.locator('[data-state=open]').first();
+  const [, r, c] = (await cell.getAttribute('id')).split('-').map(Number);
+  const wrong = rows[r].find((_, i) => i !== c);
+  await cell.locator(`button[aria-label^="${wrong},"]`).click();
+  await page.locator('#pop-primary').click();
+  const text = await page.locator('p.message.warn').textContent();
+  const number = Number(text.match(/clue (\d+)/)[1]);
+  const marked = page.locator('.clue[data-broken=true]');
+  await marked.first().waitFor();
+  assert.equal(await marked.count(), 1);
+  assert.equal(await marked.locator('.num').textContent(), `${number}`);
+});
+
 console.log(results.join('\n'));
 await browser.close();

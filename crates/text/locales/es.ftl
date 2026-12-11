@@ -70,3 +70,16 @@ new-puzzle = Nuevo rompecabezas
 clues-heading = Pistas
 solution-heading = Solución
 puzzle-code = Código del rompecabezas
+
+clue-kind-near = Al lado de
+clue-kind-directional = A la izquierda de
+clue-kind-vertical = Misma posición
+clue-kind-between = Entre
+clue-kind-open = Posición dada
+clue-view-label = Vista de pistas
+clue-view-pictures = Imágenes
+clue-view-words = Palabras
+clue-mark-used = Marcar como usada
+clue-unmark-used = Desmarcar
+clue-used = usada
+clue-broken = rota

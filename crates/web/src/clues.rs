@@ -1,0 +1,331 @@
+//! The clue panel: clues grouped by kind, drawn as pictures with a tint per
+//! kind, arrows and a short text tag, or shown as words. The sentence is
+//! always the accessible name.
+//!
+//! Decision (recorded for ADRs 0001 and 0002): the default view is pictures,
+//! with the sentence one switch away and always available to assistive
+//! technology. No clue is arrow-only: every card carries a text tag for its
+//! kind, and the arrows are never the sole carrier of meaning.
+
+use leptos::prelude::*;
+use zebra_core::clue::Clue;
+use zebra_core::grid::Tile;
+
+/// The five kinds of clue, in the order the panel groups them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// Adjacent positions.
+    Near,
+    /// Somewhere to the left.
+    Directional,
+    /// Same position.
+    Vertical,
+    /// Directly between two tiles.
+    Between,
+    /// A revealed position.
+    Open,
+}
+
+/// The panel's group order.
+pub const ORDER: [Kind; 5] = [
+    Kind::Open,
+    Kind::Near,
+    Kind::Directional,
+    Kind::Vertical,
+    Kind::Between,
+];
+
+impl Kind {
+    /// The kind of a clue.
+    #[must_use]
+    pub const fn of(clue: &Clue) -> Self {
+        match clue {
+            Clue::Near(..) => Self::Near,
+            Clue::Directional { .. } => Self::Directional,
+            Clue::Vertical(..) => Self::Vertical,
+            Clue::Between { .. } => Self::Between,
+            Clue::Open { .. } => Self::Open,
+        }
+    }
+
+    /// The `data-kind` value the styles key on.
+    #[must_use]
+    pub const fn attr(self) -> &'static str {
+        match self {
+            Self::Near => "near",
+            Self::Directional => "directional",
+            Self::Vertical => "vertical",
+            Self::Between => "between",
+            Self::Open => "open",
+        }
+    }
+
+    /// The message id of the kind's name.
+    #[must_use]
+    pub const fn message(self) -> &'static str {
+        match self {
+            Self::Near => "clue-kind-near",
+            Self::Directional => "clue-kind-directional",
+            Self::Vertical => "clue-kind-vertical",
+            Self::Between => "clue-kind-between",
+            Self::Open => "clue-kind-open",
+        }
+    }
+}
+
+/// Pictures or words.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    /// Tiles joined by arrows.
+    Pictures,
+    /// The sentence.
+    Words,
+}
+
+/// One clue, ready to show.
+pub struct Item {
+    /// Index in the puzzle's clue list.
+    pub index: usize,
+    /// Its kind.
+    pub kind: Kind,
+    /// The sentence.
+    pub sentence: String,
+    /// The picture.
+    pub picture: AnyView,
+}
+
+/// The indices of `clues` grouped by kind, in panel order, keeping each
+/// group in puzzle order and leaving out empty groups.
+#[must_use]
+pub fn grouped(clues: &[Clue]) -> Vec<(Kind, Vec<usize>)> {
+    ORDER
+        .iter()
+        .map(|&kind| {
+            let indices = clues
+                .iter()
+                .enumerate()
+                .filter(|(_, c)| Kind::of(c) == kind)
+                .map(|(i, _)| i)
+                .collect::<Vec<_>>();
+            (kind, indices)
+        })
+        .filter(|(_, indices)| !indices.is_empty())
+        .collect()
+}
+
+/// An arrow, drawn with its head at the right unless `left`, and at both
+/// ends if `both`.
+#[must_use]
+pub fn arrow(left: bool, both: bool, dashed: bool) -> AnyView {
+    let dash = if dashed { "5 3" } else { "0" };
+    let right_head = both || !left;
+    let left_head = both || left;
+    view! {
+        <svg class="arrow" viewBox="0 0 40 16" aria-hidden="true">
+            <line x1="6" y1="8" x2="34" y2="8" stroke-dasharray=dash />
+            {right_head.then(|| view! { <polygon points="40,8 32,3 32,13" /> })}
+            {left_head.then(|| view! { <polygon points="0,8 8,3 8,13" /> })}
+        </svg>
+    }
+    .into_any()
+}
+
+/// A tile box around some art.
+#[must_use]
+pub fn tile_box(art: AnyView, middle: bool) -> AnyView {
+    let class = if middle { "tile mid" } else { "tile" };
+    view! { <span class=class>{art}</span> }.into_any()
+}
+
+/// The picture for a clue: tiles joined by arrows. `art` draws a tile.
+#[must_use]
+pub fn picture(clue: &Clue, art: impl Fn(Tile) -> AnyView) -> AnyView {
+    let boxed = |t: Tile| tile_box(art(t), false);
+    match *clue {
+        Clue::Near(a, b) => view! {
+            <span class="picture">{boxed(a)}{arrow(false, true, false)}{boxed(b)}</span>
+        }
+        .into_any(),
+        Clue::Directional { left, right } => view! {
+            <span class="picture">{boxed(left)}{arrow(false, false, true)}{boxed(right)}</span>
+        }
+        .into_any(),
+        Clue::Vertical(a, b) => view! {
+            <span class="picture stack">{boxed(a)}<span class="tag">"="</span>{boxed(b)}</span>
+        }
+        .into_any(),
+        Clue::Between { middle, a, b } => view! {
+            <span class="picture">
+                {boxed(a)}{arrow(false, false, false)}{tile_box(art(middle), true)}
+                {arrow(true, false, false)}{boxed(b)}
+            </span>
+        }
+        .into_any(),
+        Clue::Open { tile, position } => view! {
+            <span class="picture">{boxed(tile)}<span class="tag">{format!("#{}", position + 1)}</span></span>
+        }
+        .into_any(),
+    }
+}
+
+/// The groups, tools and cards.
+///
+/// `say` looks up an interface message. `used` and `broken` are shared with
+/// the board so a warning can point at its clue.
+#[component]
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "component props are taken by value"
+)]
+pub fn Panel<S>(
+    /// The clues, ready to show.
+    items: Vec<Item>,
+    /// Pictures or words.
+    mode: RwSignal<Mode>,
+    /// Which clues the player has marked as used.
+    used: RwSignal<Vec<bool>>,
+    /// The clue a warning or loss points at.
+    broken: RwSignal<Option<usize>>,
+    /// Looks up an interface message.
+    say: S,
+) -> impl IntoView
+where
+    S: Fn(&str) -> String + Copy + Send + Sync + 'static,
+{
+    let mut by_kind: Vec<(Kind, Vec<Item>)> = Vec::new();
+    for item in items {
+        match by_kind.iter_mut().find(|(k, _)| *k == item.kind) {
+            Some((_, group)) => group.push(item),
+            None => by_kind.push((item.kind, vec![item])),
+        }
+    }
+    by_kind.sort_by_key(|(kind, _)| ORDER.iter().position(|k| k == kind));
+    let groups = by_kind
+        .into_iter()
+        .map(|(kind, group)| {
+            let cards = group
+                .into_iter()
+                .map(|item| card(item, mode, used, broken, say))
+                .collect_view();
+            view! {
+                <section class="clue-group">
+                    <h3>{say(kind.message())}</h3>
+                    <ul>{cards}</ul>
+                </section>
+            }
+        })
+        .collect_view();
+    view! {
+        <div class="clue-tools" role="group" aria-label=say("clue-view-label")>
+            <button type="button" aria-pressed=move || if mode.get() == Mode::Pictures { "true" } else { "false" }
+                on:click=move |_| mode.set(Mode::Pictures)>{say("clue-view-pictures")}</button>
+            <button type="button" aria-pressed=move || if mode.get() == Mode::Words { "true" } else { "false" }
+                on:click=move |_| mode.set(Mode::Words)>{say("clue-view-words")}</button>
+        </div>
+        {groups}
+    }
+}
+
+fn card<S>(
+    item: Item,
+    mode: RwSignal<Mode>,
+    used: RwSignal<Vec<bool>>,
+    broken: RwSignal<Option<usize>>,
+    say: S,
+) -> impl IntoView
+where
+    S: Fn(&str) -> String + Copy + Send + Sync + 'static,
+{
+    let Item {
+        index,
+        kind,
+        sentence,
+        picture,
+    } = item;
+    let is_used = move || used.with(|u| u.get(index).copied().unwrap_or(false));
+    let is_broken = move || broken.get() == Some(index);
+    let label = sentence.clone();
+    view! {
+        <li
+            class="clue"
+            id=format!("clue-{index}")
+            data-kind=kind.attr()
+            data-used=move || if is_used() { "true" } else { "false" }
+            data-broken=move || if is_broken() { "true" } else { "false" }
+        >
+            <span class="num">{index + 1}</span>
+            <span class="picture-wrap" hidden=move || mode.get() != Mode::Pictures>
+                <span role="img" aria-label=label.clone()>{picture}</span>
+                <span class="tag">{say(kind.message())}</span>
+            </span>
+            <span class="words" hidden=move || mode.get() != Mode::Words>{sentence}</span>
+            <span class="flag" hidden=move || !is_broken()>{say("clue-broken")}</span>
+            <span class="flag" hidden=move || !is_used()>{say("clue-used")}</span>
+            <button
+                type="button"
+                class="used"
+                aria-pressed=move || if is_used() { "true" } else { "false" }
+                on:click=move |_| used.update(|u| {
+                    if let Some(flag) = u.get_mut(index) {
+                        *flag = !*flag;
+                    }
+                })
+            >
+                {move || say(if is_used() { "clue-unmark-used" } else { "clue-mark-used" })}
+            </button>
+        </li>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{grouped, Kind};
+    use zebra_core::clue::Clue;
+    use zebra_core::grid::Tile;
+
+    fn t(category: u8, index: u8) -> Tile {
+        Tile { category, index }
+    }
+
+    #[test]
+    fn clues_group_by_kind_in_panel_order_and_keep_puzzle_order() {
+        let clues = [
+            Clue::Between {
+                middle: t(0, 0),
+                a: t(1, 0),
+                b: t(1, 1),
+            },
+            Clue::Near(t(0, 0), t(1, 0)),
+            Clue::Open {
+                tile: t(0, 1),
+                position: 0,
+            },
+            Clue::Near(t(0, 2), t(1, 2)),
+        ];
+        assert_eq!(
+            grouped(&clues),
+            vec![
+                (Kind::Open, vec![2]),
+                (Kind::Near, vec![1, 3]),
+                (Kind::Between, vec![0])
+            ]
+        );
+    }
+
+    #[test]
+    fn every_kind_has_distinct_attributes() {
+        let kinds = [
+            Kind::Near,
+            Kind::Directional,
+            Kind::Vertical,
+            Kind::Between,
+            Kind::Open,
+        ];
+        for (i, a) in kinds.iter().enumerate() {
+            for b in &kinds[i + 1..] {
+                assert_ne!(a.attr(), b.attr());
+                assert_ne!(a.message(), b.message());
+            }
+        }
+    }
+}
