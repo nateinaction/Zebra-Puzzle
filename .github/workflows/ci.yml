@@ -55,14 +55,18 @@ jobs:
       - name: Size report and budget
         run: |
           ./scripts/size-report.sh result size-budget.txt | tee -a "$GITHUB_STEP_SUMMARY"
+      # The browser steps use the runner's own Node, outside the Nix shell,
+      # so the browser finds the system libraries it needs.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - name: Install the browser
-        run: nix develop --command bash -c 'cd e2e && npm ci && npx playwright install --with-deps chromium'
+        run: cd e2e && npm ci && npx playwright install --with-deps chromium
       - name: Browser checks against the built site
         run: |
-          nix develop --command bash -c '
-            python3 -m http.server 8765 --bind 127.0.0.1 --directory result &
-            server=$!
-            sleep 2
-            (cd e2e && node play.mjs) ; status=$?
-            kill $server
-            exit $status'
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory result &
+          server=$!
+          sleep 2
+          (cd e2e && node play.mjs) ; status=$?
+          kill $server
+          exit $status
