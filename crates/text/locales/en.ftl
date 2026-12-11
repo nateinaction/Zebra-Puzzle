@@ -125,3 +125,10 @@ data-notice-unavailable = Your browser is not letting this page store data, so y
 data-notice-unreadable = Saved data could not be read, so defaults are being used. Importing a file or finishing a puzzle will replace it.
 data-notice-save-failed = Your data could not be saved on this device.
 setup-error-tiles = Enable more tile sets: this board needs { $needed } families and { $available } are enabled.
+
+toolbar-label = Appearance and language
+theme-label = Theme
+theme-system = Match my device
+theme-light = Light
+theme-dark = Dark
+language-label = Language
