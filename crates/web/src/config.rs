@@ -103,6 +103,16 @@ fn parse_seed(value: &str) -> Result<[u8; 32], ConfigError> {
     Ok(out)
 }
 
+/// The address token for a failure setting.
+#[must_use]
+pub const fn failure_token(failure: Failure) -> &'static str {
+    match failure {
+        Failure::WarningOnly => "warning",
+        Failure::LossOnFail => "loss",
+        Failure::Quiet => "quiet",
+    }
+}
+
 /// The seed as 64 lowercase hex digits.
 #[must_use]
 pub fn seed_hex(seed: &[u8; 32]) -> String {
@@ -149,6 +159,15 @@ mod tests {
             (3, 4, 0, Failure::Quiet)
         );
         assert_eq!(c.seed.first(), Some(&5));
+    }
+
+    #[test]
+    fn failure_tokens_round_trip() {
+        for f in [Failure::WarningOnly, Failure::LossOnFail, Failure::Quiet] {
+            let c = parse_query(&format!("failure={}", super::failure_token(f)), random)
+                .expect("config");
+            assert_eq!(c.failure, f);
+        }
     }
 
     #[test]

@@ -71,3 +71,16 @@ table.solution { border-collapse: collapse; } table.solution td, table.solution 
 .clue[data-broken="true"] { border-style: dashed; border-width: 4px; outline: 3px solid var(--bad); }
 .clue[data-broken="true"] .num::after { content: " ⚠"; }
 .clue .flag { font-weight: 700; color: var(--bad); }
+
+fieldset { margin: 0 0 16px; padding: 8px 12px; border: 2px solid var(--fg); max-width: 36rem; }
+legend { font-weight: 700; padding: 0 4px; }
+label { margin-right: 8px; }
+input[type="number"] { font: inherit; width: 5rem; min-height: 2.5rem; padding: 2px 6px; background: var(--cell); color: var(--fg); border: 2px solid var(--fg); }
+.help { margin: 2px 0 8px; color: var(--muted); font-size: 0.9rem; }
+.option { margin-bottom: 8px; }
+.option input { width: 1.25rem; height: 1.25rem; margin-right: 6px; vertical-align: middle; }
+.option .help { margin-left: 1.9rem; }
+form button { font: inherit; padding: 6px 14px; min-height: 2.5rem; background: var(--cell); color: var(--fg); border: 2px solid var(--fg); cursor: pointer; margin-right: 6px; }
+form button.primary { background: var(--fg); color: var(--bg); }
+input:focus, form button:focus { outline: 3px solid var(--focus); outline-offset: 1px; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
