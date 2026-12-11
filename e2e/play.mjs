@@ -497,5 +497,115 @@ await check('under Quiet no cue marks a single move, but the end still sounds', 
   assert.ok((await tones(page)) >= 4, 'the end cue played');
 });
 
+// A phone: touch input, a narrow portrait screen, and the mobile viewport rules.
+async function onPhone(name, fn, size = { width: 390, height: 844 }) {
+  const context = await browser.newContext({ viewport: size, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  try {
+    await fn(page, context);
+    assert.deepEqual(errors, [], 'page errors');
+    results.push(`ok   ${name}`);
+  } catch (e) {
+    results.push(`FAIL ${name}\n     ${e.message}`);
+    process.exitCode = 1;
+  } finally {
+    await context.close();
+  }
+}
+
+const box = (page, selector) => page.locator(selector).first().boundingBox();
+
+await onPhone('on a phone the board comes first, all clues follow, and the page never scrolls sideways', async (page) => {
+  for (const size of ['c=4&p=5&o=2', 'c=6&p=6&o=3']) {
+    await page.goto(`${base}/?${size}&seed=5&failure=warning`);
+    await page.waitForSelector('[role=grid]');
+    const grid = await box(page, '[role=grid]');
+    const clues = await box(page, '.clue');
+    assert.ok(grid.y < clues.y, `${size}: board above clues`);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    assert.ok(overflow <= 0, `${size}: page overflows by ${overflow}px`);
+  }
+});
+
+await onPhone('candidates meet the agreed touch target on every board size', async (page) => {
+  // Floor: 24 CSS px (WCAG 2.2 AA). Comfortable: 44 px, kept whenever the
+  // cell holds four or fewer candidates. Larger boards step down, never below 28.
+  const sizes = [[3, 4], [4, 4], [4, 5], [5, 5], [6, 6], [6, 8], [8, 8]];
+  const report = [];
+  for (const [c, p] of sizes) {
+    await page.goto(`${base}/?c=${c}&p=${p}&o=0&seed=9&failure=warning`);
+    await page.waitForSelector('[role=grid]');
+    const smallest = await page.$$eval('.cand', (els) =>
+      Math.min(...els.map((e) => { const r = e.getBoundingClientRect(); return Math.min(r.width, r.height); })));
+    report.push(`${c}x${p}:${Math.round(smallest)}px`);
+    assert.ok(smallest >= 24, `${c}x${p} target is ${smallest}px, below the 24px floor`);
+    if (p <= 4) assert.ok(smallest >= 44, `${c}x${p} target is ${smallest}px, below 44px`);
+  }
+  console.log('touch targets', report.join(' '));
+});
+
+await onPhone('rotating keeps focus and reading order, and the arrows follow the screen', async (page) => {
+  await page.goto(`${base}/?c=4&p=5&o=0&seed=3&failure=warning`);
+  await page.waitForSelector('[role=grid]');
+  const at = async (id) => (await box(page, `#${id}`));
+  // Portrait: a category is a column and positions run down.
+  const a = await at('cell-0-0');
+  const b = await at('cell-0-1');
+  const c = await at('cell-1-0');
+  assert.ok(Math.abs(a.x - b.x) < 2 && b.y > a.y, 'positions run down in portrait');
+  assert.ok(Math.abs(a.y - c.y) < 2 && c.x > a.x, 'categories run across in portrait');
+  // Every cell is the same size, so positions line up across categories.
+  const sizes = await page.$$eval('[role=gridcell]', (cs) => cs.map((c) => { const r = c.getBoundingClientRect(); return `${Math.round(r.width)}x${Math.round(r.height)}`; }));
+  assert.equal(new Set(sizes).size, 1, `cell sizes differ: ${[...new Set(sizes)].join(' ')}`);
+  await page.locator('#cell-0-0').focus();
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'cell-0-1');
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'cell-1-1');
+  // Rotate to landscape: same focus, same document order, arrows swap.
+  await page.setViewportSize({ width: 844, height: 390 });
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'cell-1-1');
+  const a2 = await at('cell-0-0');
+  const b2 = await at('cell-0-1');
+  assert.ok(Math.abs(a2.y - b2.y) < 2 && b2.x > a2.x, 'positions run across in landscape');
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'cell-1-2');
+  const order = await page.$$eval('[role=gridcell]', (cs) => cs.map((x) => x.id));
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.deepEqual(await page.$$eval('[role=gridcell]', (cs) => cs.map((x) => x.id)), order);
+  // Announcements still work after rotating.
+  await page.locator('#cell-1-2').focus();
+  await page.keyboard.press('i');
+  await page.locator('.announcer p', { hasText: 'Candidates:' }).first().waitFor();
+});
+
+await onPhone('the tile popover is a sheet that is fully visible, labelled and easy to tap', async (page) => {
+  await page.goto(`${base}/?c=4&p=5&o=0&seed=3&failure=warning`);
+  await page.waitForSelector('[role=grid]');
+  // The last category and last position are the hardest to fit.
+  const cand = page.locator('#cand-3-4-0');
+  await cand.scrollIntoViewIfNeeded();
+  await cand.tap();
+  const dialog = page.locator('[role=dialog]');
+  await dialog.waitFor();
+  assert.ok((await dialog.getAttribute('aria-label')).length > 0);
+  const view = page.viewportSize();
+  const d = await dialog.boundingBox();
+  assert.ok(d.x >= 0 && d.y >= 0 && d.x + d.width <= view.width && d.y + d.height <= view.height + 1, 'popover inside the screen');
+  for (const button of await dialog.locator('button').all()) {
+    assert.ok((await button.boundingBox()).height >= 44, 'popover buttons are at least 44px tall');
+  }
+  await page.waitForFunction(() => document.activeElement?.id === 'pop-primary');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => document.activeElement?.id === 'cand-3-4-0');
+  // Tapping Choose plays the move.
+  await cand.tap();
+  await page.locator('#pop-primary').tap();
+  // Either the move or a warning is announced; which one depends on the puzzle.
+  await page.locator('.announcer p').first().waitFor();
+});
+
 console.log(results.join('\n'));
 await browser.close();
