@@ -1,0 +1,663 @@
+//! The page: a `role=grid` board with roving focus, a popover per tile, a
+//! live-region announcer and the clue list.
+//!
+//! The board's structure never changes during play: Cell and candidate nodes
+//! are updated in place, never moved or rebuilt, because the browser drops
+//! focus from a node that moves (see the spike).
+
+use std::time::Duration;
+
+use leptos::prelude::*;
+use leptos::wasm_bindgen::JsCast;
+use zebra_core::clue::Clue;
+use zebra_core::generate::generate;
+use zebra_core::grid::Tile;
+use zebra_core::language::Language;
+use zebra_core::params::Params;
+use zebra_core::play::{Action, CellContent, CellId, Outcome, Play, Status};
+use zebra_core::tiles::{builtin, draw_families, Art, Color, Family, Name, Shape};
+use zebra_text::Text;
+
+use crate::config::{parse_query, seed_hex, Config};
+use crate::game::{candidate_id, cell_id, cell_state, parse_id, tile_status, Focused, TileStatus};
+
+/// Everything chosen before the first frame.
+struct Setup {
+    config: Config,
+    play: Play,
+    families: Vec<Family>,
+}
+
+fn random_seed() -> Result<[u8; 32], String> {
+    let crypto = web_sys::window()
+        .ok_or("no window")?
+        .crypto()
+        .map_err(|e| format!("no crypto: {e:?}"))?;
+    let mut bytes = [0u8; 32];
+    crypto
+        .get_random_values_with_u8_array(&mut bytes)
+        .map_err(|e| format!("no random bytes: {e:?}"))?;
+    Ok(bytes)
+}
+
+fn setup() -> Result<Setup, String> {
+    let query = web_sys::window()
+        .ok_or("no window")?
+        .location()
+        .search()
+        .map_err(|e| format!("no address: {e:?}"))?;
+    let config = parse_query(&query, random_seed).map_err(|e| format!("{e:?}"))?;
+    let params = Params::new(
+        config.categories,
+        config.positions,
+        config.open,
+        config.seed,
+    )
+    .map_err(|e| format!("{e:?}"))?;
+    let puzzle = generate(&params).map_err(|e| format!("{e:?}"))?;
+    let key = config
+        .seed
+        .iter()
+        .take(8)
+        .fold(0u64, |acc, &b| (acc << 8) | u64::from(b));
+    let sets = builtin();
+    let families = draw_families(&sets, &["emoji", "shapes"], config.categories, key)
+        .map_err(|e| format!("{e:?}"))?
+        .into_iter()
+        .map(|f| f.family.clone())
+        .collect();
+    Ok(Setup {
+        play: Play::new(puzzle, config.failure),
+        config,
+        families,
+    })
+}
+
+/// The whole page: a puzzle, or the reason one could not start.
+#[component]
+#[allow(
+    clippy::must_use_candidate,
+    reason = "the component macro generates this signature"
+)]
+pub fn App() -> impl IntoView {
+    match (setup(), Text::new(Language::English)) {
+        (Ok(setup), Ok(text)) => view! { <Game setup text /> }.into_any(),
+        (Err(e), _) => view! { <p role="alert">{e}</p> }.into_any(),
+        (_, Err(e)) => view! { <p role="alert">{format!("{e:?}")}</p> }.into_any(),
+    }
+}
+
+fn focus_id(id: &str) {
+    let found = web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.get_element_by_id(id))
+        .and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok());
+    if let Some(element) = found {
+        // A failed focus leaves focus where it was, which is the safe place.
+        let _ = element.focus();
+    }
+}
+
+/// Focus once the DOM has caught up with the state change.
+fn focus_soon(id: String) {
+    set_timeout(move || focus_id(&id), Duration::from_millis(0));
+}
+
+fn art_view(art: &Art) -> AnyView {
+    match art {
+        Art::Emoji(glyph) => {
+            view! { <span class="emoji" aria-hidden="true">{glyph.clone()}</span> }.into_any()
+        }
+        Art::Shape(shape, color) => shape_view(*shape, *color),
+    }
+}
+
+fn shape_view(shape: Shape, color: Color) -> AnyView {
+    let class = format!("shape {}", color_class(color));
+    let body = match shape {
+        Shape::Circle => view! { <circle cx="12" cy="12" r="9" /> }.into_any(),
+        Shape::Square => view! { <rect x="3" y="3" width="18" height="18" /> }.into_any(),
+        Shape::Triangle => view! { <polygon points="12,3 21,20 3,20" /> }.into_any(),
+        Shape::Diamond => view! { <polygon points="12,2 22,12 12,22 2,12" /> }.into_any(),
+        Shape::Pentagon => {
+            view! { <polygon points="12,2 22,9.5 18.5,21 5.5,21 2,9.5" /> }.into_any()
+        }
+        Shape::Hexagon => view! { <polygon points="7,3 17,3 22,12 17,21 7,21 2,12" /> }.into_any(),
+        Shape::Star => view! {
+            <polygon points="12,2 14.9,8.6 22,9.3 16.6,14 18.2,21 12,17.3 5.8,21 7.4,14 2,9.3 9.1,8.6" />
+        }
+        .into_any(),
+        Shape::Cross => view! {
+            <polygon points="9,2 15,2 15,9 22,9 22,15 15,15 15,22 9,22 9,15 2,15 2,9 9,9" />
+        }
+        .into_any(),
+    };
+    view! { <svg class=class viewBox="0 0 24 24" aria-hidden="true">{body}</svg> }.into_any()
+}
+
+const fn color_class(color: Color) -> &'static str {
+    match color {
+        Color::Red => "red",
+        Color::Blue => "blue",
+        Color::Green => "green",
+        Color::Orange => "orange",
+        Color::Purple => "purple",
+        Color::Yellow => "yellow",
+    }
+}
+
+/// What the popover is open for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Pop {
+    r: usize,
+    c: usize,
+    /// The candidate tile, or `None` for the cell's own answer.
+    t: Option<usize>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PopAction {
+    Choose,
+    Hide,
+    Restore,
+    Clear,
+    Close,
+}
+
+#[component]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one component builds the whole page; the logic is in the core"
+)]
+fn Game(setup: Setup, text: Text) -> impl IntoView {
+    let Setup {
+        config,
+        play,
+        families,
+    } = setup;
+    let language = Language::English;
+    let play = RwSignal::new(play);
+    let families = StoredValue::new(families);
+    let text = StoredValue::new_local(text);
+    let view = Memo::new(move |_| play.get().view());
+    let cursor = RwSignal::new((0usize, 0usize));
+    let popover = RwSignal::new(None::<Pop>);
+    let message = RwSignal::new((String::new(), false));
+    let log = RwSignal::new(Vec::<(u32, String)>::new());
+    let next_id = RwSignal::new(0u32);
+    let positions = usize::from(config.positions);
+    // Candidates sit in a roughly square block inside each cell.
+    let columns = (1..=positions).find(|c| c * c >= positions).unwrap_or(1);
+    let categories = usize::from(config.categories);
+
+    let say = move |id: &str, args: &[(&str, &str)]| {
+        text.with_value(|t| t.format(id, args).unwrap_or_else(|e| format!("[{e:?}]")))
+    };
+    let tile_name = move |r: usize, t: usize| -> String {
+        families.with_value(|f| {
+            f.get(r)
+                .and_then(|fam| fam.tiles.get(t))
+                .map(|d| d.names.get(language).text.clone())
+                .unwrap_or_default()
+        })
+    };
+    let family_label = move |r: usize| -> String {
+        families.with_value(|f| {
+            f.get(r)
+                .map(|fam| {
+                    text.with_value(|t| {
+                        t.family_name(&fam.id)
+                            .unwrap_or_else(|e| format!("[{e:?}]"))
+                    })
+                })
+                .unwrap_or_default()
+        })
+    };
+    let name_of = move |tile: Tile| -> Option<Name> {
+        families.with_value(|f| {
+            f.get(usize::from(tile.category))
+                .and_then(|fam| fam.tiles.get(usize::from(tile.index)))
+                .map(|d| d.names.get(language).clone())
+        })
+    };
+    let clue_sentence = move |clue: &Clue| -> String {
+        text.with_value(|t| t.clue(clue, name_of).unwrap_or_else(|e| format!("[{e:?}]")))
+    };
+
+    let announce = move |msg: String| {
+        let id = next_id.get_untracked();
+        next_id.set(id + 1);
+        log.update(|l| l.push((id, msg)));
+        set_timeout(
+            move || log.update(|l| l.retain(|(i, _)| *i != id)),
+            Duration::from_secs(3),
+        );
+    };
+    let show = move |msg: String, warn: bool| {
+        message.set((msg.clone(), warn));
+        announce(msg);
+    };
+
+    let broken_text = move |broken: Option<usize>| -> String {
+        let clues = view.with_untracked(|v| v.clues.clone());
+        match broken.and_then(|i| clues.get(i)) {
+            Some(cv) => say(
+                "warning-broken",
+                &[
+                    ("number", &(cv.index + 1).to_string()),
+                    ("clue", &clue_sentence(&cv.clue)),
+                ],
+            ),
+            None => say("warning-unknown", &[]),
+        }
+    };
+
+    let describe = move |action: Action| -> String {
+        match action {
+            Action::Choose { cell, tile } => say(
+                "announce-chosen",
+                &[
+                    (
+                        "tile",
+                        &tile_name(usize::from(cell.category), usize::from(tile)),
+                    ),
+                    ("family", &family_label(usize::from(cell.category))),
+                    ("position", &(cell.position + 1).to_string()),
+                ],
+            ),
+            Action::Hide { cell, tile } => say(
+                "announce-hidden",
+                &[(
+                    "tile",
+                    &tile_name(usize::from(cell.category), usize::from(tile)),
+                )],
+            ),
+            Action::Restore { cell, tile } => say(
+                "announce-restored",
+                &[(
+                    "tile",
+                    &tile_name(usize::from(cell.category), usize::from(tile)),
+                )],
+            ),
+            Action::Clear { cell } => say(
+                "announce-cleared",
+                &[
+                    ("family", &family_label(usize::from(cell.category))),
+                    ("position", &(cell.position + 1).to_string()),
+                ],
+            ),
+        }
+    };
+
+    let apply = move |action: Action| {
+        let (next, outcome) = play.get_untracked().step(action);
+        play.set(next);
+        match outcome {
+            Outcome::Applied => show(describe(action), false),
+            Outcome::Warning { broken } => show(broken_text(broken), true),
+            Outcome::Refused(_) => show(say("announce-refused", &[]), false),
+            Outcome::Won => show(say("won", &[]), false),
+            Outcome::Lost { broken } => {
+                show(
+                    format!("{} {}", say("lost", &[]), broken_text(broken)),
+                    true,
+                );
+            }
+        }
+    };
+
+    let cell_at =
+        move |r: usize, c: usize| view.with(|v| v.cells.get(r).and_then(|row| row.get(c)).cloned());
+
+    let open_popover = move |r: usize, c: usize, t: Option<usize>| {
+        if let (Some(cv), Some(t)) = (cell_at(r, c), t) {
+            if tile_status(&cv, u8::try_from(t).unwrap_or(u8::MAX)) == TileStatus::RuledOut {
+                show(
+                    say("candidate-ruled-out", &[("tile", &tile_name(r, t))]),
+                    false,
+                );
+                return;
+            }
+        }
+        popover.set(Some(Pop { r, c, t }));
+        focus_soon("pop-primary".to_string());
+    };
+
+    let origin_id = move |p: Pop| match p.t {
+        Some(t) => candidate_id(p.r, p.c, t),
+        None => cell_id(p.r, p.c),
+    };
+
+    let do_pop = move |choice: PopAction| {
+        let Some(p) = popover.get_untracked() else {
+            return;
+        };
+        popover.set(None);
+        let cell = CellId {
+            category: u8::try_from(p.r).unwrap_or(u8::MAX),
+            position: u8::try_from(p.c).unwrap_or(u8::MAX),
+        };
+        let tile = p.t.and_then(|t| u8::try_from(t).ok());
+        let (action, back) = match (choice, tile) {
+            (PopAction::Choose, Some(tile)) => {
+                (Some(Action::Choose { cell, tile }), cell_id(p.r, p.c))
+            }
+            (PopAction::Hide, Some(tile)) => (Some(Action::Hide { cell, tile }), origin_id(p)),
+            (PopAction::Restore, Some(tile)) => {
+                (Some(Action::Restore { cell, tile }), origin_id(p))
+            }
+            (PopAction::Clear, _) => (Some(Action::Clear { cell }), cell_id(p.r, p.c)),
+            _ => (None, origin_id(p)),
+        };
+        if let Some(action) = action {
+            apply(action);
+        }
+        focus_soon(back);
+    };
+
+    let detail = move |r: usize, c: usize| {
+        let Some(cv) = cell_at(r, c) else { return };
+        let text_out = match &cv.content {
+            CellContent::Open(open) if !open.is_empty() => say(
+                "cell-detail",
+                &[
+                    (
+                        "tiles",
+                        &open
+                            .iter()
+                            .map(|&t| tile_name(r, usize::from(t)))
+                            .collect::<Vec<_>>()
+                            .join(", "),
+                    ),
+                    (
+                        "clues",
+                        &cv.clues
+                            .iter()
+                            .map(|i| (i + 1).to_string())
+                            .collect::<Vec<_>>()
+                            .join(", "),
+                    ),
+                ],
+            ),
+            _ => say("cell-detail-none", &[]),
+        };
+        announce(text_out);
+    };
+
+    let on_grid_key = move |ev: web_sys::KeyboardEvent| {
+        let id = ev
+            .target()
+            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+            .map(|e| e.id())
+            .unwrap_or_default();
+        let key = ev.key();
+        match parse_id(&id) {
+            Some(Focused::Cell(r, c)) => {
+                let (mut nr, mut nc) = (r, c);
+                match key.as_str() {
+                    "ArrowRight" => nc = (c + 1).min(positions - 1),
+                    "ArrowLeft" => nc = c.saturating_sub(1),
+                    "ArrowDown" => nr = (r + 1).min(categories - 1),
+                    "ArrowUp" => nr = r.saturating_sub(1),
+                    "Home" => nc = 0,
+                    "End" => nc = positions - 1,
+                    "i" => {
+                        detail(r, c);
+                        return;
+                    }
+                    "Enter" | " " => {
+                        ev.prevent_default();
+                        match cell_at(r, c).map(|cv| cv.content) {
+                            Some(CellContent::Open(_)) => focus_id(&candidate_id(r, c, 0)),
+                            Some(CellContent::Answered(_)) => open_popover(r, c, None),
+                            _ => {}
+                        }
+                        return;
+                    }
+                    _ => return,
+                }
+                ev.prevent_default();
+                cursor.set((nr, nc));
+                focus_id(&cell_id(nr, nc));
+            }
+            Some(Focused::Candidate(r, c, t)) => {
+                let next = match key.as_str() {
+                    "ArrowRight" | "ArrowDown" => (t + 1).min(positions - 1),
+                    "ArrowLeft" | "ArrowUp" => t.saturating_sub(1),
+                    "Escape" => {
+                        ev.prevent_default();
+                        focus_id(&cell_id(r, c));
+                        return;
+                    }
+                    "i" => {
+                        detail(r, c);
+                        return;
+                    }
+                    _ => return,
+                };
+                ev.prevent_default();
+                focus_id(&candidate_id(r, c, next));
+            }
+            None => {}
+        }
+    };
+
+    let clue_items = view
+        .get_untracked()
+        .clues
+        .iter()
+        .map(|cv| view! { <li>{clue_sentence(&cv.clue)}</li> })
+        .collect_view();
+
+    let cell = move |r: usize, c: usize| {
+        let content = move || cell_at(r, c).map(|cv| cv.content);
+        let answer = move || match content() {
+            Some(CellContent::Given(t) | CellContent::Answered(t)) => Some(usize::from(t)),
+            _ => None,
+        };
+        let brief = move || match content() {
+            Some(CellContent::Given(t)) => say(
+                "cell-given",
+                &[
+                    ("family", &family_label(r)),
+                    ("position", &(c + 1).to_string()),
+                    ("tile", &tile_name(r, usize::from(t))),
+                ],
+            ),
+            Some(CellContent::Answered(t)) => say(
+                "cell-answered",
+                &[
+                    ("family", &family_label(r)),
+                    ("position", &(c + 1).to_string()),
+                    ("tile", &tile_name(r, usize::from(t))),
+                ],
+            ),
+            Some(CellContent::Open(open)) => say(
+                "cell-open",
+                &[
+                    ("family", &family_label(r)),
+                    ("position", &(c + 1).to_string()),
+                    ("count", &open.len().to_string()),
+                ],
+            ),
+            None => String::new(),
+        };
+        let candidates = (0..positions)
+            .map(|t| {
+                let status = move || {
+                    cell_at(r, c).map_or(TileStatus::RuledOut, |cv| {
+                        tile_status(&cv, u8::try_from(t).unwrap_or(u8::MAX))
+                    })
+                };
+                let label = move || {
+                    let id = match status() {
+                        TileStatus::Candidate => "candidate-open",
+                        TileStatus::Hidden => "candidate-hidden",
+                        TileStatus::RuledOut => "candidate-ruled-out",
+                    };
+                    say(id, &[("tile", &tile_name(r, t))])
+                };
+                let art = families.with_value(|f| {
+                    f.get(r).and_then(|fam| fam.tiles.get(t)).map(|d| art_view(&d.art))
+                });
+                view! {
+                    <button
+                        type="button"
+                        id=candidate_id(r, c, t)
+                        class="cand"
+                        tabindex="-1"
+                        data-status=move || status().attr()
+                        aria-label=label
+                        aria-disabled=move || if status() == TileStatus::RuledOut { "true" } else { "false" }
+                        on:click=move |_| open_popover(r, c, Some(t))
+                    >
+                        {art}
+                    </button>
+                }
+            })
+            .collect_view();
+        let answer_view = move || {
+            answer().map(|t| {
+                let art = families.with_value(|f| {
+                    f.get(r)
+                        .and_then(|fam| fam.tiles.get(t))
+                        .map(|d| art_view(&d.art))
+                });
+                view! { <span class="answer-art">{art}</span><span>{tile_name(r, t)}</span> }
+            })
+        };
+        let popover_here = move || popover.get().filter(|p| p.r == r && p.c == c);
+        view! {
+            <div
+                id=cell_id(r, c)
+                role="gridcell"
+                class="cell"
+                tabindex=move || if cursor.get() == (r, c) { "0" } else { "-1" }
+                aria-label=brief
+                data-state=move || cell_at(r, c).map_or("open", |cv| cell_state(&cv))
+                on:focusin=move |_| cursor.set((r, c))
+            >
+                <div class="answer" hidden=move || answer().is_none()>{answer_view}</div>
+                <div class="candidates" role="group" style=format!("--cols:{columns}") hidden=move || answer().is_some()>{candidates}</div>
+                <Show when=move || popover_here().is_some()>
+                    <div
+                        role="dialog"
+                        class="popover"
+                        aria-label=move || {
+                            popover_here()
+                                .and_then(|p| p.t)
+                                .map_or_else(String::new, |t| tile_name(r, t))
+                        }
+                        on:keydown=move |ev: web_sys::KeyboardEvent| {
+                            if ev.key() == "Escape" {
+                                ev.stop_propagation();
+                                do_pop(PopAction::Close);
+                            }
+                        }
+                    >
+                        {move || {
+                            let p = popover_here()?;
+                            let status = p.t.and_then(|t| {
+                                cell_at(r, c).map(|cv| tile_status(&cv, u8::try_from(t).unwrap_or(u8::MAX)))
+                            });
+                            let (first, second) = match (p.t, status) {
+                                (None, _) => (PopAction::Clear, "action-clear"),
+                                (Some(_), Some(TileStatus::Hidden)) => (PopAction::Restore, "action-restore"),
+                                (Some(_), _) => (PopAction::Choose, "action-choose"),
+                            };
+                            let hide = matches!(first, PopAction::Choose);
+                            Some(view! {
+                                <button type="button" id="pop-primary" on:click=move |_| do_pop(first)>
+                                    {say(second, &[])}
+                                </button>
+                                <button type="button" on:click=move |_| do_pop(if hide { PopAction::Hide } else { PopAction::Close })>
+                                    {say(if hide { "action-hide" } else { "action-close" }, &[])}
+                                </button>
+                            })
+                        }}
+                    </div>
+                </Show>
+            </div>
+        }
+    };
+
+    let rows = (0..categories)
+        .map(|r| {
+            view! {
+                <div role="row" class="row">
+                    <div role="rowheader" class="rowhead">{family_label(r)}</div>
+                    {(0..positions).map(|c| cell(r, c)).collect_view()}
+                </div>
+            }
+        })
+        .collect_view();
+
+    let status_text = move || match view.with(|v| v.status) {
+        Status::InProgress => String::new(),
+        Status::Won => say("won", &[]),
+        Status::Lost => say("lost", &[]),
+    };
+    let status_class = move || match view.with(|v| v.status) {
+        Status::InProgress => "",
+        Status::Won => "status-won",
+        Status::Lost => "status-lost",
+    };
+    let solution = move || {
+        view.with(|v| v.solution.clone()).map(|rows| {
+            let body = rows
+                .iter()
+                .enumerate()
+                .map(|(r, row)| {
+                    let cells = row
+                        .iter()
+                        .map(|&t| view! { <td>{tile_name(r, usize::from(t))}</td> })
+                        .collect_view();
+                    view! { <tr><th scope="row">{family_label(r)}</th>{cells}</tr> }
+                })
+                .collect_view();
+            view! {
+                <section>
+                    <h2>{say("solution-heading", &[])}</h2>
+                    <table class="solution"><tbody>{body}</tbody></table>
+                </section>
+            }
+        })
+    };
+    let code = format!(
+        "{}x{} / {} open / v{} / {}",
+        config.categories,
+        config.positions,
+        config.open,
+        zebra_core::params::GENERATOR_VERSION,
+        seed_hex(&config.seed)
+    );
+
+    view! {
+        <main>
+            <h1>{say("title", &[])}</h1>
+            <p class=move || if message.get().1 { "message warn" } else { "message" }>{move || message.get().0}</p>
+            <p class=status_class>{status_text}</p>
+            <div role="grid" class="board" aria-label=say("board-label", &[]) on:keydown=on_grid_key>
+                {rows}
+            </div>
+            <section>
+                <h2>{say("clues-heading", &[])}</h2>
+                <ol class="clues">{clue_items}</ol>
+            </section>
+            {solution}
+            <p class="actions">
+                <button type="button" on:click=move |_| {
+                    if let Some(w) = web_sys::window() {
+                        let path = w.location().pathname().unwrap_or_default();
+                        // A failed navigation leaves the current puzzle on screen.
+                        let _ = w.location().set_href(&path);
+                    }
+                }>{say("new-puzzle", &[])}</button>
+            </p>
+            <p class="code">{say("puzzle-code", &[])}": " {code}</p>
+            <div class="announcer" role="log" aria-live="polite" aria-relevant="additions">
+                <For each=move || log.get() key=|(i, _)| *i children=|(_, m)| view! { <p>{m}</p> } />
+            </div>
+        </main>
+    }
+}
