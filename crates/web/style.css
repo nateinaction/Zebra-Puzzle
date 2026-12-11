@@ -26,13 +26,14 @@ h1, h2 { margin: 0 0 8px; }
 .cell[data-state="given"] { background: var(--given); border: 3px double var(--fg); }
 .cell:focus, .cand:focus, .popover button:focus { outline: 3px solid var(--focus); outline-offset: 1px; }
 .answer { display: flex; flex-direction: column; align-items: center; text-align: center; font-size: 0.8rem; }
-.answer .emoji, .cand .emoji { font-size: 1.6rem; line-height: 1; }
-.candidates { display: grid; grid-template-columns: repeat(var(--cols, 3), 2.25rem); gap: 2px; }
-.cand { font: inherit; width: 2.25rem; height: 2.25rem; display: flex; align-items: center; justify-content: center; padding: 2px; background: var(--cell); color: var(--fg); border: 1px solid var(--line); cursor: pointer; }
+.answer .emoji { font-size: 1.6rem; line-height: 1; }
+.cand .emoji { font-size: calc(var(--cand, 2.25rem) * 0.62); line-height: 1; }
+.candidates { display: grid; grid-template-columns: repeat(var(--cols, 3), var(--cand, 2.25rem)); gap: 2px; }
+.cand { font: inherit; width: var(--cand, 2.25rem); height: var(--cand, 2.25rem); display: flex; align-items: center; justify-content: center; padding: 2px; background: var(--cell); color: var(--fg); border: 1px solid var(--line); cursor: pointer; }
 .cand[data-status="hidden"] { opacity: 0.45; border-style: dashed; text-decoration: line-through; }
 .cand[data-status="ruled-out"] { opacity: 0.3; border-style: dotted; cursor: not-allowed; }
 .cand[data-status="ruled-out"]::after { content: "×"; }
-.shape { width: 1.5rem; height: 1.5rem; stroke: var(--fg); stroke-width: 1.5; }
+.shape { width: calc(var(--cand, 2.25rem) * 0.66); height: calc(var(--cand, 2.25rem) * 0.66); stroke: var(--fg); stroke-width: 1.5; }
 .shape.red { fill: #c62828; } .shape.blue { fill: #1565c0; } .shape.green { fill: #2e7d32; }
 .shape.orange { fill: #ef6c00; } .shape.purple { fill: #6a1b9a; } .shape.yellow { fill: #f9a825; }
 .popover { position: absolute; z-index: 5; left: 0; top: 100%; display: flex; gap: 4px; padding: 6px; background: var(--cell); border: 2px solid var(--fg); }
@@ -103,3 +104,35 @@ input:focus, form button:focus { outline: 3px solid var(--focus); outline-offset
 .toolbar button, .toolbar select { font: inherit; padding: 4px 10px; min-height: 2.25rem; background: var(--cell); color: var(--fg); border: 2px solid var(--fg); cursor: pointer; }
 .toolbar button[aria-pressed="true"] { background: var(--fg); color: var(--bg); }
 .toolbar button:focus, .toolbar select:focus { outline: 3px solid var(--focus); outline-offset: 1px; }
+
+/* Touch targets. The candidate is the thing tapped. WCAG 2.2 asks for 24 CSS px
+   as a floor and 44 as the comfortable size; the size steps down only as the
+   board gets crowded, and never below 28 px (1.75rem). */
+.board[data-n="3"], .board[data-n="4"] { --cand: 2.75rem; }
+.board[data-n="5"] { --cand: 2.5rem; }
+.board[data-n="6"] { --cand: 2.25rem; }
+.board[data-n="7"] { --cand: 2rem; }
+.board[data-n="8"] { --cand: 1.75rem; }
+.cand, button, input, select { touch-action: manipulation; }
+
+/* The board scrolls inside its own box, so the rest of the page never
+   scrolls sideways. Pinch zoom stays available (the viewport is not locked). */
+.board-wrap { max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; }
+
+/* Portrait screens turn the board: each category becomes a column and the
+   positions run down. Only the layout changes, not the document order, so the
+   reading order and focus survive a rotation. */
+@media (orientation: portrait) {
+  .board { display: flex; flex-direction: row; align-items: flex-start; }
+  .row { flex-direction: column; align-items: stretch; }
+  .rowhead { width: auto; align-self: stretch; text-align: center; padding: 4px; }
+  .cell { margin: 0 0 0 -1px; }
+}
+
+/* On narrow screens the tile popover is a sheet at the bottom of the screen,
+   always fully visible and easy to reach with a thumb. */
+@media (max-width: 600px) {
+  .popover { position: fixed; left: 8px; right: 8px; top: auto; bottom: 8px; justify-content: center; }
+  .popover button { min-height: 3rem; flex: 1; }
+  body { padding: 8px; }
+}

@@ -20,7 +20,9 @@ use zebra_data::{record, ClueView, GameResult, PlayerData};
 
 use crate::clues::{self, Mode};
 use crate::config::{parse_query, seed_hex, Config};
-use crate::game::{candidate_id, cell_id, cell_state, parse_id, tile_status, Focused, TileStatus};
+use crate::game::{
+    candidate_id, cell_id, cell_state, parse_id, step_cell, tile_status, Focused, TileStatus,
+};
 use crate::i18n::{initial_language, I18n, Texts};
 use crate::setup_screen::SetupScreen;
 use crate::sound::{self, Cue};
@@ -111,6 +113,13 @@ pub fn App() -> impl IntoView {
         }
     };
     view! { <Toolbar i18n data notice />{page} }.into_any()
+}
+
+/// True while the screen is taller than it is wide, when the board is turned.
+fn is_portrait() -> bool {
+    web_sys::window()
+        .and_then(|w| w.match_media("(orientation: portrait)").ok().flatten())
+        .is_some_and(|m| m.matches())
 }
 
 fn focus_id(id: &str) {
@@ -487,14 +496,7 @@ fn Game(
         let key = ev.key();
         match parse_id(&id) {
             Some(Focused::Cell(r, c)) => {
-                let (mut nr, mut nc) = (r, c);
-                match key.as_str() {
-                    "ArrowRight" => nc = (c + 1).min(positions - 1),
-                    "ArrowLeft" => nc = c.saturating_sub(1),
-                    "ArrowDown" => nr = (r + 1).min(categories - 1),
-                    "ArrowUp" => nr = r.saturating_sub(1),
-                    "Home" => nc = 0,
-                    "End" => nc = positions - 1,
+                let (nr, nc) = match key.as_str() {
                     "i" => {
                         detail(r, c);
                         return;
@@ -508,8 +510,11 @@ fn Game(
                         }
                         return;
                     }
-                    _ => return,
-                }
+                    other => match step_cell(other, is_portrait(), (r, c), categories, positions) {
+                        Some(target) => target,
+                        None => return,
+                    },
+                };
                 ev.prevent_default();
                 cursor.set((nr, nc));
                 focus_id(&cell_id(nr, nc));
@@ -750,8 +755,11 @@ fn Game(
             </p>
             <p class=move || if message.get().1 { "message warn" } else { "message" }>{move || message.get().0}</p>
             <p class=status_class>{status_text}</p>
-            <div role="grid" class="board" aria-label=move || say("board-label", &[]) on:keydown=on_grid_key>
-                {rows}
+            <div class="board-wrap">
+                <div role="grid" class="board" data-n=positions
+                    aria-label=move || say("board-label", &[]) on:keydown=on_grid_key>
+                    {rows}
+                </div>
             </div>
             <section>
                 <h2>{move || say("clues-heading", &[])}</h2>
