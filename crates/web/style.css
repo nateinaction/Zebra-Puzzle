@@ -159,6 +159,9 @@ input:focus, form button:focus { outline: 3px solid var(--focus); outline-offset
 .candidates[data-cols="1"] { --cols: 1; }
 .candidates[data-cols="2"] { --cols: 2; }
 .candidates[data-cols="3"] { --cols: 3; }
+
+a { color: var(--fg); text-decoration: underline; }
+a:focus { outline: 3px solid var(--focus); outline-offset: 1px; }
 /* Every cell is as big as an open cell, so answering one does not change the
    layout and the same position lines up across categories. The header takes
    two lines so wrapped names do not push a column out of line. */

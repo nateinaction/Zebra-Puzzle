@@ -2,11 +2,14 @@
 // Usage: BASE_URL=http://127.0.0.1:8765 node play.mjs
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import AxeBuilder from '@axe-core/playwright';
 
 const base = process.env.BASE_URL ?? 'http://127.0.0.1:8765';
 const browser = await chromium.launch();
 const results = [];
 async function check(name, fn) {
+  // ONLY=text runs just the checks whose name contains the text.
+  if (process.env.ONLY && !name.includes(process.env.ONLY)) return;
   const context = await browser.newContext();
   const page = await context.newPage();
   const errors = [];
@@ -125,7 +128,7 @@ await check('every cell state is shown in text as well as styling', async (page)
   await page.waitForSelector('[role=grid]');
   const labels = await page.$$eval('[role=gridcell]', (cs) => cs.map((c) => c.getAttribute('aria-label')));
   assert.ok(labels.every((l) => l && l.length > 0));
-  assert.ok(labels.some((l) => l.endsWith('given.')));
+  assert.ok(labels.some((l) => l.endsWith('open clue.')));
 });
 
 await check('the page respects reduced motion and does not animate', async (page) => {
@@ -214,12 +217,12 @@ await check('impossible settings show a readable message', async (page) => {
   await page.getByRole('heading', { name: 'New puzzle' }).waitFor();
   await page.fill('#categories', '2');
   await page.getByRole('button', { name: 'Start' }).click();
-  await page.getByText('A board needs at least 3 rows.').waitFor();
+  await page.getByText('A board needs at least 3 categories.').waitFor();
   await page.fill('#categories', '3');
   await page.fill('#positions', '4');
   await page.fill('#open', '40');
   await page.getByRole('button', { name: 'Start' }).click();
-  await page.getByText(/At most \d+ given positions fit/).waitFor();
+  await page.getByText(/At most \d+ open clues fit/).waitFor();
   await page.fill('#open', '12');
   await page.getByRole('button', { name: 'Start' }).click();
   await page.getByText(/No puzzle with these settings/).waitFor();
@@ -336,7 +339,7 @@ await check('export and import round trip, and a bad file changes nothing', asyn
   assert.equal(await page.locator('#frozen').isChecked(), true);
   // Erase puts everything back.
   await page.locator('#erase').click();
-  await page.getByText('Your data was erased.').waitFor();
+  await page.getByText('Your data was erased from this device.').waitFor();
   assert.equal(await page.locator('#frozen').isChecked(), false);
 });
 
@@ -628,7 +631,7 @@ await check('the How to play page explains every topic with a sentence, a pictur
   // In Spanish the same example is in Spanish.
   await page.getByRole('button', { name: 'Español' }).click();
   assert.equal(await near.locator('.example-sentence').textContent(), 'El perro está al lado del gato.');
-  await page.getByRole('link', { name: 'Volver al juego' }).click();
+  await page.getByRole('link', { name: 'Volver al rompecabezas' }).click();
   await page.getByRole('heading', { name: 'Nuevo rompecabezas' }).waitFor();
 });
 
@@ -656,14 +659,14 @@ await check('a ? opens its explanation, takes focus, and gives it back on Escape
   await page.waitForFunction(() => document.activeElement?.id === 'help-board');
 });
 
-await check('failure options and given positions are explained where they are chosen', async (page) => {
+await check('failure options and open clues are explained where they are chosen', async (page) => {
   await page.goto(`${base}/`);
   await page.locator('#help-failure').click();
   await page.getByRole('dialog').waitFor();
   assert.match(await page.getByRole('dialog').textContent(), /stays that way until the puzzle ends/);
   await page.keyboard.press('Escape');
   await page.locator('#help-open').click();
-  assert.equal(await page.getByRole('dialog').getByRole('heading').textContent(), 'Given position');
+  assert.equal(await page.getByRole('dialog').getByRole('heading').textContent(), 'Open clue');
 });
 
 await check('first-sight tips show once, do not block play, stay dismissed, and can be reset', async (page) => {
@@ -710,6 +713,40 @@ await check('the first warning brings its own tip, which can be dismissed for go
   assert.equal(await page.locator('[data-note=first-warning]').count(), 0);
 });
 
+await check('export, wipe, then import brings everything back', async (page) => {
+  await openData(page);
+  await page.locator('#frozen').check();
+  await page.locator('#ts-emoji').uncheck();
+  const href = await page.locator('#download').getAttribute('href');
+  const exported = decodeURIComponent(href.split(',')[1]);
+  await page.locator('#erase').click();
+  await page.getByText('Your data was erased from this device.').waitFor();
+  assert.equal(await page.locator('#frozen').isChecked(), false);
+  assert.equal(await page.locator('#ts-emoji').isChecked(), true);
+  // Storage is empty; the export alone restores the player's choices.
+  assert.equal(await page.evaluate(() => localStorage.getItem('zebra.player')), null);
+  await page.fill('#import-text', exported);
+  await page.locator('#import-preview').click();
+  await page.getByText(/This file holds/).waitFor();
+  await page.locator('#import-apply').click();
+  await page.getByText('Your data was replaced.').waitFor();
+  assert.equal(await page.locator('#frozen').isChecked(), true);
+  assert.equal(await page.locator('#ts-emoji').isChecked(), false);
+  // The erase button says what it cannot reach.
+  assert.match(await page.locator('#data').textContent(), /cannot reach files you exported/);
+});
+
+await check('unreadable stored data falls back to the private defaults and says so', async (page) => {
+  await page.addInitScript(() => localStorage.setItem('zebra.player', '{"format":"zebra-player-data","sections":'));
+  await page.goto(`${base}/`);
+  await page.getByText(/Saved data could not be read/).waitFor();
+  await page.locator('#data summary').click();
+  assert.equal(await page.locator('#frozen').isChecked(), false);
+  assert.equal(await page.locator('#sound-toggle').isChecked(), true);
+  // The only things stored are settings, never anything about the player.
+  assert.match(await page.locator('#data').textContent(), /Nothing is sent anywhere/);
+});
+
 await check('the page works under its Content Security Policy and talks only to its own server', async (page) => {
   const violations = [];
   const foreign = [];
@@ -752,6 +789,10 @@ await check('after one visit the game reloads and plays offline', async (page, c
   await page.reload();
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
   await context.setOffline(true);
+  // Export works with no network at all.
+  await page.goto(`${base}/`);
+  await page.locator('#data summary').click();
+  assert.match(await page.locator('#download').getAttribute('href'), /^data:application\/json/);
   await page.goto(`${base}/?${settings}&failure=warning`);
   await page.waitForSelector('[role=grid]');
   await page.locator('[data-state=open] button.cand[data-status=candidate]').first().click();
@@ -760,6 +801,41 @@ await check('after one visit the game reloads and plays offline', async (page, c
   await page.goto(`${base}/`);
   await page.getByRole('heading', { name: 'New puzzle' }).waitFor();
   await context.setOffline(false);
+});
+
+// An automated audit of the built page against WCAG 2.2 A and AA. It finds
+// what a tool can see; the release checklist adds a human screen-reader pass.
+async function audit(page, label) {
+  const found = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+    .analyze();
+  const summary = found.violations.map((v) => `${v.id}: ${v.help} (${v.nodes.length} nodes, e.g. ${v.nodes[0].target.join(' ')})`);
+  assert.deepEqual(summary, [], `${label} has accessibility violations`);
+}
+
+await check('an automated accessibility audit finds nothing on the main pages, in both themes and languages', async (page) => {
+  for (const [theme, lang] of [['light', 'English'], ['dark', 'Español']]) {
+    await page.goto(`${base}/`);
+    await page.getByRole('heading', { name: /puzzle|rompecabezas/i, level: 2 }).waitFor();
+    await page.selectOption('#theme', theme);
+    await page.getByRole('button', { name: lang }).click();
+    await audit(page, `setup (${theme}, ${lang})`);
+    await page.locator('#data summary').click();
+    await audit(page, `setup with data open (${theme}, ${lang})`);
+    await page.goto(`${base}/?${settings}&failure=warning`);
+    await page.waitForSelector('[role=grid]');
+    await audit(page, `game (${theme}, ${lang})`);
+    await page.locator('[data-state=open] button.cand[data-status=candidate]').first().click();
+    await page.locator('[role=dialog]').waitFor();
+    await audit(page, `game with the popover open (${theme}, ${lang})`);
+    await page.keyboard.press('Escape');
+    await page.locator('.clue-group .help').first().click();
+    await page.getByRole('dialog').waitFor();
+    await audit(page, `game with an explanation open (${theme}, ${lang})`);
+    await page.goto(`${base}/?help=1`);
+    await page.locator('.explain-body').first().waitFor();
+    await audit(page, `help page (${theme}, ${lang})`);
+  }
 });
 
 console.log(results.join('\n'));
