@@ -222,6 +222,7 @@ fn Game(
     let positions = usize::from(config.positions);
     // Candidates sit in a roughly square block inside each cell.
     let columns = (1..=positions).find(|c| c * c >= positions).unwrap_or(1);
+    let candidate_rows = positions.div_ceil(columns);
     let categories = usize::from(config.categories);
 
     let say = move |id: &str, args: &[(&str, &str)]| i18n.say(id, args);
@@ -708,7 +709,7 @@ fn Game(
                 <HelpButton topic=Topic::Board open i18n />
             </p>
             <div class="board-wrap">
-                <div role="grid" class="board" data-n=positions
+                <div role="grid" class="board" data-n=positions data-cols=columns data-rows=candidate_rows
                     aria-label=move || say("board-label", &[]) on:keydown=on_grid_key>
                     {rows}
                 </div>
