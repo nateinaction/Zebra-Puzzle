@@ -224,5 +224,133 @@ await check('impossible settings show a readable message', async (page) => {
   await page.getByText(/No puzzle with these settings/).waitFor();
 });
 
+async function playSolution(page, rows, failure) {
+  await page.goto(`${base}/?${settings}&failure=${failure}`);
+  await page.waitForSelector('[role=grid]');
+  for (let r = 0; r < 3; r++) {
+    for (let c = 0; c < 4; c++) {
+      const cell = page.locator(`#cell-${r}-${c}`);
+      if ((await cell.getAttribute('data-state')) !== 'open') continue;
+      await cell.locator(`button[aria-label^="${rows[r][c]},"]`).click();
+      await page.locator('#pop-primary').click();
+    }
+  }
+}
+
+async function openData(page) {
+  await page.goto(`${base}/`);
+  await page.getByRole('heading', { name: 'New puzzle' }).waitFor();
+  await page.locator('#data summary').click();
+}
+
+await check('finished puzzles are recorded in totals and move the starting default', async (page) => {
+  const rows = await loseAndRead(page);
+  await playSolution(page, rows, 'warning');
+  await page.getByText('You solved it.').first().waitFor();
+  await openData(page);
+  const totals = await page.locator('#totals').textContent();
+  assert.match(totals, /3x4\/loss: 0 won, 1 lost/);
+  assert.match(totals, /3x4\/warning: 1 won, 0 lost/);
+  // Default for 3x4 is 2; a loss raised it to 3 and an unaided win lowered it back to 2.
+  await page.fill('#categories', '3');
+  await page.fill('#positions', '4');
+  assert.equal(await page.inputValue('#open'), '2');
+});
+
+await check('an aided win does not lower the default', async (page) => {
+  const rows = await loseAndRead(page); // a loss raises the 3x4 default from 2 to 3
+  await page.goto(`${base}/?${settings}&failure=warning`);
+  await page.waitForSelector('[role=grid]');
+  // One wrong move first, so the win is aided.
+  const first = page.locator('[data-state=open]').first();
+  const [, r0, c0] = (await first.getAttribute('id')).split('-').map(Number);
+  await first.locator(`button[aria-label^="${rows[r0].find((_, i) => i !== c0)},"]`).click();
+  await page.locator('#pop-primary').click();
+  await page.locator('p.message.warn').waitFor();
+  for (let r = 0; r < 3; r++) {
+    for (let c = 0; c < 4; c++) {
+      const cell = page.locator(`#cell-${r}-${c}`);
+      if ((await cell.getAttribute('data-state')) !== 'open') continue;
+      await cell.locator(`button[aria-label^="${rows[r][c]},"]`).click();
+      await page.locator('#pop-primary').click();
+    }
+  }
+  await page.getByText('You solved it.').first().waitFor();
+  await openData(page);
+  await page.fill('#categories', '3');
+  await page.fill('#positions', '4');
+  assert.equal(await page.inputValue('#open'), '3');
+});
+
+await check('the clue view is remembered', async (page) => {
+  await page.goto(`${base}/?${settings}`);
+  await page.waitForSelector('.clue');
+  await page.getByRole('button', { name: 'Words' }).click();
+  await page.goto(`${base}/?${settings}`);
+  await page.waitForSelector('.clue');
+  assert.equal(await page.getByRole('button', { name: 'Words' }).getAttribute('aria-pressed'), 'true');
+});
+
+await check('tile set choices persist and decide which families are drawn', async (page) => {
+  await openData(page);
+  await page.locator('#ts-emoji').uncheck();
+  await openData(page);
+  assert.equal(await page.locator('#ts-emoji').isChecked(), false);
+  await page.fill('#categories', '4');
+  await page.getByRole('button', { name: 'Start' }).click();
+  await page.waitForSelector('[role=grid]');
+  const heads = await page.locator('.rowhead').allTextContents();
+  assert.ok(heads.length === 4 && heads.every((h) => h.endsWith('shapes')), heads.join());
+  await openData(page);
+  await page.locator('#ts-shapes').uncheck();
+  await page.getByRole('button', { name: 'Start' }).click();
+  await page.getByText(/Enable more tile sets/).waitFor();
+});
+
+await check('export and import round trip, and a bad file changes nothing', async (page) => {
+  await openData(page);
+  const href = await page.locator('#download').getAttribute('href');
+  const doc = JSON.parse(decodeURIComponent(href.split(',')[1]));
+  assert.equal(doc.format, 'zebra-player-data');
+  assert.ok(Object.values(doc.sections).every((s) => s.version === 1));
+  doc.sections.difficulty.data.frozen = true;
+  await page.fill('#import-text', JSON.stringify(doc));
+  await page.locator('#import-preview').click();
+  await page.getByText(/This file holds/).waitFor();
+  await page.locator('#import-apply').click();
+  await page.getByText('Your data was replaced.').waitFor();
+  await openData(page);
+  assert.equal(await page.locator('#frozen').isChecked(), true);
+  // A bad file is refused with a message and leaves the data alone.
+  await page.fill('#import-text', JSON.stringify({ format: 'zebra-player-data', sections: {} }));
+  await page.locator('#import-preview').click();
+  await page.getByText(/not a valid data file/).waitFor();
+  assert.equal(await page.locator('#import-apply').isDisabled(), true);
+  const wrongVersion = JSON.parse(JSON.stringify(doc));
+  wrongVersion.sections.totals.version = 2;
+  await page.fill('#import-text', JSON.stringify(wrongVersion));
+  await page.locator('#import-preview').click();
+  await page.getByText(/newer or unknown version of the totals section/).waitFor();
+  await openData(page);
+  assert.equal(await page.locator('#frozen').isChecked(), true);
+  // Erase puts everything back.
+  await page.locator('#erase').click();
+  await page.getByText('Your data was erased.').waitFor();
+  assert.equal(await page.locator('#frozen').isChecked(), false);
+});
+
+await check('play carries on when storage is blocked, and says so', async (page) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'localStorage', { get() { throw new Error('blocked'); } });
+  });
+  await page.goto(`${base}/`);
+  await page.getByText(/not letting this page store data/).waitFor();
+  await page.goto(`${base}/?${settings}&failure=warning`);
+  await page.waitForSelector('[role=grid]');
+  await page.getByText(/not letting this page store data/).waitFor();
+  await page.locator('[data-state=open] button.cand[data-status=candidate]').first().click();
+  await page.locator('#pop-primary').click();
+});
+
 console.log(results.join('\n'));
 await browser.close();

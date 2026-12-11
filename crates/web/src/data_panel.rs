@@ -1,0 +1,208 @@
+//! "Your data": what is stored, totals, the starting difficulty, tile sets,
+//! export, import and erase. Written plainly: the data is only on this device.
+
+use leptos::prelude::*;
+use zebra_core::language::Language;
+use zebra_core::tiles::builtin;
+use zebra_data::{from_json, preview, to_json, DataError, PlayerData, Preview};
+use zebra_text::Text;
+
+use crate::storage::{commit, erase, Notice};
+
+/// A `data:` address that downloads `json`, percent-encoded.
+#[must_use]
+pub fn data_url(json: &str) -> String {
+    let mut out = String::from("data:application/json;charset=utf-8,");
+    for byte in json.bytes() {
+        if byte.is_ascii_alphanumeric() || b"-_.~".contains(&byte) {
+            out.push(char::from(byte));
+        } else {
+            out.push('%');
+            out.extend(
+                [byte >> 4, byte & 0xf]
+                    .iter()
+                    .filter_map(|&n| char::from_digit(u32::from(n), 16)),
+            );
+        }
+    }
+    out
+}
+
+fn error_message(error: &DataError) -> (&'static str, Vec<(&'static str, String)>) {
+    match error {
+        DataError::Malformed(detail) => ("data-error-malformed", vec![("detail", detail.clone())]),
+        DataError::WrongFormat(_) => ("data-error-format", vec![]),
+        DataError::UnknownVersion { section, .. } => (
+            "data-error-version",
+            vec![("section", (*section).to_string())],
+        ),
+        DataError::Invalid(detail) => ("data-error-invalid", vec![("detail", detail.clone())]),
+    }
+}
+
+/// The data section of the page.
+#[component]
+#[allow(
+    clippy::must_use_candidate,
+    reason = "the component macro generates this signature"
+)]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one component builds the whole panel; the rules are in `zebra-data`"
+)]
+pub fn DataPanel(
+    /// The player's data.
+    data: RwSignal<PlayerData>,
+    /// The storage notice, shared with the page.
+    notice: RwSignal<Option<Notice>>,
+) -> impl IntoView {
+    let text = Text::new(Language::English);
+    let Ok(text) = text else {
+        return view! { <p role="alert">"The interface text could not be loaded."</p> }.into_any();
+    };
+    let text = StoredValue::new_local(text);
+    let say = move |id: &str, args: &[(&str, &str)]| {
+        text.with_value(|t| t.format(id, args).unwrap_or_else(|e| format!("[{e:?}]")))
+    };
+    let import_text = RwSignal::new(String::new());
+    let pending = RwSignal::new(None::<PlayerData>);
+    let feedback = RwSignal::new(String::new());
+
+    let totals = move || {
+        let rows = data.with(|d| d.totals.by_kind.clone());
+        if rows.is_empty() {
+            return view! { <p>{say("data-totals-empty", &[])}</p> }.into_any();
+        }
+        let items = rows
+            .iter()
+            .map(|(kind, t)| {
+                let line = say(
+                    "data-totals-row",
+                    &[
+                        ("kind", kind),
+                        ("wins", &t.wins.to_string()),
+                        ("losses", &t.losses.to_string()),
+                    ],
+                );
+                view! { <li>{line}</li> }
+            })
+            .collect_view();
+        view! { <ul id="totals">{items}</ul> }.into_any()
+    };
+
+    let tile_set_boxes = builtin()
+        .into_iter()
+        .map(|set| {
+            let id = set.id.clone();
+            let checked_id = id.clone();
+            let label = say(&format!("tileset-{id}"), &[]);
+            view! {
+                <p>
+                    <input type="checkbox" id=format!("ts-{id}")
+                        prop:checked=move || data.with(|d| d.tile_sets.enabled.contains(&checked_id))
+                        on:change=move |ev| {
+                            let on = event_target_checked(&ev);
+                            let mut next = data.get_untracked();
+                            next.tile_sets.enabled.retain(|e| e != &id);
+                            if on {
+                                next.tile_sets.enabled.push(id.clone());
+                            }
+                            commit(data, notice, next);
+                        } />
+                    <label for=format!("ts-{}", set.id)>{label}</label>
+                </p>
+            }
+        })
+        .collect_view();
+
+    let on_preview = move |_| {
+        pending.set(None);
+        match from_json(&import_text.get_untracked()) {
+            Ok(parsed) => {
+                let p: Preview = preview(&parsed);
+                feedback.set(say(
+                    "data-import-summary",
+                    &[
+                        ("wins", &p.wins.to_string()),
+                        ("losses", &p.losses.to_string()),
+                        ("sizes", &p.sizes.to_string()),
+                        ("sets", &p.tile_sets.to_string()),
+                        ("tips", &p.tips.to_string()),
+                    ],
+                ));
+                pending.set(Some(parsed));
+            }
+            Err(e) => {
+                let (id, args) = error_message(&e);
+                let args: Vec<(&str, &str)> = args.iter().map(|(k, v)| (*k, v.as_str())).collect();
+                feedback.set(say(id, &args));
+            }
+        }
+    };
+    let on_apply = move |_| {
+        if let Some(next) = pending.get_untracked() {
+            commit(data, notice, next);
+            pending.set(None);
+            import_text.set(String::new());
+            feedback.set(say("data-import-done", &[]));
+        }
+    };
+    let on_erase = move |_| {
+        let result = erase();
+        data.set(PlayerData::default());
+        notice.set(result.err());
+        feedback.set(say("data-erased", &[]));
+    };
+    let export = move || to_json(&data.get()).unwrap_or_default();
+
+    view! {
+        <details class="data" id="data">
+            <summary>{say("data-heading", &[])}</summary>
+            <p>{say("data-local-only", &[])}</p>
+            <h3>{say("data-totals", &[])}</h3>
+            {totals}
+            <h3>{say("data-difficulty", &[])}</h3>
+            <p>
+                <input type="checkbox" id="frozen"
+                    prop:checked=move || data.with(|d| d.difficulty.frozen)
+                    on:change=move |ev| {
+                        let mut next = data.get_untracked();
+                        next.difficulty.frozen = event_target_checked(&ev);
+                        commit(data, notice, next);
+                    } />
+                <label for="frozen">{say("data-frozen", &[])}</label>
+            </p>
+            <h3>{say("data-tilesets", &[])}</h3>
+            {tile_set_boxes}
+            <h3>{say("data-export", &[])}</h3>
+            <p class="help">{say("data-export-note", &[])}</p>
+            <p><a id="download" download="zebra-puzzle-data.json" href=move || data_url(&export())>{say("data-export-download", &[])}</a></p>
+            <h3>{say("data-import", &[])}</h3>
+            <p><label for="import-text">{say("data-import-label", &[])}</label></p>
+            <textarea id="import-text" rows="6" cols="50"
+                prop:value=move || import_text.get()
+                on:input=move |ev| { import_text.set(event_target_value(&ev)); pending.set(None); }></textarea>
+            <p>
+                <button type="button" id="import-preview" on:click=on_preview>{say("data-import-preview", &[])}</button>
+                <button type="button" id="import-apply" disabled=move || pending.get().is_none() on:click=on_apply>{say("data-import-apply", &[])}</button>
+            </p>
+            <p role="status" id="import-feedback">{move || feedback.get()}</p>
+            <p><button type="button" id="erase" on:click=on_erase>{say("data-erase", &[])}</button></p>
+        </details>
+    }
+    .into_any()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::data_url;
+
+    #[test]
+    fn data_urls_encode_everything_unsafe() {
+        assert_eq!(
+            data_url("{\"a\": 1}\n"),
+            "data:application/json;charset=utf-8,%7b%22a%22%3a%201%7d%0a"
+        );
+        assert!(data_url("abc-._~").ends_with(",abc-._~"));
+    }
+}
