@@ -1,0 +1,19 @@
+# THROWAWAY: answers the Leptos accessibility questions. Not part of the build.
+[package]
+name = "leptos-spike"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+leptos = { version = "0.8", features = ["csr"] }
+console_error_panic_hook = "0.1"
+
+# Detach from the repo workspace.
+[workspace]
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
