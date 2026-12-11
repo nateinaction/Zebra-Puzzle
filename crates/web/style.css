@@ -162,3 +162,15 @@ input:focus, form button:focus { outline: 3px solid var(--focus); outline-offset
 
 a { color: var(--fg); text-decoration: underline; }
 a:focus { outline: 3px solid var(--focus); outline-offset: 1px; }
+/* Every cell is as big as an open cell, so answering one does not change the
+   layout and the same position lines up across categories. The header takes
+   two lines so wrapped names do not push a column out of line. */
+.board[data-cols="1"] { --bcols: 1; } .board[data-cols="2"] { --bcols: 2; } .board[data-cols="3"] { --bcols: 3; }
+.board[data-rows="1"] { --brows: 1; } .board[data-rows="2"] { --brows: 2; } .board[data-rows="3"] { --brows: 3; }
+.cell {
+  box-sizing: border-box;
+  min-width: calc(var(--bcols, 3) * var(--cand, 2.25rem) + (var(--bcols, 3) - 1) * 2px + 12px);
+  min-height: calc(var(--brows, 2) * var(--cand, 2.25rem) + (var(--brows, 2) - 1) * 2px + 12px);
+}
+.rowhead { min-height: 3.2rem; }
+@media (orientation: portrait) { .rowhead { display: flex; align-items: center; justify-content: center; } }
