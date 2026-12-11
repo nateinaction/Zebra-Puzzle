@@ -4,6 +4,8 @@
 //! builds agree bit for bit.
 
 pub mod clue;
+pub mod deduce;
+pub mod generate;
 pub mod grid;
 pub mod params;
 pub mod puzzle;
