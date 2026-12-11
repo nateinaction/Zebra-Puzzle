@@ -12,19 +12,19 @@ use leptos::wasm_bindgen::JsCast;
 use zebra_core::clue::Clue;
 use zebra_core::generate::generate;
 use zebra_core::grid::Tile;
-use zebra_core::language::Language;
 use zebra_core::params::Params;
 use zebra_core::play::{Action, CellContent, CellId, Outcome, Play, Status};
 use zebra_core::tiles::{builtin, draw_families, Art, Color, Family, Name, Shape};
-use zebra_text::Text;
 
 use zebra_data::{record, ClueView, GameResult, PlayerData};
 
 use crate::clues::{self, Mode};
 use crate::config::{parse_query, seed_hex, Config};
 use crate::game::{candidate_id, cell_id, cell_state, parse_id, tile_status, Focused, TileStatus};
+use crate::i18n::{initial_language, I18n, Texts};
 use crate::setup_screen::SetupScreen;
 use crate::storage::{self, commit, Notice};
+use crate::toolbar::{apply_to_document, Toolbar};
 
 /// Everything chosen before the first frame.
 struct Setup {
@@ -91,20 +91,25 @@ pub fn App() -> impl IntoView {
         .unwrap_or_default();
     let (loaded, loaded_notice) = storage::load();
     let enabled = loaded.tile_sets.enabled.clone();
+    let browser = web_sys::window().and_then(|w| w.navigator().language());
+    let lang = RwSignal::new(initial_language(&loaded, browser.as_deref()));
     let data = RwSignal::new(loaded);
     let notice = RwSignal::new(loaded_notice);
-    let text = match Text::new(Language::English) {
-        Ok(text) => text,
-        Err(e) => return view! { <p role="alert">{format!("{e:?}")}</p> }.into_any(),
+    let texts = match Texts::load() {
+        Ok(texts) => texts,
+        Err(e) => return view! { <p role="alert">{e}</p> }.into_any(),
     };
-    // No settings in the address means a fresh visit: show the setup form.
-    if query.trim_start_matches('?').is_empty() {
-        return view! { <SetupScreen text data notice /> }.into_any();
-    }
-    match setup(&enabled) {
-        Ok(setup) => view! { <Game setup text data notice /> }.into_any(),
-        Err(e) => view! { <p role="alert">{e}</p> }.into_any(),
-    }
+    let i18n = I18n::new(texts, lang);
+    apply_to_document(i18n, data);
+    let page = if query.trim_start_matches('?').is_empty() {
+        view! { <SetupScreen i18n data notice /> }.into_any()
+    } else {
+        match setup(&enabled) {
+            Ok(setup) => view! { <Game setup i18n data notice /> }.into_any(),
+            Err(e) => view! { <p role="alert">{e}</p> }.into_any(),
+        }
+    };
+    view! { <Toolbar i18n data notice />{page} }.into_any()
 }
 
 fn focus_id(id: &str) {
@@ -191,7 +196,7 @@ enum PopAction {
 )]
 fn Game(
     setup: Setup,
-    text: Text,
+    i18n: I18n,
     data: RwSignal<PlayerData>,
     notice: RwSignal<Option<Notice>>,
 ) -> impl IntoView {
@@ -200,10 +205,8 @@ fn Game(
         play,
         families,
     } = setup;
-    let language = Language::English;
     let play = RwSignal::new(play);
     let families = StoredValue::new(families);
-    let text = StoredValue::new_local(text);
     let view = Memo::new(move |_| play.get().view());
     let cursor = RwSignal::new((0usize, 0usize));
     let popover = RwSignal::new(None::<Pop>);
@@ -258,14 +261,12 @@ fn Game(
     let columns = (1..=positions).find(|c| c * c >= positions).unwrap_or(1);
     let categories = usize::from(config.categories);
 
-    let say = move |id: &str, args: &[(&str, &str)]| {
-        text.with_value(|t| t.format(id, args).unwrap_or_else(|e| format!("[{e:?}]")))
-    };
+    let say = move |id: &str, args: &[(&str, &str)]| i18n.say(id, args);
     let tile_name = move |r: usize, t: usize| -> String {
         families.with_value(|f| {
             f.get(r)
                 .and_then(|fam| fam.tiles.get(t))
-                .map(|d| d.names.get(language).text.clone())
+                .map(|d| d.names.get(i18n.language()).text.clone())
                 .unwrap_or_default()
         })
     };
@@ -273,7 +274,7 @@ fn Game(
         families.with_value(|f| {
             f.get(r)
                 .map(|fam| {
-                    text.with_value(|t| {
+                    i18n.text(|t| {
                         t.family_name(&fam.id)
                             .unwrap_or_else(|e| format!("[{e:?}]"))
                     })
@@ -285,11 +286,11 @@ fn Game(
         families.with_value(|f| {
             f.get(usize::from(tile.category))
                 .and_then(|fam| fam.tiles.get(usize::from(tile.index)))
-                .map(|d| d.names.get(language).clone())
+                .map(|d| d.names.get(i18n.language()).clone())
         })
     };
     let clue_sentence = move |clue: &Clue| -> String {
-        text.with_value(|t| t.clue(clue, name_of).unwrap_or_else(|e| format!("[{e:?}]")))
+        i18n.text(|t| t.clue(clue, name_of).unwrap_or_else(|e| format!("[{e:?}]")))
     };
 
     let announce = move |msg: String| {
@@ -532,7 +533,10 @@ fn Game(
         .map(|cv| clues::Item {
             index: cv.index,
             kind: clues::Kind::of(&cv.clue),
-            sentence: clue_sentence(&cv.clue),
+            sentence: {
+                let clue = cv.clue;
+                Signal::derive(move || clue_sentence(&clue))
+            },
             picture: clues::picture(&cv.clue, tile_art),
         })
         .collect();
@@ -657,10 +661,10 @@ fn Game(
                             let hide = matches!(first, PopAction::Choose);
                             Some(view! {
                                 <button type="button" id="pop-primary" on:click=move |_| do_pop(first)>
-                                    {say(second, &[])}
+                                    {move || say(second, &[])}
                                 </button>
                                 <button type="button" on:click=move |_| do_pop(if hide { PopAction::Hide } else { PopAction::Close })>
-                                    {say(if hide { "action-hide" } else { "action-close" }, &[])}
+                                    {move || say(if hide { "action-hide" } else { "action-close" }, &[])}
                                 </button>
                             })
                         }}
@@ -674,7 +678,7 @@ fn Game(
         .map(|r| {
             view! {
                 <div role="row" class="row">
-                    <div role="rowheader" class="rowhead">{family_label(r)}</div>
+                    <div role="rowheader" class="rowhead">{move || family_label(r)}</div>
                     {(0..positions).map(|c| cell(r, c)).collect_view()}
                 </div>
             }
@@ -706,7 +710,7 @@ fn Game(
                 .collect_view();
             view! {
                 <section>
-                    <h2>{say("solution-heading", &[])}</h2>
+                    <h2>{move || say("solution-heading", &[])}</h2>
                     <table class="solution"><tbody>{body}</tbody></table>
                 </section>
             }
@@ -723,17 +727,17 @@ fn Game(
 
     view! {
         <main>
-            <h1>{say("title", &[])}</h1>
+            <h1>{move || say("title", &[])}</h1>
             <p role="status" class="notice">
                 {move || notice.get().map(|n| say(n.message(), &[]))}
             </p>
             <p class=move || if message.get().1 { "message warn" } else { "message" }>{move || message.get().0}</p>
             <p class=status_class>{status_text}</p>
-            <div role="grid" class="board" aria-label=say("board-label", &[]) on:keydown=on_grid_key>
+            <div role="grid" class="board" aria-label=move || say("board-label", &[]) on:keydown=on_grid_key>
                 {rows}
             </div>
             <section>
-                <h2>{say("clues-heading", &[])}</h2>
+                <h2>{move || say("clues-heading", &[])}</h2>
                 <clues::Panel items=clue_items mode=clue_mode used=clues_used broken say=say_plain />
             </section>
             {solution}
@@ -744,9 +748,9 @@ fn Game(
                         // A failed navigation leaves the current puzzle on screen.
                         let _ = w.location().set_href(&path);
                     }
-                }>{say("new-puzzle", &[])}</button>
+                }>{move || say("new-puzzle", &[])}</button>
             </p>
-            <p class="code">{say("puzzle-code", &[])}": " {code}</p>
+            <p class="code">{move || say("puzzle-code", &[])}": " {code}</p>
             <div class="announcer" role="log" aria-live="polite" aria-relevant="additions">
                 <For each=move || log.get() key=|(i, _)| *i children=|(_, m)| view! { <p>{m}</p> } />
             </div>

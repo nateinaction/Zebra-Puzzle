@@ -10,6 +10,11 @@
     --bad: #f2b8b5; --good: #8fd694;
   }
 }
+:root[data-theme="dark"] {
+    --bg: #14161a; --fg: #ececec; --muted: #a8a8a8; --line: #6e6e6e;
+    --cell: #1d2026; --answer: #1c3350; --given: #2a2d33; --focus: #8ab4f8;
+    --bad: #f2b8b5; --good: #8fd694;
+}
 * { box-sizing: border-box; }
 body { margin: 0; padding: 16px; background: var(--bg); color: var(--fg); font: 16px/1.4 system-ui, sans-serif; }
 h1, h2 { margin: 0 0 8px; }
@@ -47,8 +52,10 @@ table.solution { border-collapse: collapse; } table.solution td, table.solution 
 .clue-group h3 { margin: 12px 0 4px; font-size: 1rem; }
 .clue-group ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
 .clue { display: inline-flex; align-items: center; gap: 8px; padding: 6px 8px; border: 2px solid var(--fg); background: var(--tint, var(--cell)); }
-.clue[data-kind="near"] { --tint: #e8f0fe; } .clue[data-kind="directional"] { --tint: #fdecea; }
-.clue[data-kind="vertical"] { --tint: #e6f4ea; } .clue[data-kind="between"] { --tint: #fef7e0; }
+.clue[data-kind="near"] { --tint: #e8f0fe; }
+.clue[data-kind="directional"] { --tint: #fdecea; }
+.clue[data-kind="vertical"] { --tint: #e6f4ea; }
+.clue[data-kind="between"] { --tint: #fef7e0; }
 .clue[data-kind="open"] { --tint: #f3e8fd; }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .clue[data-kind="near"] { --tint: #1a2a44; }
@@ -57,6 +64,11 @@ table.solution { border-collapse: collapse; } table.solution td, table.solution 
   :root:not([data-theme="light"]) .clue[data-kind="between"] { --tint: #3a3118; }
   :root:not([data-theme="light"]) .clue[data-kind="open"] { --tint: #2e2040; }
 }
+:root[data-theme="dark"] .clue[data-kind="near"] { --tint: #1a2a44; }
+:root[data-theme="dark"] .clue[data-kind="directional"] { --tint: #402020; }
+:root[data-theme="dark"] .clue[data-kind="vertical"] { --tint: #1c3322; }
+:root[data-theme="dark"] .clue[data-kind="between"] { --tint: #3a3118; }
+:root[data-theme="dark"] .clue[data-kind="open"] { --tint: #2e2040; }
 .clue .num { font-weight: 700; min-width: 1.5rem; }
 .clue .picture { display: inline-flex; align-items: center; gap: 4px; }
 .clue .picture.stack { flex-direction: column; }
@@ -86,3 +98,8 @@ input:focus, form button:focus { outline: 3px solid var(--focus); outline-offset
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 
 .notice { color: var(--bad); font-weight: 600; }
+
+.toolbar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 12px; }
+.toolbar button, .toolbar select { font: inherit; padding: 4px 10px; min-height: 2.25rem; background: var(--cell); color: var(--fg); border: 2px solid var(--fg); cursor: pointer; }
+.toolbar button[aria-pressed="true"] { background: var(--fg); color: var(--bg); }
+.toolbar button:focus, .toolbar select:focus { outline: 3px solid var(--focus); outline-offset: 1px; }

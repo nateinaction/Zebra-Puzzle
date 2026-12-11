@@ -2,11 +2,10 @@
 //! export, import and erase. Written plainly: the data is only on this device.
 
 use leptos::prelude::*;
-use zebra_core::language::Language;
 use zebra_core::tiles::builtin;
 use zebra_data::{from_json, preview, to_json, DataError, PlayerData, Preview};
-use zebra_text::Text;
 
+use crate::i18n::I18n;
 use crate::storage::{commit, erase, Notice};
 
 /// A `data:` address that downloads `json`, percent-encoded.
@@ -51,19 +50,14 @@ fn error_message(error: &DataError) -> (&'static str, Vec<(&'static str, String)
     reason = "one component builds the whole panel; the rules are in `zebra-data`"
 )]
 pub fn DataPanel(
+    /// The language in force.
+    i18n: I18n,
     /// The player's data.
     data: RwSignal<PlayerData>,
     /// The storage notice, shared with the page.
     notice: RwSignal<Option<Notice>>,
 ) -> impl IntoView {
-    let text = Text::new(Language::English);
-    let Ok(text) = text else {
-        return view! { <p role="alert">"The interface text could not be loaded."</p> }.into_any();
-    };
-    let text = StoredValue::new_local(text);
-    let say = move |id: &str, args: &[(&str, &str)]| {
-        text.with_value(|t| t.format(id, args).unwrap_or_else(|e| format!("[{e:?}]")))
-    };
+    let say = move |id: &str, args: &[(&str, &str)]| i18n.say(id, args);
     let import_text = RwSignal::new(String::new());
     let pending = RwSignal::new(None::<PlayerData>);
     let feedback = RwSignal::new(String::new());
@@ -71,7 +65,7 @@ pub fn DataPanel(
     let totals = move || {
         let rows = data.with(|d| d.totals.by_kind.clone());
         if rows.is_empty() {
-            return view! { <p>{say("data-totals-empty", &[])}</p> }.into_any();
+            return view! { <p>{move || say("data-totals-empty", &[])}</p> }.into_any();
         }
         let items = rows
             .iter()
@@ -157,11 +151,11 @@ pub fn DataPanel(
 
     view! {
         <details class="data" id="data">
-            <summary>{say("data-heading", &[])}</summary>
-            <p>{say("data-local-only", &[])}</p>
-            <h3>{say("data-totals", &[])}</h3>
+            <summary>{move || say("data-heading", &[])}</summary>
+            <p>{move || say("data-local-only", &[])}</p>
+            <h3>{move || say("data-totals", &[])}</h3>
             {totals}
-            <h3>{say("data-difficulty", &[])}</h3>
+            <h3>{move || say("data-difficulty", &[])}</h3>
             <p>
                 <input type="checkbox" id="frozen"
                     prop:checked=move || data.with(|d| d.difficulty.frozen)
@@ -170,27 +164,26 @@ pub fn DataPanel(
                         next.difficulty.frozen = event_target_checked(&ev);
                         commit(data, notice, next);
                     } />
-                <label for="frozen">{say("data-frozen", &[])}</label>
+                <label for="frozen">{move || say("data-frozen", &[])}</label>
             </p>
-            <h3>{say("data-tilesets", &[])}</h3>
+            <h3>{move || say("data-tilesets", &[])}</h3>
             {tile_set_boxes}
-            <h3>{say("data-export", &[])}</h3>
-            <p class="help">{say("data-export-note", &[])}</p>
-            <p><a id="download" download="zebra-puzzle-data.json" href=move || data_url(&export())>{say("data-export-download", &[])}</a></p>
-            <h3>{say("data-import", &[])}</h3>
-            <p><label for="import-text">{say("data-import-label", &[])}</label></p>
+            <h3>{move || say("data-export", &[])}</h3>
+            <p class="help">{move || say("data-export-note", &[])}</p>
+            <p><a id="download" download="zebra-puzzle-data.json" href=move || data_url(&export())>{move || say("data-export-download", &[])}</a></p>
+            <h3>{move || say("data-import", &[])}</h3>
+            <p><label for="import-text">{move || say("data-import-label", &[])}</label></p>
             <textarea id="import-text" rows="6" cols="50"
                 prop:value=move || import_text.get()
                 on:input=move |ev| { import_text.set(event_target_value(&ev)); pending.set(None); }></textarea>
             <p>
-                <button type="button" id="import-preview" on:click=on_preview>{say("data-import-preview", &[])}</button>
-                <button type="button" id="import-apply" disabled=move || pending.get().is_none() on:click=on_apply>{say("data-import-apply", &[])}</button>
+                <button type="button" id="import-preview" on:click=on_preview>{move || say("data-import-preview", &[])}</button>
+                <button type="button" id="import-apply" disabled=move || pending.get().is_none() on:click=on_apply>{move || say("data-import-apply", &[])}</button>
             </p>
             <p role="status" id="import-feedback">{move || feedback.get()}</p>
-            <p><button type="button" id="erase" on:click=on_erase>{say("data-erase", &[])}</button></p>
+            <p><button type="button" id="erase" on:click=on_erase>{move || say("data-erase", &[])}</button></p>
         </details>
     }
-    .into_any()
 }
 
 #[cfg(test)]

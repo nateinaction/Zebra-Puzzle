@@ -88,8 +88,8 @@ pub struct Item {
     pub index: usize,
     /// Its kind.
     pub kind: Kind,
-    /// The sentence.
-    pub sentence: String,
+    /// The sentence, in the language in force.
+    pub sentence: Signal<String>,
     /// The picture.
     pub picture: AnyView,
 }
@@ -209,18 +209,18 @@ where
                 .collect_view();
             view! {
                 <section class="clue-group">
-                    <h3>{say(kind.message())}</h3>
+                    <h3>{move || say(kind.message())}</h3>
                     <ul>{cards}</ul>
                 </section>
             }
         })
         .collect_view();
     view! {
-        <div class="clue-tools" role="group" aria-label=say("clue-view-label")>
+        <div class="clue-tools" role="group" aria-label=move || say("clue-view-label")>
             <button type="button" aria-pressed=move || if mode.get() == Mode::Pictures { "true" } else { "false" }
-                on:click=move |_| mode.set(Mode::Pictures)>{say("clue-view-pictures")}</button>
+                on:click=move |_| mode.set(Mode::Pictures)>{move || say("clue-view-pictures")}</button>
             <button type="button" aria-pressed=move || if mode.get() == Mode::Words { "true" } else { "false" }
-                on:click=move |_| mode.set(Mode::Words)>{say("clue-view-words")}</button>
+                on:click=move |_| mode.set(Mode::Words)>{move || say("clue-view-words")}</button>
         </div>
         {groups}
     }
@@ -244,7 +244,6 @@ where
     } = item;
     let is_used = move || used.with(|u| u.get(index).copied().unwrap_or(false));
     let is_broken = move || broken.get() == Some(index);
-    let label = sentence.clone();
     view! {
         <li
             class="clue"
@@ -255,12 +254,12 @@ where
         >
             <span class="num">{index + 1}</span>
             <span class="picture-wrap" hidden=move || mode.get() != Mode::Pictures>
-                <span role="img" aria-label=label.clone()>{picture}</span>
-                <span class="tag">{say(kind.message())}</span>
+                <span role="img" aria-label=move || sentence.get()>{picture}</span>
+                <span class="tag">{move || say(kind.message())}</span>
             </span>
-            <span class="words" hidden=move || mode.get() != Mode::Words>{sentence}</span>
-            <span class="flag" hidden=move || !is_broken()>{say("clue-broken")}</span>
-            <span class="flag" hidden=move || !is_used()>{say("clue-used")}</span>
+            <span class="words" hidden=move || mode.get() != Mode::Words>{move || sentence.get()}</span>
+            <span class="flag" hidden=move || !is_broken()>{move || say("clue-broken")}</span>
+            <span class="flag" hidden=move || !is_used()>{move || say("clue-used")}</span>
             <button
                 type="button"
                 class="used"
