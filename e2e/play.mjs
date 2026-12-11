@@ -406,7 +406,8 @@ await check('the theme follows the system, can be chosen, and is remembered', as
   await page.selectOption('#theme', 'dark');
   assert.equal(await background(), system);
   await page.goto(`${base}/`);
-  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark');
+  // The theme is applied once the game has started, a moment after the page loads.
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
   assert.equal(await page.locator('#theme').inputValue(), 'dark');
   await page.selectOption('#theme', 'system');
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme ?? ''), '');
