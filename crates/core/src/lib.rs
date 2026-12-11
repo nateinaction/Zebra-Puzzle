@@ -15,3 +15,6 @@ pub mod verify;
 
 #[cfg(test)]
 mod testing;
+
+#[cfg(test)]
+mod oracle;
