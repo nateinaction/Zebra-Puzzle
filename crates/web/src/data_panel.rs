@@ -188,6 +188,7 @@ pub fn DataPanel(
             </p>
             <p role="status" id="import-feedback">{move || feedback.get()}</p>
             <p><button type="button" id="tips-reset" on:click=on_reset_tips>{move || say("data-tips-reset", &[])}</button></p>
+            <p class="help">{move || say("data-erase-note", &[])}</p>
             <p><button type="button" id="erase" on:click=on_erase>{move || say("data-erase", &[])}</button></p>
         </details>
     }

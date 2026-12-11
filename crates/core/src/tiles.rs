@@ -619,6 +619,34 @@ mod tests {
         }
     }
 
+    // ADR 0001: tiles are told apart by more than colour. Within a family each
+    // tile has its own name in each language (and its own shape or emoji).
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn tiles_in_a_family_are_distinguishable_by_name_in_every_language() {
+        for set in builtin() {
+            for fam in &set.families {
+                for language in Language::ALL {
+                    let mut names: Vec<&str> = fam
+                        .tiles
+                        .iter()
+                        .map(|t| t.names.get(language).text.as_str())
+                        .collect();
+                    names.sort_unstable();
+                    let before = names.len();
+                    names.dedup();
+                    assert_eq!(
+                        before,
+                        names.len(),
+                        "{} / {} repeats a name in {language:?}",
+                        set.id,
+                        fam.id
+                    );
+                }
+            }
+        }
+    }
+
     #[test]
     #[wasm_bindgen_test::wasm_bindgen_test]
     fn a_board_never_draws_one_family_twice() {

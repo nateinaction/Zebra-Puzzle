@@ -1,0 +1,52 @@
+{
+  "format": "zebra-player-data",
+  "sections": {
+    "settings": {
+      "version": 1,
+      "data": {
+        "clue_view": "pictures",
+        "theme": "system",
+        "language": null,
+        "sound_on": true,
+        "volume": 60
+      }
+    },
+    "difficulty": {
+      "version": 1,
+      "data": {
+        "open_by_size": {
+          "4x5": 2
+        },
+        "frozen": false
+      }
+    },
+    "tile_sets": {
+      "version": 1,
+      "data": {
+        "enabled": [
+          "emoji",
+          "shapes"
+        ]
+      }
+    },
+    "totals": {
+      "version": 1,
+      "data": {
+        "by_kind": {
+          "4x5/warning": {
+            "wins": 1,
+            "losses": 0
+          }
+        }
+      }
+    },
+    "tips": {
+      "version": 1,
+      "data": {
+        "dismissed": [
+          "first-board"
+        ]
+      }
+    }
+  }
+}

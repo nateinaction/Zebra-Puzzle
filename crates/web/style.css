@@ -159,3 +159,6 @@ input:focus, form button:focus { outline: 3px solid var(--focus); outline-offset
 .candidates[data-cols="1"] { --cols: 1; }
 .candidates[data-cols="2"] { --cols: 2; }
 .candidates[data-cols="3"] { --cols: 3; }
+
+a { color: var(--fg); text-decoration: underline; }
+a:focus { outline: 3px solid var(--focus); outline-offset: 1px; }
