@@ -18,6 +18,7 @@ use zebra_core::play::{Action, CellContent, CellId, Outcome, Play, Status};
 use zebra_core::tiles::{builtin, draw_families, Art, Color, Family, Name, Shape};
 use zebra_text::Text;
 
+use crate::clues::{self, Mode};
 use crate::config::{parse_query, seed_hex, Config};
 use crate::game::{candidate_id, cell_id, cell_state, parse_id, tile_status, Focused, TileStatus};
 
@@ -182,6 +183,9 @@ fn Game(setup: Setup, text: Text) -> impl IntoView {
     let view = Memo::new(move |_| play.get().view());
     let cursor = RwSignal::new((0usize, 0usize));
     let popover = RwSignal::new(None::<Pop>);
+    let clue_mode = RwSignal::new(Mode::Pictures);
+    let clues_used = RwSignal::new(vec![false; view.with_untracked(|v| v.clues.len())]);
+    let broken = RwSignal::new(None::<usize>);
     let message = RwSignal::new((String::new(), false));
     let log = RwSignal::new(Vec::<(u32, String)>::new());
     let next_id = RwSignal::new(0u32);
@@ -293,15 +297,22 @@ fn Game(setup: Setup, text: Text) -> impl IntoView {
         let (next, outcome) = play.get_untracked().step(action);
         play.set(next);
         match outcome {
-            Outcome::Applied => show(describe(action), false),
-            Outcome::Warning { broken } => show(broken_text(broken), true),
+            Outcome::Applied => {
+                broken.set(None);
+                show(describe(action), false);
+            }
+            Outcome::Warning { broken: clue } => {
+                broken.set(clue);
+                show(broken_text(clue), true);
+            }
             Outcome::Refused(_) => show(say("announce-refused", &[]), false),
-            Outcome::Won => show(say("won", &[]), false),
-            Outcome::Lost { broken } => {
-                show(
-                    format!("{} {}", say("lost", &[]), broken_text(broken)),
-                    true,
-                );
+            Outcome::Won => {
+                broken.set(None);
+                show(say("won", &[]), false);
+            }
+            Outcome::Lost { broken: clue } => {
+                broken.set(clue);
+                show(format!("{} {}", say("lost", &[]), broken_text(clue)), true);
             }
         }
     };
@@ -442,12 +453,25 @@ fn Game(setup: Setup, text: Text) -> impl IntoView {
         }
     };
 
-    let clue_items = view
+    let tile_art = move |tile: Tile| -> AnyView {
+        families.with_value(|f| {
+            f.get(usize::from(tile.category))
+                .and_then(|fam| fam.tiles.get(usize::from(tile.index)))
+                .map_or_else(|| ().into_any(), |d| art_view(&d.art))
+        })
+    };
+    let clue_items: Vec<clues::Item> = view
         .get_untracked()
         .clues
         .iter()
-        .map(|cv| view! { <li>{clue_sentence(&cv.clue)}</li> })
-        .collect_view();
+        .map(|cv| clues::Item {
+            index: cv.index,
+            kind: clues::Kind::of(&cv.clue),
+            sentence: clue_sentence(&cv.clue),
+            picture: clues::picture(&cv.clue, tile_art),
+        })
+        .collect();
+    let say_plain = move |id: &str| say(id, &[]);
 
     let cell = move |r: usize, c: usize| {
         let content = move || cell_at(r, c).map(|cv| cv.content);
@@ -642,7 +666,7 @@ fn Game(setup: Setup, text: Text) -> impl IntoView {
             </div>
             <section>
                 <h2>{say("clues-heading", &[])}</h2>
-                <ol class="clues">{clue_items}</ol>
+                <clues::Panel items=clue_items mode=clue_mode used=clues_used broken say=say_plain />
             </section>
             {solution}
             <p class="actions">
