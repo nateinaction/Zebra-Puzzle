@@ -8,6 +8,7 @@ pub mod deduce;
 pub mod generate;
 pub mod grid;
 pub mod params;
+pub mod play;
 pub mod puzzle;
 pub mod solver;
 pub mod verify;
