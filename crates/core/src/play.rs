@@ -21,6 +21,27 @@ pub enum Failure {
     Quiet,
 }
 
+impl Failure {
+    /// Every failure setting.
+    pub const ALL: [Self; 3] = [Self::WarningOnly, Self::LossOnFail, Self::Quiet];
+
+    /// A short stable name, used in addresses and stored data.
+    #[must_use]
+    pub const fn token(self) -> &'static str {
+        match self {
+            Self::WarningOnly => "warning",
+            Self::LossOnFail => "loss",
+            Self::Quiet => "quiet",
+        }
+    }
+
+    /// The setting a token names.
+    #[must_use]
+    pub fn from_token(token: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|f| f.token() == token)
+    }
+}
+
 /// Where a puzzle stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
@@ -712,6 +733,15 @@ mod tests {
             .flatten()
             .filter(|c| matches!(c.content, CellContent::Open(_)))
             .any(|c| !c.clues.is_empty()));
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn failure_tokens_round_trip() {
+        for f in Failure::ALL {
+            assert_eq!(Failure::from_token(f.token()), Some(f));
+        }
+        assert_eq!(Failure::from_token("nope"), None);
     }
 
     #[test]

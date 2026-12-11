@@ -4,7 +4,11 @@ use leptos::prelude::*;
 use zebra_core::play::Failure;
 use zebra_text::Text;
 
+use zebra_data::{default_open, PlayerData};
+
+use crate::data_panel::DataPanel;
 use crate::setup::{open_cap, plan, presets, SetupError};
+use crate::storage::Notice;
 
 fn seed() -> Result<[u8; 32], String> {
     let crypto = web_sys::window()
@@ -35,6 +39,10 @@ fn seed() -> Result<[u8; 32], String> {
 pub fn SetupScreen(
     /// The interface text.
     text: Text,
+    /// The player's data, which supplies the starting difficulty.
+    data: RwSignal<PlayerData>,
+    /// The storage notice.
+    notice: RwSignal<Option<Notice>>,
 ) -> impl IntoView {
     let text = StoredValue::new_local(text);
     let say = move |id: &str, args: &[(&str, &str)]| {
@@ -42,7 +50,9 @@ pub fn SetupScreen(
     };
     let categories = RwSignal::new("4".to_string());
     let positions = RwSignal::new("5".to_string());
-    let open = RwSignal::new("2".to_string());
+    let open = RwSignal::new(data.with_untracked(|d| default_open(d, 4, 5)).to_string());
+    // Until the player types a number, the field follows the default for the size.
+    let open_touched = RwSignal::new(false);
     let failure = RwSignal::new(Failure::WarningOnly);
     let error = RwSignal::new(None::<String>);
 
@@ -51,6 +61,12 @@ pub fn SetupScreen(
         let p = positions.get().trim().parse::<u8>().unwrap_or(5);
         (c, p)
     };
+    let refresh_open = move || {
+        if !open_touched.get_untracked() {
+            let (c, p) = numbers();
+            open.set(data.with_untracked(|d| default_open(d, c, p)).to_string());
+        }
+    };
     let cap = move || {
         let (c, p) = numbers();
         open_cap(c, p)
@@ -58,6 +74,7 @@ pub fn SetupScreen(
     let preset = move |index: usize| {
         let (c, p) = numbers();
         if let Some(value) = presets(c, p).get(index) {
+            open_touched.set(true);
             open.set(value.to_string());
         }
     };
@@ -71,6 +88,7 @@ pub fn SetupScreen(
                     &positions.get(),
                     &open.get(),
                     failure.get(),
+                    &data.with_untracked(|d| d.tile_sets.enabled.clone()),
                     seed,
                 )
                 .map_err(|e: SetupError| {
@@ -119,13 +137,19 @@ pub fn SetupScreen(
                         <label for="categories">{say("setup-categories", &[])}</label>
                         <input type="number" id="categories" min="3" max="8" inputmode="numeric"
                             prop:value=move || categories.get()
-                            on:input=move |ev| categories.set(event_target_value(&ev)) />
+                            on:input=move |ev| {
+                                categories.set(event_target_value(&ev));
+                                refresh_open();
+                            } />
                     </p>
                     <p>
                         <label for="positions">{say("setup-positions", &[])}</label>
                         <input type="number" id="positions" min="4" max="8" inputmode="numeric"
                             prop:value=move || positions.get()
-                            on:input=move |ev| positions.set(event_target_value(&ev)) />
+                            on:input=move |ev| {
+                                positions.set(event_target_value(&ev));
+                                refresh_open();
+                            } />
                     </p>
                 </fieldset>
                 <fieldset>
@@ -135,7 +159,10 @@ pub fn SetupScreen(
                         <input type="number" id="open" min="0" inputmode="numeric"
                             aria-describedby="open-help"
                             prop:value=move || open.get()
-                            on:input=move |ev| open.set(event_target_value(&ev)) />
+                            on:input=move |ev| {
+                                open_touched.set(true);
+                                open.set(event_target_value(&ev));
+                            } />
                     </p>
                     <p class="help" id="open-help">{move || say("setup-open-help", &[("max", &cap().to_string())])}</p>
                     <div role="group" aria-label=say("setup-preset-label", &[])>
@@ -154,6 +181,10 @@ pub fn SetupScreen(
                 <p role="alert" class="message warn">{move || error.get().unwrap_or_default()}</p>
                 <p><button type="submit" class="primary">{say("setup-start", &[])}</button></p>
             </form>
+            <p role="status" class="notice">
+                {move || notice.get().map(|n| say(n.message(), &[]))}
+            </p>
+            <DataPanel data notice />
         </main>
     }
 }

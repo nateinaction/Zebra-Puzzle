@@ -4,6 +4,8 @@
 pub mod app;
 pub mod clues;
 pub mod config;
+pub mod data_panel;
 pub mod game;
 pub mod setup;
 pub mod setup_screen;
+pub mod storage;

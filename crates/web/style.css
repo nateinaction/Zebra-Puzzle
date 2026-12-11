@@ -84,3 +84,5 @@ form button { font: inherit; padding: 6px 14px; min-height: 2.5rem; background: 
 form button.primary { background: var(--fg); color: var(--bg); }
 input:focus, form button:focus { outline: 3px solid var(--focus); outline-offset: 1px; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+.notice { color: var(--bad); font-weight: 600; }

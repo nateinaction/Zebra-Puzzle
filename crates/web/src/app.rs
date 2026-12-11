@@ -18,10 +18,13 @@ use zebra_core::play::{Action, CellContent, CellId, Outcome, Play, Status};
 use zebra_core::tiles::{builtin, draw_families, Art, Color, Family, Name, Shape};
 use zebra_text::Text;
 
+use zebra_data::{record, ClueView, GameResult, PlayerData};
+
 use crate::clues::{self, Mode};
 use crate::config::{parse_query, seed_hex, Config};
 use crate::game::{candidate_id, cell_id, cell_state, parse_id, tile_status, Focused, TileStatus};
 use crate::setup_screen::SetupScreen;
+use crate::storage::{self, commit, Notice};
 
 /// Everything chosen before the first frame.
 struct Setup {
@@ -42,7 +45,7 @@ fn random_seed() -> Result<[u8; 32], String> {
     Ok(bytes)
 }
 
-fn setup() -> Result<Setup, String> {
+fn setup(enabled: &[String]) -> Result<Setup, String> {
     let query = web_sys::window()
         .ok_or("no window")?
         .location()
@@ -63,7 +66,8 @@ fn setup() -> Result<Setup, String> {
         .take(8)
         .fold(0u64, |acc, &b| (acc << 8) | u64::from(b));
     let sets = builtin();
-    let families = draw_families(&sets, &["emoji", "shapes"], config.categories, key)
+    let ids: Vec<&str> = enabled.iter().map(String::as_str).collect();
+    let families = draw_families(&sets, &ids, config.categories, key)
         .map_err(|e| format!("{e:?}"))?
         .into_iter()
         .map(|f| f.family.clone())
@@ -85,17 +89,21 @@ pub fn App() -> impl IntoView {
     let query = web_sys::window()
         .and_then(|w| w.location().search().ok())
         .unwrap_or_default();
+    let (loaded, loaded_notice) = storage::load();
+    let enabled = loaded.tile_sets.enabled.clone();
+    let data = RwSignal::new(loaded);
+    let notice = RwSignal::new(loaded_notice);
+    let text = match Text::new(Language::English) {
+        Ok(text) => text,
+        Err(e) => return view! { <p role="alert">{format!("{e:?}")}</p> }.into_any(),
+    };
     // No settings in the address means a fresh visit: show the setup form.
     if query.trim_start_matches('?').is_empty() {
-        return match Text::new(Language::English) {
-            Ok(text) => view! { <SetupScreen text /> }.into_any(),
-            Err(e) => view! { <p role="alert">{format!("{e:?}")}</p> }.into_any(),
-        };
+        return view! { <SetupScreen text data notice /> }.into_any();
     }
-    match (setup(), Text::new(Language::English)) {
-        (Ok(setup), Ok(text)) => view! { <Game setup text /> }.into_any(),
-        (Err(e), _) => view! { <p role="alert">{e}</p> }.into_any(),
-        (_, Err(e)) => view! { <p role="alert">{format!("{e:?}")}</p> }.into_any(),
+    match setup(&enabled) {
+        Ok(setup) => view! { <Game setup text data notice /> }.into_any(),
+        Err(e) => view! { <p role="alert">{e}</p> }.into_any(),
     }
 }
 
@@ -181,7 +189,12 @@ enum PopAction {
     clippy::too_many_lines,
     reason = "one component builds the whole page; the logic is in the core"
 )]
-fn Game(setup: Setup, text: Text) -> impl IntoView {
+fn Game(
+    setup: Setup,
+    text: Text,
+    data: RwSignal<PlayerData>,
+    notice: RwSignal<Option<Notice>>,
+) -> impl IntoView {
     let Setup {
         config,
         play,
@@ -194,7 +207,47 @@ fn Game(setup: Setup, text: Text) -> impl IntoView {
     let view = Memo::new(move |_| play.get().view());
     let cursor = RwSignal::new((0usize, 0usize));
     let popover = RwSignal::new(None::<Pop>);
-    let clue_mode = RwSignal::new(Mode::Pictures);
+    let clue_mode = RwSignal::new(match data.with_untracked(|d| d.settings.clue_view) {
+        ClueView::Pictures => Mode::Pictures,
+        ClueView::Words => Mode::Words,
+    });
+    // The clue view is remembered once it is chosen.
+    Effect::new(move |_| {
+        let wanted = match clue_mode.get() {
+            Mode::Pictures => ClueView::Pictures,
+            Mode::Words => ClueView::Words,
+        };
+        if data.with_untracked(|d| d.settings.clue_view) != wanted {
+            let mut next = data.get_untracked();
+            next.settings.clue_view = wanted;
+            commit(data, notice, next);
+        }
+    });
+    let warned = RwSignal::new(false);
+    // A finished puzzle is recorded once. Abandoning records nothing.
+    let recorded = StoredValue::new(false);
+    Effect::new(move |_| {
+        let status = view.with(|v| v.status);
+        if status == Status::InProgress || recorded.get_value() {
+            return;
+        }
+        recorded.set_value(true);
+        let result = if status == Status::Won {
+            GameResult::Win {
+                unaided: !warned.get_untracked(),
+            }
+        } else {
+            GameResult::Loss
+        };
+        let next = record(
+            &data.get_untracked(),
+            config.categories,
+            config.positions,
+            config.failure,
+            result,
+        );
+        commit(data, notice, next);
+    });
     let clues_used = RwSignal::new(vec![false; view.with_untracked(|v| v.clues.len())]);
     let broken = RwSignal::new(None::<usize>);
     let message = RwSignal::new((String::new(), false));
@@ -313,6 +366,7 @@ fn Game(setup: Setup, text: Text) -> impl IntoView {
                 show(describe(action), false);
             }
             Outcome::Warning { broken: clue } => {
+                warned.set(true);
                 broken.set(clue);
                 show(broken_text(clue), true);
             }
@@ -670,6 +724,9 @@ fn Game(setup: Setup, text: Text) -> impl IntoView {
     view! {
         <main>
             <h1>{say("title", &[])}</h1>
+            <p role="status" class="notice">
+                {move || notice.get().map(|n| say(n.message(), &[]))}
+            </p>
             <p class=move || if message.get().1 { "message warn" } else { "message" }>{move || message.get().0}</p>
             <p class=status_class>{status_text}</p>
             <div role="grid" class="board" aria-label=say("board-label", &[]) on:keydown=on_grid_key>
