@@ -412,5 +412,90 @@ await check('the theme follows the system, can be chosen, and is remembered', as
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme ?? ''), '');
 });
 
+// Counts oscillators, so the checks can tell whether a cue was played.
+const recordTones = () => {
+  window.__tones = 0;
+  const Real = window.AudioContext;
+  window.AudioContext = class extends Real {
+    createOscillator() {
+      window.__tones += 1;
+      return super.createOscillator();
+    }
+  };
+};
+const tones = (page) => page.evaluate(() => window.__tones);
+
+await check('sound is on by default, cues go with text, and no audio files are fetched', async (page) => {
+  const media = [];
+  page.on('request', (r) => {
+    if (r.resourceType() === 'media' || /\.(mp3|wav|ogg|m4a|aac|flac)(\?|$)/.test(r.url())) media.push(r.url());
+  });
+  await page.addInitScript(recordTones);
+  await page.goto(`${base}/?${settings}&failure=warning`);
+  await page.waitForSelector('[role=grid]');
+  assert.equal(await page.locator('#sound-toggle').isChecked(), true);
+  // A right move sounds the Correct cue (two tones) and says so in text.
+  const cell = page.locator('[data-state=open]').first();
+  const [, r, c] = (await cell.getAttribute('id')).split('-').map(Number);
+  const rows = await (async () => {
+    const other = await browser.newPage();
+    try { return await loseAndRead(other); } finally { await other.close(); }
+  })();
+  await cell.locator(`button[aria-label^="${rows[r][c]},"]`).click();
+  await page.locator('#pop-primary').click();
+  await page.locator('.message', { hasText: 'chosen for' }).waitFor();
+  assert.equal(await tones(page), 2);
+  // A wrong move sounds the Wrong cue and shows a warning.
+  const next = page.locator('[data-state=open]').first();
+  const [, r2, c2] = (await next.getAttribute('id')).split('-').map(Number);
+  const labels = await next.locator('button.cand[data-status=candidate]').evaluateAll((bs) => bs.map((b) => b.getAttribute('aria-label')));
+  const wrong = labels.find((l) => !l.startsWith(`${rows[r2][c2]},`));
+  await next.locator(`button[aria-label="${wrong}"]`).click();
+  await page.locator('#pop-primary').click();
+  await page.locator('p.message.warn').waitFor();
+  assert.equal(await tones(page), 4);
+  assert.deepEqual(media, []);
+});
+
+await check('the sound switch and volume work by keyboard and are remembered', async (page) => {
+  await page.addInitScript(recordTones);
+  await page.goto(`${base}/?${settings}&failure=loss`);
+  await page.waitForSelector('[role=grid]');
+  await page.locator('#sound-toggle').focus();
+  await page.keyboard.press('Space');
+  assert.equal(await page.locator('#sound-toggle').isChecked(), false);
+  await page.locator('[data-state=open] button.cand[data-status=candidate]').first().click();
+  await page.locator('#pop-primary').click();
+  await page.waitForTimeout(100);
+  assert.equal(await tones(page), 0);
+  await page.goto(`${base}/?${settings}&failure=loss`);
+  assert.equal(await page.locator('#sound-toggle').isChecked(), false);
+  await page.locator('#sound-toggle').check();
+  await page.fill('#volume', '0');
+  await page.goto(`${base}/?${settings}&failure=loss`);
+  assert.equal(await page.inputValue('#volume'), '0');
+  assert.equal(await page.locator('#sound-toggle').isChecked(), true);
+});
+
+await check('under Quiet no cue marks a single move, but the end still sounds', async (page) => {
+  await page.addInitScript(recordTones);
+  await page.goto(`${base}/?${settings}&failure=quiet`);
+  await page.waitForSelector('[role=grid]');
+  for (let r = 0; r < 3; r++) {
+    for (let c = 0; c < 4; c++) {
+      const cell = page.locator(`#cell-${r}-${c}`);
+      if ((await cell.getAttribute('data-state')) !== 'open') continue;
+      const cand = cell.locator('button.cand[data-status=candidate]').first();
+      if (!(await cand.count())) continue;
+      await cand.click();
+      await page.locator('#pop-primary').click();
+      if (await page.$('table.solution')) break;
+      assert.equal(await tones(page), 0, 'no per-move cue under Quiet');
+    }
+  }
+  await page.waitForSelector('table.solution');
+  assert.ok((await tones(page)) >= 4, 'the end cue played');
+});
+
 console.log(results.join('\n'));
 await browser.close();
