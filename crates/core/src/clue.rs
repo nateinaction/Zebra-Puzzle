@@ -53,6 +53,18 @@ impl Clue {
         }
     }
 
+    /// The tiles the clue mentions, in a fixed order.
+    #[must_use]
+    pub fn tiles(&self) -> Vec<Tile> {
+        match *self {
+            Self::Near(a, b) | Self::Vertical(a, b) | Self::Directional { left: a, right: b } => {
+                vec![a, b]
+            }
+            Self::Between { middle, a, b } => vec![middle, a, b],
+            Self::Open { tile, .. } => vec![tile],
+        }
+    }
+
     /// True when every tile exists on `board`, the tiles a clue relates are
     /// distinct, and a Vertical clue spans two categories.
     #[must_use]
