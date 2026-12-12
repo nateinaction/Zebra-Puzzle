@@ -13,7 +13,7 @@ use zebra_core::clue::Clue;
 use zebra_core::generate::generate;
 use zebra_core::grid::Tile;
 use zebra_core::params::Params;
-use zebra_core::play::{Action, CellContent, CellId, Outcome, Play, Status};
+use zebra_core::play::{Action, CellContent, CellId, Failure, Outcome, Play, Status};
 use zebra_core::tiles::{builtin, draw_families, Art, Color, Family, Name, Shape};
 
 use zebra_data::{record, ClueView, GameResult, PlayerData};
@@ -23,6 +23,7 @@ use crate::config::{parse_query, seed_hex, Config};
 use crate::game::{candidate_id, cell_id, cell_state, parse_id, tile_status, Focused, TileStatus};
 use crate::i18n::{initial_language, I18n, Texts};
 use crate::setup_screen::SetupScreen;
+use crate::sound::{self, Cue};
 use crate::storage::{self, commit, Notice};
 use crate::toolbar::{apply_to_document, Toolbar};
 
@@ -227,6 +228,13 @@ fn Game(
         }
     });
     let warned = RwSignal::new(false);
+    // Plays a cue if sound is on. Each cue goes with text the page also shows.
+    let cue = move |which: Cue| {
+        let (on, volume) = data.with_untracked(|d| (d.settings.sound_on, d.settings.volume));
+        if on {
+            sound::play(which, volume);
+        }
+    };
     // A finished puzzle is recorded once. Abandoning records nothing.
     let recorded = StoredValue::new(false);
     Effect::new(move |_| {
@@ -365,18 +373,27 @@ fn Game(
             Outcome::Applied => {
                 broken.set(None);
                 show(describe(action), false);
+                // Under Quiet nothing marks a single move, or it would say
+                // whether the move was right.
+                let judged = matches!(action, Action::Choose { .. } | Action::Hide { .. });
+                if judged && config.failure != Failure::Quiet {
+                    cue(Cue::Correct);
+                }
             }
             Outcome::Warning { broken: clue } => {
+                cue(Cue::Wrong);
                 warned.set(true);
                 broken.set(clue);
                 show(broken_text(clue), true);
             }
             Outcome::Refused(_) => show(say("announce-refused", &[]), false),
             Outcome::Won => {
+                cue(Cue::Win);
                 broken.set(None);
                 show(say("won", &[]), false);
             }
             Outcome::Lost { broken: clue } => {
+                cue(Cue::Loss);
                 broken.set(clue);
                 show(format!("{} {}", say("lost", &[]), broken_text(clue)), true);
             }

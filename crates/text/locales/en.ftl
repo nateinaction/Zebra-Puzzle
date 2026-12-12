@@ -132,3 +132,6 @@ theme-system = Match my device
 theme-light = Light
 theme-dark = Dark
 language-label = Language
+
+sound-label = Sound
+volume-label = Volume

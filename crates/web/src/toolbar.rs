@@ -68,6 +68,19 @@ pub fn Toolbar(
         commit(data, notice, next);
     };
     let current = move || theme_attr(data.with(|d| d.settings.theme)).unwrap_or("system");
+    let toggle_sound = move |ev| {
+        let mut next = data.get_untracked();
+        next.settings.sound_on = event_target_checked(&ev);
+        commit(data, notice, next);
+    };
+    let set_volume = move |ev| {
+        let mut next = data.get_untracked();
+        next.settings.volume = event_target_value(&ev)
+            .parse()
+            .unwrap_or(next.settings.volume)
+            .min(100);
+        commit(data, notice, next);
+    };
     view! {
         <div class="toolbar" role="group" aria-label=move || i18n.say("toolbar-label", &[])>
             <span role="group" aria-label=move || i18n.say("language-label", &[])>
@@ -84,6 +97,14 @@ pub fn Toolbar(
                 <option value="light">{move || i18n.say("theme-light", &[])}</option>
                 <option value="dark">{move || i18n.say("theme-dark", &[])}</option>
             </select>
+            <input type="checkbox" id="sound-toggle" role="switch"
+                prop:checked=move || data.with(|d| d.settings.sound_on)
+                on:change=toggle_sound />
+            <label for="sound-toggle">{move || i18n.say("sound-label", &[])}</label>
+            <label for="volume">{move || i18n.say("volume-label", &[])}</label>
+            <input type="range" id="volume" min="0" max="100" step="5"
+                prop:value=move || data.with(|d| d.settings.volume).to_string()
+                on:change=set_volume />
         </div>
     }
 }
