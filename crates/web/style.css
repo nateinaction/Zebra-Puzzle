@@ -289,3 +289,9 @@ form button.primary { background: var(--acc); color: var(--bg); border-color: va
 .clue .picture-wrap > .tag { contain: inline-size; align-self: stretch; }
 .clue .used { align-self: center; min-width: 2.75rem; }
 .cand[data-status="ruled-out"][data-lit="true"] { background: var(--box); box-shadow: none; }
+
+/* Out of play means crossed out and grey: a candidate that is hidden or ruled
+   out, and a clue marked as used, get a diagonal strike and lose their colour. */
+.cand[data-status="hidden"], .cand[data-status="ruled-out"] { position: relative; filter: grayscale(1); text-decoration: none; }
+.cand[data-status="ruled-out"]::after, .cand[data-status="hidden"]::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(to top right, transparent calc(50% - 1.5px), var(--fg) calc(50% - 1.5px), var(--fg) calc(50% + 1.5px), transparent calc(50% + 1.5px)); }
+.clue[data-used="true"] { filter: grayscale(1); }

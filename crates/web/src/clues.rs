@@ -30,6 +30,13 @@ pub enum Kind {
     Open,
 }
 
+/// Whether a kind is listed in the panel. An open clue only repeats a cell the
+/// board already shows solved from the start, so it adds nothing to read.
+#[must_use]
+pub const fn listed(kind: Kind) -> bool {
+    !matches!(kind, Kind::Open)
+}
+
 /// The panel's group order.
 pub const ORDER: [Kind; 5] = [
     Kind::Open,
@@ -236,7 +243,7 @@ where
     S: Fn(&str) -> String + Copy + Send + Sync + 'static,
 {
     let mut by_kind: Vec<(Kind, Vec<Item>)> = Vec::new();
-    for item in items {
+    for item in items.into_iter().filter(|item| listed(item.kind)) {
         match by_kind.iter_mut().find(|(k, _)| *k == item.kind) {
             Some((_, group)) => group.push(item),
             None => by_kind.push((item.kind, vec![item])),
@@ -331,7 +338,7 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::{grouped, mentions, open_cell, Kind};
+    use super::{grouped, listed, mentions, open_cell, Kind};
     use zebra_core::clue::Clue;
     use zebra_core::grid::Tile;
 
@@ -380,6 +387,14 @@ mod tests {
         assert!(mentions(&open, 1, 1));
         assert_eq!(open_cell(&open), Some((1, 2)));
         assert_eq!(open_cell(&between), None);
+    }
+
+    #[test]
+    fn open_clues_are_the_only_kind_left_out_of_the_panel() {
+        assert!(!listed(Kind::Open));
+        for kind in [Kind::Near, Kind::Directional, Kind::Vertical, Kind::Between] {
+            assert!(listed(kind));
+        }
     }
 
     #[test]

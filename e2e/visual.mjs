@@ -61,6 +61,14 @@ const scenarios = [
     steps: async (page) => { await page.locator('.clue .light').first().click(); },
   },
   {
+    name: 'phone-small-crossed-out', viewport: phone, scheme: 'light', query: small,
+    steps: async (page) => {
+      await page.locator('#cand-0-0-0').click();
+      await page.locator('.popover button').nth(1).click();
+      await page.locator('.clue .used').first().click();
+    },
+  },
+  {
     name: 'phone-small-words', viewport: phone, scheme: 'light', query: small,
     steps: async (page) => { await page.getByRole('button', { name: /words|palabras/i }).first().click(); },
   },
