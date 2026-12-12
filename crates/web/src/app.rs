@@ -714,7 +714,7 @@ fn Game(
                     {rows}
                 </div>
             </div>
-            <section>
+            <section class="clue-panel">
                 <h2>{move || say("clues-heading", &[])}</h2>
                 <clues::Panel items=clue_items mode=clue_mode used=clues_used broken say=say_plain open i18n />
             </section>

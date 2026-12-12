@@ -2,18 +2,21 @@
   --bg: #fafafa; --fg: #1a1a1a; --muted: #5c5c5c; --line: #8a8a8a;
   --cell: #ffffff; --answer: #e3f2fd; --given: #ececec; --focus: #0b57d0;
   --bad: #b3261e; --good: #1b6e20;
+  --cellbg: #d9dfe9; --ok: #dff3df; --box: #f6f6f6; --panel: #f1edf8; --acc: #2b59c3; --hi: #ffe27a; --glow: 43 130 255; --tilebg: #ffffffcc;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --bg: #14161a; --fg: #ececec; --muted: #a8a8a8; --line: #6e6e6e;
     --cell: #1d2026; --answer: #1c3350; --given: #2a2d33; --focus: #8ab4f8;
     --bad: #f2b8b5; --good: #8fd694;
+    --cellbg: #303644; --ok: #183018; --box: #20232a; --panel: #201b27; --acc: #8aa8ff; --hi: #7a6200; --glow: 140 200 255; --tilebg: #ffffff22;
   }
 }
 :root[data-theme="dark"] {
     --bg: #14161a; --fg: #ececec; --muted: #a8a8a8; --line: #6e6e6e;
     --cell: #1d2026; --answer: #1c3350; --given: #2a2d33; --focus: #8ab4f8;
     --bad: #f2b8b5; --good: #8fd694;
+    --cellbg: #303644; --ok: #183018; --box: #20232a; --panel: #201b27; --acc: #8aa8ff; --hi: #7a6200; --glow: 140 200 255; --tilebg: #ffffff22;
 }
 * { box-sizing: border-box; }
 body { margin: 0; padding: 16px; background: var(--bg); color: var(--fg); font: 16px/1.4 system-ui, sans-serif; }
@@ -53,23 +56,23 @@ table.solution { border-collapse: collapse; } table.solution td, table.solution 
 .clue-group h3 { margin: 12px 0 4px; font-size: 1rem; }
 .clue-group ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
 .clue { display: inline-flex; align-items: center; gap: 8px; padding: 6px 8px; border: 2px solid var(--fg); background: var(--tint, var(--cell)); }
-.clue[data-kind="near"] { --tint: #e8f0fe; }
-.clue[data-kind="directional"] { --tint: #fdecea; }
-.clue[data-kind="vertical"] { --tint: #e6f4ea; }
-.clue[data-kind="between"] { --tint: #fef7e0; }
-.clue[data-kind="open"] { --tint: #f3e8fd; }
+.clue[data-kind="near"] { --tint: #d2e6f4; }
+.clue[data-kind="directional"] { --tint: #f4d2e3; }
+.clue[data-kind="vertical"] { --tint: #d2f4e3; }
+.clue[data-kind="between"] { --tint: #f4e0d2; }
+.clue[data-kind="open"] { --tint: #f4ecd2; }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .clue[data-kind="near"] { --tint: #1a2a44; }
-  :root:not([data-theme="light"]) .clue[data-kind="directional"] { --tint: #402020; }
-  :root:not([data-theme="light"]) .clue[data-kind="vertical"] { --tint: #1c3322; }
-  :root:not([data-theme="light"]) .clue[data-kind="between"] { --tint: #3a3118; }
-  :root:not([data-theme="light"]) .clue[data-kind="open"] { --tint: #2e2040; }
+  :root:not([data-theme="light"]) .clue[data-kind="near"] { --tint: #21303b; }
+  :root:not([data-theme="light"]) .clue[data-kind="directional"] { --tint: #3b212e; }
+  :root:not([data-theme="light"]) .clue[data-kind="vertical"] { --tint: #213b2e; }
+  :root:not([data-theme="light"]) .clue[data-kind="between"] { --tint: #3b2c21; }
+  :root:not([data-theme="light"]) .clue[data-kind="open"] { --tint: #3b3421; }
 }
-:root[data-theme="dark"] .clue[data-kind="near"] { --tint: #1a2a44; }
-:root[data-theme="dark"] .clue[data-kind="directional"] { --tint: #402020; }
-:root[data-theme="dark"] .clue[data-kind="vertical"] { --tint: #1c3322; }
-:root[data-theme="dark"] .clue[data-kind="between"] { --tint: #3a3118; }
-:root[data-theme="dark"] .clue[data-kind="open"] { --tint: #2e2040; }
+:root[data-theme="dark"] .clue[data-kind="near"] { --tint: #21303b; }
+:root[data-theme="dark"] .clue[data-kind="directional"] { --tint: #3b212e; }
+:root[data-theme="dark"] .clue[data-kind="vertical"] { --tint: #213b2e; }
+:root[data-theme="dark"] .clue[data-kind="between"] { --tint: #3b2c21; }
+:root[data-theme="dark"] .clue[data-kind="open"] { --tint: #3b3421; }
 .clue .num { font-weight: 700; min-width: 1.5rem; }
 .clue .picture { display: inline-flex; align-items: center; gap: 4px; }
 .clue .picture.stack { flex-direction: column; }
@@ -174,3 +177,58 @@ a:focus { outline: 3px solid var(--focus); outline-offset: 1px; }
 }
 .rowhead { min-height: 3.2rem; }
 @media (orientation: portrait) { .rowhead { display: flex; align-items: center; justify-content: center; } }
+
+/* ---------------------------------------------------------------------------
+   Visual design from the phone-layout prototype (layout A, rounds 4 and 5):
+   cells that touch with no borders, filled borderless candidates, square
+   corners, clues grouped by kind on a tinted panel as fit-to-content cards
+   with a tint per kind, a glow on hover, and a square popover. Only looks
+   change here; roles, focus order and the text every state also carries stay.
+   --------------------------------------------------------------------------- */
+button { border-radius: 8px; }
+.toolbar button, .toolbar select, .clue-tools button, .actions button, form button { border: 1px solid var(--line); border-radius: 8px; }
+.toolbar button[aria-pressed="true"], .clue-tools button[aria-pressed="true"] { background: var(--cellbg); color: var(--fg); border-color: var(--acc); font-weight: 600; }
+form button.primary { background: var(--acc); color: var(--bg); border-color: var(--acc); }
+
+/* Board: touching cells, a filled backdrop, borderless filled candidates. */
+.board { margin: 8px 0 8px; }
+.row { gap: 0; }
+.rowhead { font-size: 1.1rem; }
+.cell, .cell[data-state] { margin: 0; border: 0; border-radius: 0; padding: 2px; background: var(--cellbg); }
+.cell[data-state="answered"] { background: var(--ok); }
+.cell[data-state="given"] { background: var(--ok); box-shadow: inset 0 0 0 3px var(--acc); }
+.candidates { gap: 2px; }
+.cand { border: 0; border-radius: 0; background: var(--box); padding: 0; }
+.cand[data-status="hidden"] { opacity: 0.22; border: 0; text-decoration: line-through; }
+.cand[data-status="ruled-out"] { opacity: 0.22; border: 0; }
+.shape { stroke-width: 1.2; }
+.cell:focus, .cand:focus { outline: 3px solid var(--focus); outline-offset: -3px; }
+
+/* Clue panel, groups and cards. */
+.clue-panel { background: var(--panel); margin-top: 8px; padding: 6px 8px 12px; border-top: 2px solid var(--acc); }
+.clue-panel h2 { font-size: 1.1rem; }
+.clue-group h3 { font-size: 0.8rem; font-weight: 600; color: var(--muted); margin: 10px 0 4px; }
+.clue-group ul { gap: 8px; }
+.clue { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 4px; border: 2px solid transparent; border-radius: 0; background: var(--tint, var(--cell)); }
+.clue .num { min-width: 0; font-size: 0.75rem; color: var(--muted); font-weight: 600; }
+.clue .picture-wrap { position: relative; display: flex; flex-direction: column; align-items: center; }
+.clue .tile { width: 2.9rem; height: 2.9rem; border: 0; border-radius: 0; background: var(--tilebg); font-size: 1.9rem; line-height: 1; }
+.clue .tile.mid { border: 0; box-shadow: inset 0 0 0 3px var(--acc); }
+.clue .arrow { width: 2.25rem; height: 1.4rem; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.clue .words { font-size: 0.9rem; padding: 2px 4px; max-width: 18rem; }
+.clue .used { border-radius: 0; border: 1px solid var(--line); background: var(--bg); min-height: 2.75rem; min-width: 2.75rem; width: 100%; }
+.clue[data-used="true"] { opacity: 0.55; }
+.clue[data-used="true"] .picture-wrap::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(to top right, transparent calc(50% - 1.5px), var(--fg) calc(50% - 1.5px), var(--fg) calc(50% + 1.5px), transparent calc(50% + 1.5px)); }
+.clue[data-broken="true"] { border: 2px dashed var(--bad); outline: 3px solid var(--bad); }
+
+/* Popover: a square panel with an accent border. */
+.popover { background: var(--bg); border: 2px solid var(--acc); border-radius: 0; box-shadow: 0 6px 20px #0006; }
+.popover button { border: 1px solid var(--line); border-radius: 0; }
+
+/* Hover glow on mouse only; it fades out slowly and nothing flashes. */
+.cand, .cell, .clue, .clue .used, .popover button { transition: box-shadow 0.9s ease-out; }
+@media (hover: hover) {
+  .cand:hover, .clue:hover, .clue .used:hover, .popover button:hover { transition-duration: 0.05s; position: relative; z-index: 2; box-shadow: 0 0 12px 4px rgb(var(--glow) / 0.95), inset 0 0 0 999px rgb(var(--glow) / 0.3); }
+  .cell:hover { transition-duration: 0.05s; box-shadow: inset 0 0 16px 3px rgb(var(--glow) / 0.8), inset 0 0 0 999px rgb(var(--glow) / 0.18); }
+}
+@media (prefers-reduced-motion: reduce) { .cand, .cell, .clue, .clue .used, .popover button { transition: none !important; } }
