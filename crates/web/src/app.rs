@@ -40,6 +40,21 @@ struct Setup {
     families: Vec<Family>,
 }
 
+/// An index as the core's `u8`; boards are far smaller than 256, so the
+/// saturating fallback is never reached and could only fail to match.
+fn small(n: usize) -> u8 {
+    u8::try_from(n).unwrap_or(u8::MAX)
+}
+
+/// A boolean as the `"true"`/`"false"` string ARIA and our styles expect.
+const fn bool_attr(on: bool) -> &'static str {
+    if on {
+        "true"
+    } else {
+        "false"
+    }
+}
+
 fn random_seed() -> Result<[u8; 32], String> {
     let crypto = web_sys::window()
         .ok_or("no window")?
@@ -216,6 +231,16 @@ fn Game(
     });
     let clues_used = RwSignal::new(vec![false; view.with_untracked(|v| v.clues.len())]);
     let broken = RwSignal::new(None::<usize>);
+    // Tapping a clue lights the tiles it mentions on the board.
+    let highlight = RwSignal::new(None::<usize>);
+    let clue_table = StoredValue::new(
+        view.with_untracked(|v| v.clues.iter().map(|cv| (cv.index, cv.clue)).collect::<Vec<_>>()),
+    );
+    let lit = move |test: &dyn Fn(&Clue) -> bool| {
+        highlight.get().is_some_and(|i| {
+            clue_table.with_value(|t| t.iter().any(|(n, c)| *n == i && test(c)))
+        })
+    };
     let message = RwSignal::new((String::new(), false));
     let log = RwSignal::new(Vec::<(u32, String)>::new());
     let next_id = RwSignal::new(0u32);
@@ -569,6 +594,7 @@ fn Game(
                         class="cand"
                         tabindex="-1"
                         data-status=move || status().attr()
+                        data-lit=move || bool_attr(lit(&|c| clues::mentions(c, small(r), small(t))))
                         aria-label=label
                         aria-disabled=move || if status() == TileStatus::RuledOut { "true" } else { "false" }
                         on:click=move |_| open_popover(r, c, Some(t))
@@ -597,6 +623,7 @@ fn Game(
                 tabindex=move || if cursor.get() == (r, c) { "0" } else { "-1" }
                 aria-label=brief
                 data-state=move || cell_at(r, c).map_or("open", |cv| cell_state(&cv))
+                data-lit=move || bool_attr(lit(&|cl| clues::open_cell(cl) == Some((small(r), small(c)))))
                 on:focusin=move |_| cursor.set((r, c))
             >
                 <div class="answer" hidden=move || answer().is_none()>{answer_view}</div>
@@ -716,7 +743,7 @@ fn Game(
             </div>
             <section class="clue-panel">
                 <h2>{move || say("clues-heading", &[])}</h2>
-                <clues::Panel items=clue_items mode=clue_mode used=clues_used broken say=say_plain open i18n />
+                <clues::Panel items=clue_items mode=clue_mode used=clues_used broken highlight say=say_plain open i18n />
             </section>
             {solution}
             <p class="actions">

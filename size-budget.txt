@@ -2,6 +2,9 @@
 # measurement of the finished game (see the PR that introduced it): the
 # measured size plus about 10%, rounded up to the next 5 KB. Raise a number only
 # in a change that says why.
+# style.css 5000 -> 6000: the phone-layout visual design (fluid board, tinted
+# clue cards, glow, highlight) added about 0.4 KB gzip; this is not bloat to trim.
+
 zebra-web_bg.wasm 305000
 zebra-web.js 10000
-style.css 5000
+style.css 6000
