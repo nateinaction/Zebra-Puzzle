@@ -144,3 +144,6 @@ theme-system = Igual que mi dispositivo
 theme-light = Claro
 theme-dark = Oscuro
 language-label = Idioma
+
+sound-label = Sonido
+volume-label = Volumen

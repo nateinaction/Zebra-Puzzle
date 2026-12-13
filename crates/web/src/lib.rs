@@ -9,6 +9,7 @@ pub mod game;
 pub mod i18n;
 pub mod setup;
 pub mod setup_screen;
+pub mod sound;
 pub mod storage;
 pub mod toolbar;
 
