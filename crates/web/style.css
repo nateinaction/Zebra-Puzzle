@@ -304,12 +304,8 @@ form button.primary { background: var(--acc); color: var(--bg); border-color: va
 .cell[data-failed="true"]::after { content: "\2716"; position: absolute; top: 2px; right: 6px; color: var(--bad); font-weight: 700; font-size: 1.5rem; line-height: 1; }
 .cand[data-failed="true"] { outline: 3px solid var(--bad); outline-offset: -3px; opacity: 1; filter: none; }
 
-/* While the pointer is over a cell, the edges of its row and of its column are
-   drawn in the glow colour; the cells themselves are left alone. The lines are
-   strongest beside the cell and fade with distance toward the board's edges.
-   A row's long edges are its top and bottom, or its sides once the board is
-   turned in portrait; a column's are the other pair. Only where there is a
-   pointer; touch screens have no hover. */
+/* Hovering a cell draws the edges of its row and column, fading with distance;
+   a row runs the other way once the board is turned in portrait. */
 @media (hover: hover) {
   .cell:not([data-glow="0"])::before { content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 1; border: 0 solid rgb(var(--glow) / var(--line-a)); }
   .cell[data-glow="5"] { --line-a: 1; }
