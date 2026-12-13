@@ -1,6 +1,6 @@
 //! Pure helpers that turn the core's `View` into what the page shows.
 
-use zebra_core::play::{CellContent, CellView};
+use zebra_core::play::{Action, CellContent, CellId, CellView, Outcome, Play};
 
 /// What a tile is, inside one cell that is not yet answered.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -124,12 +124,215 @@ pub const fn cell_state(cell: &CellView) -> &'static str {
     }
 }
 
+/// How strongly the cell at `(r, c)` is lit while the pointer is over
+/// `hovered`: 5 for the hovered cell's own row or column right beside it,
+/// fading to 1 four cells away or further, and 0 for every other cell.
+#[must_use]
+pub fn reach(hovered: Option<(usize, usize)>, r: usize, c: usize) -> u8 {
+    let Some((hr, hc)) = hovered else {
+        return 0;
+    };
+    // Plain subtraction: the repository policy keeps clue geometry helpers out of this crate.
+    let gap = |a: usize, b: usize| a.max(b) - a.min(b);
+    let distance = if r == hr {
+        gap(c, hc)
+    } else if c == hc {
+        gap(r, hr)
+    } else {
+        return 0;
+    };
+    // The hovered cell has its own glow, so it counts as the strongest.
+    u8::try_from(5usize.saturating_sub(distance.min(4))).unwrap_or(1)
+}
+
+/// Which of the hovered cell's lines a cell lies on, and on which side of the
+/// hovered cell it lies along that line: `row` or `col` when it comes after the
+/// hovered cell, `row-rev` or `col-rev` when it comes before, `both` for the
+/// hovered cell itself, or an empty string.
+#[must_use]
+pub const fn band(hovered: Option<(usize, usize)>, r: usize, c: usize) -> &'static str {
+    match hovered {
+        Some((hr, hc)) if r == hr && c == hc => "both",
+        Some((hr, hc)) if r == hr => {
+            if c > hc {
+                "row"
+            } else {
+                "row-rev"
+            }
+        }
+        Some((hr, hc)) if c == hc => {
+            if r > hr {
+                "col"
+            } else {
+                "col-rev"
+            }
+        }
+        _ => "",
+    }
+}
+
+/// A move as four characters: its kind, then category, position and tile in
+/// base 36. A clear has no tile, written as 0.
+#[must_use]
+pub fn encode_move(action: Action) -> String {
+    let digit = |n: u8| char::from_digit(u32::from(n), 36).unwrap_or('0');
+    let (kind, cell, tile) = match action {
+        Action::Choose { cell, tile } => ('C', cell, tile),
+        Action::Hide { cell, tile } => ('H', cell, tile),
+        Action::Restore { cell, tile } => ('R', cell, tile),
+        Action::Clear { cell } => ('X', cell, 0),
+    };
+    format!(
+        "{kind}{}{}{}",
+        digit(cell.category),
+        digit(cell.position),
+        digit(tile)
+    )
+}
+
+/// Moves written by [`encode_move`], or `None` if the text is not exactly that.
+#[must_use]
+pub fn decode_moves(text: &str) -> Option<Vec<Action>> {
+    let chars: Vec<char> = text.chars().collect();
+    if !chars.len().is_multiple_of(4) {
+        return None;
+    }
+    let digit = |c: char| c.to_digit(36).and_then(|d| u8::try_from(d).ok());
+    chars
+        .chunks(4)
+        .map(|w| {
+            let [kind, category, position, tile] = *w else {
+                return None;
+            };
+            let cell = CellId {
+                category: digit(category)?,
+                position: digit(position)?,
+            };
+            let tile = digit(tile)?;
+            match kind {
+                'C' => Some(Action::Choose { cell, tile }),
+                'H' => Some(Action::Hide { cell, tile }),
+                'R' => Some(Action::Restore { cell, tile }),
+                'X' => Some(Action::Clear { cell }),
+                _ => None,
+            }
+        })
+        .collect()
+}
+
+/// Plays saved moves from the start. Saved text is untrusted: if the core
+/// refuses or warns about any move, the whole record is dropped (`None`) and
+/// the puzzle starts fresh. On success, the last move's outcome comes back too.
+#[must_use]
+pub fn replay(start: &Play, moves: &[Action]) -> Option<(Play, Option<Outcome>)> {
+    let mut play = start.clone();
+    let mut last = None;
+    for &action in moves {
+        let (next, outcome) = play.step(action);
+        if !matches!(
+            outcome,
+            Outcome::Applied | Outcome::Won | Outcome::Lost { .. }
+        ) {
+            return None;
+        }
+        play = next;
+        last = Some(outcome);
+    }
+    Some((play, last))
+}
+
 #[cfg(test)]
 mod tests {
+    use super::{band, decode_moves, encode_move, reach, replay};
+    use zebra_core::play::{Action, CellId, Failure, Outcome, Play};
+
+    fn cell(category: u8, position: u8) -> CellId {
+        CellId { category, position }
+    }
+
+    #[test]
+    fn the_hover_highlight_covers_the_row_and_column_and_fades_with_distance() {
+        let at = Some((1, 2));
+        assert_eq!(reach(None, 1, 2), 0);
+        assert_eq!(reach(at, 1, 2), 5);
+        assert_eq!(reach(at, 1, 3), 4);
+        assert_eq!(reach(at, 3, 2), 3);
+        assert_eq!(reach(at, 1, 0), 3);
+        assert_eq!(reach(at, 0, 2), 4);
+        assert_eq!(reach(at, 0, 7), 0);
+        assert_eq!(reach(Some((0, 0)), 0, 9), 1);
+        assert_eq!(reach(at, 0, 0), 0);
+    }
+
+    #[test]
+    fn a_cell_knows_which_of_the_hovered_lines_it_is_on() {
+        let at = Some((1, 2));
+        assert_eq!(band(at, 1, 2), "both");
+        assert_eq!(band(at, 1, 0), "row-rev");
+        assert_eq!(band(at, 1, 3), "row");
+        assert_eq!(band(at, 3, 2), "col");
+        assert_eq!(band(at, 0, 2), "col-rev");
+        assert_eq!(band(at, 0, 0), "");
+        assert_eq!(band(None, 1, 2), "");
+    }
+
+    #[test]
+    fn moves_survive_a_round_trip() {
+        let moves = [
+            Action::Choose {
+                cell: cell(1, 2),
+                tile: 3,
+            },
+            Action::Hide {
+                cell: cell(0, 0),
+                tile: 4,
+            },
+            Action::Restore {
+                cell: cell(0, 0),
+                tile: 4,
+            },
+            Action::Clear { cell: cell(1, 2) },
+        ];
+        let text: String = moves.iter().map(|&m| encode_move(m)).collect();
+        assert_eq!(decode_moves(&text), Some(moves.to_vec()));
+        assert_eq!(decode_moves(""), Some(vec![]));
+    }
+
+    #[test]
+    fn damaged_text_is_refused() {
+        for bad in ["C01", "Z012", "C0!2", "C012H0"] {
+            assert_eq!(decode_moves(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_replay_rebuilds_the_play_and_drops_moves_the_core_refuses() {
+        use zebra_core::generate::generate;
+        use zebra_core::params::Params;
+        let params = Params::new(3, 4, 2, [9; 32]).expect("valid");
+        let start = Play::new(generate(&params).expect("a puzzle"), Failure::WarningOnly);
+        // Some tile is wrong for the cell, so hiding it is allowed.
+        let (hide, played) = (0..4)
+            .map(|tile| Action::Hide {
+                cell: cell(0, 0),
+                tile,
+            })
+            .find_map(|a| match start.step(a) {
+                (p, Outcome::Applied) => Some((a, p)),
+                _ => None,
+            })
+            .expect("a hideable tile");
+        let (rebuilt, last) = replay(&start, &[hide]).expect("replays");
+        assert_eq!(rebuilt.view(), played.view());
+        assert_eq!(last, Some(Outcome::Applied));
+        // The same hide twice is refused the second time, so the record is bad.
+        assert!(replay(&start, &[hide, hide]).is_none());
+    }
+
     use super::{
         candidate_id, cell_id, cell_state, parse_id, step_cell, tile_status, Focused, TileStatus,
     };
-    use zebra_core::play::{CellContent, CellId, CellView};
+    use zebra_core::play::{CellContent, CellView};
 
     fn open_cell() -> CellView {
         CellView {

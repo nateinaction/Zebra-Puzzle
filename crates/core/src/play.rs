@@ -197,6 +197,26 @@ impl Play {
         }
     }
 
+    /// A choice the board forces: the first open cell with exactly one
+    /// candidate left. Applying it may leave another cell with one candidate.
+    #[must_use]
+    pub fn forced(&self) -> Option<Action> {
+        if self.status != Status::InProgress {
+            return None;
+        }
+        self.view()
+            .cells
+            .iter()
+            .flatten()
+            .find_map(|cv| match (&cv.content, cv.cell) {
+                (CellContent::Open(open), cell) => match open.as_slice() {
+                    [tile] => Some(Action::Choose { cell, tile: *tile }),
+                    _ => None,
+                },
+                _ => None,
+            })
+    }
+
     fn refuse(&self, refusal: Refusal) -> (Self, Outcome) {
         (self.clone(), Outcome::Refused(refusal))
     }
@@ -515,6 +535,24 @@ mod tests {
             position: pos,
         })
         .expect("on board")
+    }
+
+    #[test]
+    fn a_cell_with_one_candidate_left_is_forced() {
+        let mut p = play(Failure::WarningOnly);
+        let cell = CellId {
+            category: 0,
+            position: 0,
+        };
+        let answer = truth(&p, 0, 0);
+        assert_eq!(p.forced(), None);
+        let positions = p.puzzle.board().positions();
+        for tile in (0..positions).filter(|&t| t != answer) {
+            let (next, outcome) = p.step(Action::Hide { cell, tile });
+            assert_eq!(outcome, Outcome::Applied);
+            p = next;
+        }
+        assert_eq!(p.forced(), Some(Action::Choose { cell, tile: answer }));
     }
 
     /// Cells the player still has to answer.

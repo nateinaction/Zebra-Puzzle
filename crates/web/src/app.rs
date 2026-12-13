@@ -22,6 +22,7 @@ use crate::art::art_view;
 use crate::clues::{self, Mode};
 use crate::config::{parse_query, seed_hex, Config};
 use crate::dom::{focus_id, focus_soon, is_portrait};
+use crate::game;
 use crate::game::{
     candidate_id, cell_id, cell_state, parse_id, step_cell, tile_status, Focused, TileStatus,
 };
@@ -38,6 +39,36 @@ struct Setup {
     config: Config,
     play: Play,
     families: Vec<Family>,
+}
+
+/// An index as the core's `u8`; boards are far smaller than 256, so the
+/// saturating fallback is never reached and could only fail to match.
+fn small(n: usize) -> u8 {
+    u8::try_from(n).unwrap_or(u8::MAX)
+}
+
+/// A boolean as the `"true"`/`"false"` string ARIA and our styles expect.
+/// The cell, and for a hide the tile, of a move that lost the puzzle.
+fn lost_at(action: Action) -> Option<(usize, usize, Option<usize>)> {
+    match action {
+        Action::Choose { cell, .. } => {
+            Some((usize::from(cell.category), usize::from(cell.position), None))
+        }
+        Action::Hide { cell, tile } => Some((
+            usize::from(cell.category),
+            usize::from(cell.position),
+            Some(usize::from(tile)),
+        )),
+        Action::Restore { .. } | Action::Clear { .. } => None,
+    }
+}
+
+const fn bool_attr(on: bool) -> &'static str {
+    if on {
+        "true"
+    } else {
+        "false"
+    }
 }
 
 fn random_seed() -> Result<[u8; 32], String> {
@@ -161,11 +192,36 @@ fn Game(
         play,
         families,
     } = setup;
+    // Progress is saved per puzzle: marks as used, and the moves made.
+    let puzzle_id = StoredValue::new(format!(
+        "{}x{}/{}/v{}/{}",
+        config.categories,
+        config.positions,
+        config.open,
+        zebra_core::params::GENERATOR_VERSION,
+        seed_hex(&config.seed)
+    ));
+    // The moves made so far are saved, and replayed on a reload of the same
+    // puzzle. Saved text is untrusted: anything the core refuses starts fresh.
+    let (play, moves, restored) = {
+        let saved = puzzle_id
+            .with_value(|id| storage::load_moves(id))
+            .and_then(|text| game::decode_moves(&text))
+            .and_then(|moves| game::replay(&play, &moves).map(|(p, last)| (p, moves, last)));
+        match saved {
+            Some((p, moves, last)) => (p, moves, last),
+            None => (play, Vec::new(), None),
+        }
+    };
+    let finished_on_load = play.status() != Status::InProgress;
+    let moves = StoredValue::new(moves);
     let play = RwSignal::new(play);
     let families = StoredValue::new(families);
     let view = Memo::new(move |_| play.get().view());
     let cursor = RwSignal::new((0usize, 0usize));
     let popover = RwSignal::new(None::<Pop>);
+    // The cell under the pointer; its row and column are lit, fading with distance.
+    let hover = RwSignal::new(None::<(usize, usize)>);
     let clue_mode = RwSignal::new(match data.with_untracked(|d| d.settings.clue_view) {
         ClueView::Pictures => Mode::Pictures,
         ClueView::Words => Mode::Words,
@@ -191,7 +247,8 @@ fn Game(
         }
     };
     // A finished puzzle is recorded once. Abandoning records nothing.
-    let recorded = StoredValue::new(false);
+    // A puzzle restored as finished was recorded when it finished.
+    let recorded = StoredValue::new(finished_on_load);
     Effect::new(move |_| {
         let status = view.with(|v| v.status);
         if status == Status::InProgress || recorded.get_value() {
@@ -214,8 +271,35 @@ fn Game(
         );
         commit(data, notice, next);
     });
-    let clues_used = RwSignal::new(vec![false; view.with_untracked(|v| v.clues.len())]);
-    let broken = RwSignal::new(None::<usize>);
+    let clues_used = RwSignal::new(storage::load_marks(
+        &puzzle_id.get_value(),
+        view.with_untracked(|v| v.clues.len()),
+    ));
+    Effect::new(move |_| {
+        clues_used.with(|marks| puzzle_id.with_value(|id| storage::save_marks(id, marks)));
+    });
+    let broken = RwSignal::new(match restored {
+        Some(Outcome::Lost { broken }) => broken,
+        _ => None,
+    });
+    // The move that lost the puzzle: its cell, and the tile for a hide.
+    let failed = RwSignal::new(match (restored, moves.with_value(|m| m.last().copied())) {
+        (Some(Outcome::Lost { .. }), Some(action)) => lost_at(action),
+        _ => None,
+    });
+    // Tapping a clue lights the tiles it mentions on the board.
+    let highlight = RwSignal::new(None::<usize>);
+    let clue_table = StoredValue::new(view.with_untracked(|v| {
+        v.clues
+            .iter()
+            .map(|cv| (cv.index, cv.clue))
+            .collect::<Vec<_>>()
+    }));
+    let lit = move |test: &dyn Fn(&Clue) -> bool| {
+        highlight
+            .get()
+            .is_some_and(|i| clue_table.with_value(|t| t.iter().any(|(n, c)| *n == i && test(c))))
+    };
     let message = RwSignal::new((String::new(), false));
     let log = RwSignal::new(Vec::<(u32, String)>::new());
     let next_id = RwSignal::new(0u32);
@@ -322,9 +406,18 @@ fn Game(
         }
     };
 
-    let apply = move |action: Action| {
+    let apply_one = move |action: Action| -> Outcome {
         let (next, outcome) = play.get_untracked().step(action);
         play.set(next);
+        if matches!(
+            outcome,
+            Outcome::Applied | Outcome::Won | Outcome::Lost { .. }
+        ) {
+            moves.update_value(|m| m.push(action));
+            let text: String =
+                moves.with_value(|m| m.iter().map(|&a| game::encode_move(a)).collect());
+            puzzle_id.with_value(|id| storage::save_moves(id, &text));
+        }
         match outcome {
             Outcome::Applied => {
                 broken.set(None);
@@ -351,8 +444,35 @@ fn Game(
             Outcome::Lost { broken: clue } => {
                 cue(Cue::Loss);
                 broken.set(clue);
-                show(format!("{} {}", say("lost", &[]), broken_text(clue)), true);
+                failed.set(lost_at(action));
+                show(
+                    format!(
+                        "{} {} {}",
+                        say("lost", &[]),
+                        describe(action),
+                        broken_text(clue)
+                    ),
+                    true,
+                );
             }
+        }
+        outcome
+    };
+
+    // A move can leave a cell with one candidate; that cell is then answered,
+    // which can force another. Each pass answers a cell, so the board's cell
+    // count bounds the loop.
+    let apply = move |action: Action| {
+        let mut outcome = apply_one(action);
+        let cells = view.with_untracked(|v| v.cells.iter().map(Vec::len).sum::<usize>());
+        for _ in 0..cells {
+            if outcome != Outcome::Applied {
+                break;
+            }
+            let Some(next) = play.get_untracked().forced() else {
+                break;
+            };
+            outcome = apply_one(next);
         }
     };
 
@@ -569,6 +689,8 @@ fn Game(
                         class="cand"
                         tabindex="-1"
                         data-status=move || status().attr()
+                        data-lit=move || bool_attr(lit(&|c| clues::mentions(c, small(r), small(t))))
+                        data-failed=move || bool_attr(failed.get() == Some((r, c, Some(t))))
                         aria-label=label
                         aria-disabled=move || if status() == TileStatus::RuledOut { "true" } else { "false" }
                         on:click=move |_| open_popover(r, c, Some(t))
@@ -597,10 +719,16 @@ fn Game(
                 tabindex=move || if cursor.get() == (r, c) { "0" } else { "-1" }
                 aria-label=brief
                 data-state=move || cell_at(r, c).map_or("open", |cv| cell_state(&cv))
+                data-lit=move || bool_attr(lit(&|cl| clues::open_cell(cl) == Some((small(r), small(c)))))
+                data-failed=move || bool_attr(failed.get().is_some_and(|(fr, fc, _)| fr == r && fc == c))
+                data-glow=move || game::reach(hover.get(), r, c).to_string()
+                data-band=move || game::band(hover.get(), r, c)
                 on:focusin=move |_| cursor.set((r, c))
+                on:mouseenter=move |_| hover.set(Some((r, c)))
+                on:mouseleave=move |_| hover.set(None)
             >
                 <div class="answer" hidden=move || answer().is_none()>{answer_view}</div>
-                <div class="candidates" role="group" style=format!("--cols:{columns}") hidden=move || answer().is_some()>{candidates}</div>
+                <div class="candidates" role="group" data-cols=columns hidden=move || answer().is_some()>{candidates}</div>
                 <Show when=move || popover_here().is_some()>
                     <div
                         role="dialog"
@@ -714,9 +842,9 @@ fn Game(
                     {rows}
                 </div>
             </div>
-            <section>
+            <section class="clue-panel">
                 <h2>{move || say("clues-heading", &[])}</h2>
-                <clues::Panel items=clue_items mode=clue_mode used=clues_used broken say=say_plain open i18n />
+                <clues::Panel items=clue_items mode=clue_mode used=clues_used broken highlight say=say_plain open i18n />
             </section>
             {solution}
             <p class="actions">

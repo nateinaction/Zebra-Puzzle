@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/core", "crates/data", "crates/terminal", "crates/text", "crates/web"]
+members = ["crates/core", "crates/data", "crates/policy", "crates/terminal", "crates/text", "crates/web"]
 
 [workspace.package]
 edition = "2021"
@@ -11,6 +11,7 @@ publish = false
 # a written reason at the site.
 [workspace.lints.rust]
 unsafe_code = "forbid"
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
 missing_docs = "warn"
 unreachable_pub = "warn"
 

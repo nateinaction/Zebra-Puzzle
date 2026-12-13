@@ -1,0 +1,12 @@
+# Maximum gzip size in bytes for each built file. Set after the first
+# measurement of the finished game (see the PR that introduced it): the
+# measured size plus about 10%, rounded up to the next 5 KB. Raise a number only
+# in a change that says why.
+# style.css 5000 -> 6000: the phone-layout visual design (fluid board, tinted
+# clue cards, glow, highlight) added about 0.4 KB gzip; this is not bloat to trim.
+# style.css 6000 -> 6500: the hover glow now fades smoothly along each row and
+# column (a per-cell gradient mask, with a rule per direction and orientation).
+
+zebra-web_bg.wasm 305000
+zebra-web.js 10000
+style.css 6500

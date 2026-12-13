@@ -31,7 +31,11 @@ fn example_families() -> Vec<Family> {
         .collect()
 }
 
-fn strip_view(topic: Topic, art: impl Fn(Tile) -> AnyView + Copy, label: String) -> AnyView {
+fn strip_view(
+    topic: Topic,
+    art: impl Fn(Tile) -> AnyView + Copy,
+    label: impl Fn() -> String + Send + Sync + 'static,
+) -> AnyView {
     let arrangement = topic.arrangement();
     if arrangement.is_empty() {
         return ().into_any();
@@ -113,7 +117,7 @@ fn body(topic: Topic, i18n: I18n, heading_id: Option<&'static str>) -> AnyView {
             <div class="example">
                 <p class="example-label">{move || i18n.say("help-example", &[])}</p>
                 {picture}
-                {strip_view(topic, art, String::new())}
+                {strip_view(topic, art, arrangement_text)}
                 <p class="example-sentence">{sentence}</p>
                 {topic.clue().map(|_| view! { <p class="example-arrangement">{arrangement_text}</p> })}
             </div>

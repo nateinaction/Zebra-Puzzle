@@ -30,3 +30,9 @@ Methods: **Test**, **Lint**, **Checklist**, **Player test**, **Intent** (see ADR
 - **The boundary is real.** Test. The terminal harness plays a puzzle through the interface only.
 - **The core stays pure.** Lint. A dependency check shows the core crate depends on nothing web-related, and a lint bans I/O, clocks and floats in it.
 - **Framework code holds no puzzle logic.** Checklist in pull request review. It can't be reliably automated.
+
+### Where these checks live
+
+- **The boundary is real:** `crates/terminal/tests/play.rs`.
+- **The core stays pure:** `crates/core` has no web dependency and `crates/policy/tests/policy.rs` fails if it names I/O, clocks, environment or printing; floats are denied by the workspace lint.
+- **No puzzle logic in the front end:** `crates/policy/tests/policy.rs` fails if the web crate computes clue geometry or runs a solver. The rest is the pull request review ("Front end" in the template).

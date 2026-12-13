@@ -33,3 +33,14 @@ Methods: **Test**, **Lint**, **Checklist**, **Player test**, **Intent** (see ADR
 - **No fingerprinting.** Lint bans reading device details beyond what layout needs. Anything else is Checklist.
 - **Verifiable by reading the code.** Holds by being open source, with no separate check.
 - **Encryption, pseudonymous identity, opt-in telemetry and public records.** Intent, not applicable yet: nothing in the first release uses them. Real checks are added with the feature.
+
+### Where these checks live
+
+- **Nothing leaves the device, no third-party requests:** the Content Security Policy in `site/index.html` (`default-src 'none'`, `connect-src 'self'`), `e2e/play.mjs` (records every request in a play session and fails on any policy violation or foreign origin), and `crates/policy/tests/policy.rs` (no network API outside the service worker's cache fallback, and no external origin named in the site files).
+- **Unreadable settings mean the private defaults:** `e2e/play.mjs` stores corrupt data and checks the defaults and the notice.
+- **Honest deletion:** `e2e/play.mjs` checks erase empties storage, and the screen says it cannot reach exported files or other copies.
+
+### Not automated yet
+
+- The fingerprinting lint (nothing reads device details beyond layout and the language setting; this is a checklist read of the code).
+- Encryption, pseudonymous identity, telemetry and public records: not applicable in the first release.

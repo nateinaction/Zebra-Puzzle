@@ -215,3 +215,32 @@ mod tests {
         assert_eq!(Params::decode(&bytes), Err(ParamsError::TooFewCategories));
     }
 }
+
+/// Bounded model checks, run by Kani in the nightly job and before release.
+/// They cover small, closed properties only; Kani cannot show that native and
+/// wasm32 agree, which the golden vectors check instead.
+#[cfg(kani)]
+mod proofs {
+    use super::{recommended_open_cap, Params, ENCODED_LEN};
+
+    /// Any bytes that decode re-encode to exactly the same bytes, so each set
+    /// of parameters has one encoding, and decoding never panics.
+    #[kani::proof]
+    #[kani::unwind(40)]
+    fn decoding_is_canonical() {
+        let bytes: [u8; ENCODED_LEN] = kani::any();
+        if let Ok(params) = Params::decode(&bytes) {
+            assert_eq!(params.encode(), bytes.to_vec());
+        }
+    }
+
+    /// The open clue cap never exceeds the number of cells.
+    #[kani::proof]
+    fn the_open_cap_fits_the_board() {
+        let categories: u8 = kani::any();
+        let positions: u8 = kani::any();
+        kani::assume(categories <= 8 && positions <= 8);
+        let cap = recommended_open_cap(categories, positions);
+        assert!(u16::from(cap) <= u16::from(categories) * u16::from(positions));
+    }
+}

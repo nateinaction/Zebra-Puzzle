@@ -7,3 +7,6 @@ javascript/game-board.js
 /target
 .direnv
 dist/
+result
+e2e/node_modules/
+e2e/visual/out/
