@@ -1,0 +1,724 @@
+//! Playing a puzzle: `Action` in, new state and `Outcome` out, plus a
+//! semantic `View`.
+//!
+//! The state is a value. [`Play::step`] never changes it; it returns the
+//! next one.
+
+use crate::clue::Clue;
+use crate::deduce::{narrow, Candidates};
+use crate::grid::{Board, Tile};
+use crate::puzzle::Puzzle;
+use crate::verify::{verify, VerifyError};
+
+/// How the game answers a wrong move. Fixed when the puzzle starts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Failure {
+    /// A wrong move is refused with a warning and play continues.
+    WarningOnly,
+    /// A wrong move ends the puzzle in a loss.
+    LossOnFail,
+    /// Nothing is checked until the board is full.
+    Quiet,
+}
+
+/// Where a puzzle stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Status {
+    /// Still being played.
+    InProgress,
+    /// Finished with every cell correctly answered.
+    Won,
+    /// Finished unsolved.
+    Lost,
+}
+
+/// One cell: a category and a position.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct CellId {
+    /// The category (row).
+    pub category: u8,
+    /// The position (column).
+    pub position: u8,
+}
+
+/// What the player can do. `tile` is an index within the cell's category.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Action {
+    /// Answer the cell with this tile.
+    Choose {
+        /// The cell to answer.
+        cell: CellId,
+        /// The tile to place there.
+        tile: u8,
+    },
+    /// Rule a tile out of a cell.
+    Hide {
+        /// The cell.
+        cell: CellId,
+        /// The tile to rule out.
+        tile: u8,
+    },
+    /// Bring a hidden tile back as a candidate.
+    Restore {
+        /// The cell.
+        cell: CellId,
+        /// The tile to bring back.
+        tile: u8,
+    },
+    /// Take back the cell's answer.
+    Clear {
+        /// The cell to clear.
+        cell: CellId,
+    },
+}
+
+/// Why an action did nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// The puzzle is already won or lost.
+    Finished,
+    /// The cell or tile is not on the board.
+    OutOfRange,
+    /// The cell was given by an Open clue.
+    Given,
+    /// The tile is hidden in this cell or answered elsewhere in its category.
+    NotACandidate,
+    /// The cell already has an answer, so its candidates cannot change.
+    Answered,
+    /// The action would change nothing.
+    NoChange,
+}
+
+/// What an action did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    /// The action was applied and play goes on.
+    Applied,
+    /// A wrong move was refused. `broken` is the clue it contradicts.
+    Warning {
+        /// Index of the contradicted clue.
+        broken: Option<usize>,
+    },
+    /// The action did nothing.
+    Refused(Refusal),
+    /// The action completed the puzzle correctly.
+    Won,
+    /// The puzzle ended unsolved. `broken` is a clue the play contradicts.
+    Lost {
+        /// Index of a contradicted clue.
+        broken: Option<usize>,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+struct CellState {
+    hidden: u8,
+    answer: Option<u8>,
+    given: bool,
+}
+
+/// A puzzle in play.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Play {
+    puzzle: Puzzle,
+    failure: Failure,
+    cells: Vec<Vec<CellState>>,
+    status: Status,
+}
+
+impl Play {
+    /// Starts a puzzle. Cells named by Open clues begin answered.
+    #[must_use]
+    pub fn new(puzzle: Puzzle, failure: Failure) -> Self {
+        let board = puzzle.board();
+        let mut cells = vec![
+            vec![CellState::default(); usize::from(board.positions())];
+            usize::from(board.categories())
+        ];
+        for clue in puzzle.clues() {
+            if let Clue::Open { tile, position } = *clue {
+                let slot = cells
+                    .get_mut(usize::from(tile.category))
+                    .and_then(|row| row.get_mut(usize::from(position)));
+                if let Some(cell) = slot {
+                    *cell = CellState {
+                        hidden: 0,
+                        answer: Some(tile.index),
+                        given: true,
+                    };
+                }
+            }
+        }
+        Self {
+            puzzle,
+            failure,
+            cells,
+            status: Status::InProgress,
+        }
+    }
+
+    /// Where the puzzle stands.
+    #[must_use]
+    pub const fn status(&self) -> Status {
+        self.status
+    }
+
+    /// Applies an action, returning the next state and what happened.
+    /// A refused action returns the state unchanged.
+    #[must_use]
+    pub fn step(&self, action: Action) -> (Self, Outcome) {
+        if self.status != Status::InProgress {
+            return self.refuse(Refusal::Finished);
+        }
+        match self.check(action) {
+            Err(refusal) => self.refuse(refusal),
+            Ok(()) => self.apply_checked(action),
+        }
+    }
+
+    fn refuse(&self, refusal: Refusal) -> (Self, Outcome) {
+        (self.clone(), Outcome::Refused(refusal))
+    }
+
+    fn state(&self, id: CellId) -> Option<&CellState> {
+        self.cells
+            .get(usize::from(id.category))?
+            .get(usize::from(id.position))
+    }
+
+    fn state_mut(&mut self, id: CellId) -> Option<&mut CellState> {
+        self.cells
+            .get_mut(usize::from(id.category))?
+            .get_mut(usize::from(id.position))
+    }
+
+    fn in_range(&self, id: CellId, tile: Option<u8>) -> bool {
+        let board = self.puzzle.board();
+        id.category < board.categories()
+            && id.position < board.positions()
+            && tile.is_none_or(|t| t < board.positions())
+    }
+
+    /// True if the tile is answered in another cell of the same category.
+    fn answered_elsewhere(&self, id: CellId, tile: u8) -> bool {
+        self.cells.get(usize::from(id.category)).is_some_and(|row| {
+            row.iter()
+                .enumerate()
+                .any(|(p, c)| usize::from(id.position) != p && c.answer == Some(tile))
+        })
+    }
+
+    fn check(&self, action: Action) -> Result<(), Refusal> {
+        let (id, tile) = match action {
+            Action::Choose { cell, tile }
+            | Action::Hide { cell, tile }
+            | Action::Restore { cell, tile } => (cell, Some(tile)),
+            Action::Clear { cell } => (cell, None),
+        };
+        if !self.in_range(id, tile) {
+            return Err(Refusal::OutOfRange);
+        }
+        let state = self.state(id).ok_or(Refusal::OutOfRange)?;
+        if state.given {
+            return Err(Refusal::Given);
+        }
+        let bit = tile.map_or(0, |t| 1u8 << t);
+        match action {
+            Action::Choose { cell, tile } => {
+                if state.hidden & bit != 0 || self.answered_elsewhere(cell, tile) {
+                    Err(Refusal::NotACandidate)
+                } else if state.answer == Some(tile) {
+                    Err(Refusal::NoChange)
+                } else {
+                    Ok(())
+                }
+            }
+            Action::Hide { .. } | Action::Restore { .. } if state.answer.is_some() => {
+                Err(Refusal::Answered)
+            }
+            Action::Hide { .. } if state.hidden & bit != 0 => Err(Refusal::NoChange),
+            Action::Restore { .. } if state.hidden & bit == 0 => Err(Refusal::NoChange),
+            Action::Clear { .. } if state.answer.is_none() => Err(Refusal::NoChange),
+            _ => Ok(()),
+        }
+    }
+
+    /// The tile the solution holds at `id`.
+    fn truth(&self, id: CellId) -> Option<u8> {
+        self.puzzle
+            .solution()
+            .cells()
+            .get(usize::from(id.category))?
+            .get(usize::from(id.position))
+            .copied()
+    }
+
+    fn apply_checked(&self, action: Action) -> (Self, Outcome) {
+        let wrong = match action {
+            Action::Choose { cell, tile } => self.truth(cell) != Some(tile),
+            Action::Hide { cell, tile } => self.truth(cell) == Some(tile),
+            Action::Restore { .. } | Action::Clear { .. } => false,
+        };
+        if wrong && self.failure == Failure::WarningOnly {
+            let broken = self.conflicting_clue(action);
+            return (self.clone(), Outcome::Warning { broken });
+        }
+        let mut next = self.with_action(action);
+        if wrong && self.failure == Failure::LossOnFail {
+            next.status = Status::Lost;
+            let broken = self.conflicting_clue(action);
+            return (next, Outcome::Lost { broken });
+        }
+        let outcome = next.settle();
+        (next, outcome)
+    }
+
+    fn with_action(&self, action: Action) -> Self {
+        let mut next = self.clone();
+        let (id, edit): (CellId, fn(&mut CellState, u8)) = match action {
+            Action::Choose { cell, .. } => (cell, |s, t| s.answer = Some(t)),
+            Action::Hide { cell, .. } => (cell, |s, t| s.hidden |= 1u8 << t),
+            Action::Restore { cell, .. } => (cell, |s, t| s.hidden &= !(1u8 << t)),
+            Action::Clear { cell } => (cell, |s, _| s.answer = None),
+        };
+        let tile = match action {
+            Action::Choose { tile, .. }
+            | Action::Hide { tile, .. }
+            | Action::Restore { tile, .. } => tile,
+            Action::Clear { .. } => 0,
+        };
+        if let Some(state) = next.state_mut(id) {
+            edit(state, tile);
+        }
+        next
+    }
+
+    /// Ends the puzzle if the board is full.
+    fn settle(&mut self) -> Outcome {
+        let answers: Option<Vec<Vec<u8>>> = self
+            .cells
+            .iter()
+            .map(|row| row.iter().map(|c| c.answer).collect())
+            .collect();
+        let Some(answers) = answers else {
+            return Outcome::Applied;
+        };
+        match verify(self.puzzle.board(), self.puzzle.clues(), &answers) {
+            Ok(_) => {
+                self.status = Status::Won;
+                Outcome::Won
+            }
+            Err(error) => {
+                self.status = Status::Lost;
+                let broken = match error {
+                    VerifyError::Violated(i) => Some(i),
+                    VerifyError::IllFormedClue(_) | VerifyError::Grid(_) => None,
+                };
+                Outcome::Lost { broken }
+            }
+        }
+    }
+
+    /// The first clue that, with those before it, contradicts the move.
+    fn conflicting_clue(&self, action: Action) -> Option<usize> {
+        let board = self.puzzle.board();
+        let clues = self.puzzle.clues();
+        let start = Candidates::new(board);
+        let assumed = match action {
+            Action::Choose { cell, tile } => start.with_tile_at(
+                Tile {
+                    category: cell.category,
+                    index: tile,
+                },
+                cell.position,
+            ),
+            Action::Hide { cell, tile } => start.without_tile_at(
+                Tile {
+                    category: cell.category,
+                    index: tile,
+                },
+                cell.position,
+            ),
+            Action::Restore { .. } | Action::Clear { .. } => return None,
+        };
+        (0..clues.len()).find(|&i| {
+            clues
+                .get(..=i)
+                .is_some_and(|prefix| narrow(assumed.clone(), prefix).is_contradiction())
+        })
+    }
+}
+
+/// What a cell holds, in terms a screen reader or a terminal can say.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CellContent {
+    /// Revealed by an Open clue.
+    Given(u8),
+    /// Answered by the player.
+    Answered(u8),
+    /// Not answered yet; these tiles are still candidates.
+    Open(Vec<u8>),
+}
+
+/// One cell as the player sees it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CellView {
+    /// Which cell.
+    pub cell: CellId,
+    /// What it holds.
+    pub content: CellContent,
+    /// Indices of the clues that mention a tile this cell may hold.
+    pub clues: Vec<usize>,
+}
+
+/// One clue as the player sees it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClueView {
+    /// Its index in the puzzle's clue list.
+    pub index: usize,
+    /// The clue itself.
+    pub clue: Clue,
+    /// The tiles it mentions.
+    pub tiles: Vec<Tile>,
+}
+
+/// Everything a front end needs, with no presentation in it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct View {
+    /// The board size.
+    pub board: Board,
+    /// The failure setting in force.
+    pub failure: Failure,
+    /// Where the puzzle stands.
+    pub status: Status,
+    /// The cells, one row per category.
+    pub cells: Vec<Vec<CellView>>,
+    /// Every clue.
+    pub clues: Vec<ClueView>,
+    /// The solution, once the puzzle is won or lost.
+    pub solution: Option<Vec<Vec<u8>>>,
+}
+
+impl Play {
+    /// The semantic view of the current state.
+    #[must_use]
+    pub fn view(&self) -> View {
+        let clues: Vec<ClueView> = self
+            .puzzle
+            .clues()
+            .iter()
+            .enumerate()
+            .map(|(index, &clue)| ClueView {
+                index,
+                clue,
+                tiles: clue.tiles(),
+            })
+            .collect();
+        let cells = self
+            .cells
+            .iter()
+            .enumerate()
+            .map(|(c, row)| {
+                row.iter()
+                    .enumerate()
+                    .map(|(p, state)| self.cell_view(&clues, c, p, *state))
+                    .collect()
+            })
+            .collect();
+        let solution =
+            (self.status != Status::InProgress).then(|| self.puzzle.solution().cells().to_vec());
+        View {
+            board: self.puzzle.board(),
+            failure: self.failure,
+            status: self.status,
+            cells,
+            clues,
+            solution,
+        }
+    }
+
+    fn cell_view(&self, clues: &[ClueView], c: usize, p: usize, state: CellState) -> CellView {
+        let category = u8::try_from(c).unwrap_or(u8::MAX);
+        let position = u8::try_from(p).unwrap_or(u8::MAX);
+        let id = CellId { category, position };
+        let content = match (state.answer, state.given) {
+            (Some(t), true) => CellContent::Given(t),
+            (Some(t), false) => CellContent::Answered(t),
+            (None, _) => CellContent::Open(
+                (0..self.puzzle.board().positions())
+                    .filter(|&t| state.hidden & (1u8 << t) == 0 && !self.answered_elsewhere(id, t))
+                    .collect(),
+            ),
+        };
+        let tiles: Vec<u8> = match &content {
+            CellContent::Given(t) | CellContent::Answered(t) => vec![*t],
+            CellContent::Open(open) => open.clone(),
+        };
+        let applying = clues
+            .iter()
+            .filter(|cv| {
+                cv.tiles
+                    .iter()
+                    .any(|t| t.category == category && tiles.contains(&t.index))
+            })
+            .map(|cv| cv.index)
+            .collect();
+        CellView {
+            cell: id,
+            content,
+            clues: applying,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Action, CellContent, CellId, Failure, Outcome, Play, Refusal, Status};
+    use crate::generate::generate;
+    use crate::params::Params;
+
+    fn play(failure: Failure) -> Play {
+        let params = Params::new(3, 4, 2, [9; 32]).expect("valid");
+        Play::new(generate(&params).expect("a puzzle"), failure)
+    }
+
+    fn truth(p: &Play, c: u8, pos: u8) -> u8 {
+        p.truth(CellId {
+            category: c,
+            position: pos,
+        })
+        .expect("on board")
+    }
+
+    /// Cells the player still has to answer.
+    fn open_cells(p: &Play) -> Vec<CellId> {
+        p.view()
+            .cells
+            .iter()
+            .flatten()
+            .filter(|c| matches!(c.content, CellContent::Open(_)))
+            .map(|c| c.cell)
+            .collect()
+    }
+
+    fn right(p: &Play, cell: CellId) -> Action {
+        Action::Choose {
+            cell,
+            tile: truth(p, cell.category, cell.position),
+        }
+    }
+
+    /// A wrong tile that is still a candidate in the cell.
+    fn wrong(p: &Play, cell: CellId) -> u8 {
+        let view = p.view();
+        let CellContent::Open(open) =
+            &view.cells[usize::from(cell.category)][usize::from(cell.position)].content
+        else {
+            panic!("cell is answered");
+        };
+        *open
+            .iter()
+            .find(|&&t| t != truth(p, cell.category, cell.position))
+            .expect("a wrong candidate")
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn open_clues_start_as_given_answers() {
+        let view = play(Failure::Quiet).view();
+        let given = view
+            .cells
+            .iter()
+            .flatten()
+            .filter(|c| matches!(c.content, CellContent::Given(_)))
+            .count();
+        assert_eq!(given, 2);
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn given_cells_cannot_be_changed() {
+        let p = play(Failure::Quiet);
+        let given = p
+            .view()
+            .cells
+            .iter()
+            .flatten()
+            .find(|c| matches!(c.content, CellContent::Given(_)))
+            .map(|c| c.cell)
+            .expect("a given cell");
+        let (after, outcome) = p.step(Action::Clear { cell: given });
+        assert_eq!(outcome, Outcome::Refused(Refusal::Given));
+        assert_eq!(after, p);
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn hide_restore_choose_and_clear() {
+        let p = play(Failure::Quiet);
+        let cell = open_cells(&p)[0];
+        let tile = wrong(&p, cell);
+        let (p, o) = p.step(Action::Hide { cell, tile });
+        assert_eq!(o, Outcome::Applied);
+        assert_eq!(
+            p.step(Action::Hide { cell, tile }).1,
+            Outcome::Refused(Refusal::NoChange)
+        );
+        assert_eq!(
+            p.step(Action::Choose { cell, tile }).1,
+            Outcome::Refused(Refusal::NotACandidate)
+        );
+        let (p, _) = p.step(Action::Restore { cell, tile });
+        let (p, o) = p.step(Action::Choose { cell, tile });
+        assert_eq!(o, Outcome::Applied);
+        let view = p.view();
+        assert_eq!(
+            view.cells[usize::from(cell.category)][usize::from(cell.position)].content,
+            CellContent::Answered(tile)
+        );
+        let (p, o) = p.step(Action::Clear { cell });
+        assert_eq!(o, Outcome::Applied);
+        assert!(open_cells(&p).contains(&cell));
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn an_answer_rules_its_tile_out_elsewhere_in_the_category() {
+        let p = play(Failure::Quiet);
+        let cell = open_cells(&p)[0];
+        let tile = wrong(&p, cell);
+        let (p, _) = p.step(Action::Choose { cell, tile });
+        let elsewhere = open_cells(&p)
+            .into_iter()
+            .find(|c| c.category == cell.category)
+            .expect("another open cell in the row");
+        assert_eq!(
+            p.step(Action::Choose {
+                cell: elsewhere,
+                tile
+            })
+            .1,
+            Outcome::Refused(Refusal::NotACandidate)
+        );
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn warning_only_refuses_the_wrong_move_and_names_the_clue() {
+        let p = play(Failure::WarningOnly);
+        let cell = open_cells(&p)[0];
+        let (after, outcome) = p.step(Action::Choose {
+            cell,
+            tile: wrong(&p, cell),
+        });
+        assert!(
+            matches!(outcome, Outcome::Warning { broken: Some(i) } if i < p.view().clues.len())
+        );
+        assert_eq!(after, p);
+        let correct = truth(&p, cell.category, cell.position);
+        assert!(matches!(
+            p.step(Action::Hide {
+                cell,
+                tile: correct
+            })
+            .1,
+            Outcome::Warning { broken: Some(_) }
+        ));
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn loss_on_fail_ends_the_puzzle_and_allows_no_undo() {
+        let p = play(Failure::LossOnFail);
+        let cell = open_cells(&p)[0];
+        let (lost, outcome) = p.step(Action::Choose {
+            cell,
+            tile: wrong(&p, cell),
+        });
+        assert!(matches!(outcome, Outcome::Lost { broken: Some(_) }));
+        assert_eq!(lost.status(), Status::Lost);
+        assert_eq!(
+            lost.step(Action::Clear { cell }).1,
+            Outcome::Refused(Refusal::Finished)
+        );
+        assert!(lost.view().solution.is_some());
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn quiet_checks_only_when_the_board_is_full() {
+        let p = play(Failure::Quiet);
+        let cells = open_cells(&p);
+        let (first, rest) = cells.split_first().expect("cells");
+        let (mut p, o) = p.step(Action::Choose {
+            cell: *first,
+            tile: wrong(&p, *first),
+        });
+        assert_eq!(o, Outcome::Applied);
+        for cell in rest {
+            assert_eq!(p.status(), Status::InProgress);
+            // The wrong first answer took a tile some other cell needs, so
+            // fill with whatever is still a candidate.
+            let view = p.view();
+            let CellContent::Open(open) =
+                &view.cells[usize::from(cell.category)][usize::from(cell.position)].content
+            else {
+                panic!("cell is answered");
+            };
+            p = p
+                .step(Action::Choose {
+                    cell: *cell,
+                    tile: open[0],
+                })
+                .0;
+        }
+        assert_eq!(p.status(), Status::Lost);
+        assert!(p.view().solution.is_some());
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn correct_play_wins_under_every_setting() {
+        for failure in [Failure::WarningOnly, Failure::LossOnFail, Failure::Quiet] {
+            let mut p = play(failure);
+            let mut last = Outcome::Applied;
+            for cell in open_cells(&p) {
+                assert_eq!(p.status(), Status::InProgress);
+                let (next, o) = p.step(right(&p, cell));
+                p = next;
+                last = o;
+            }
+            assert_eq!(last, Outcome::Won);
+            assert_eq!(p.view().solution.as_ref().map(Vec::len), Some(3));
+        }
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn the_view_hides_the_solution_until_the_end_and_links_clues_to_cells() {
+        let p = play(Failure::Quiet);
+        let view = p.view();
+        assert_eq!(view.solution, None);
+        assert!(!view.clues.is_empty());
+        assert!(view
+            .cells
+            .iter()
+            .flatten()
+            .filter(|c| matches!(c.content, CellContent::Open(_)))
+            .any(|c| !c.clues.is_empty()));
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn out_of_range_actions_are_refused() {
+        let p = play(Failure::Quiet);
+        let cell = CellId {
+            category: 9,
+            position: 0,
+        };
+        assert_eq!(
+            p.step(Action::Clear { cell }).1,
+            Outcome::Refused(Refusal::OutOfRange)
+        );
+    }
+}

@@ -77,6 +77,21 @@ impl Candidates {
         Grid::new(self.board, cells).ok()
     }
 
+    /// Assumes `tile` sits at `position`.
+    #[must_use]
+    pub fn with_tile_at(mut self, tile: Tile, position: u8) -> Self {
+        self.restrict(tile, 1u8 << position);
+        self
+    }
+
+    /// Assumes `tile` does not sit at `position`.
+    #[must_use]
+    pub fn without_tile_at(mut self, tile: Tile, position: u8) -> Self {
+        let keep = !(1u8 << position);
+        self.restrict(tile, keep);
+        self
+    }
+
     /// Removes positions outside `keep` from a tile. True if anything changed.
     fn restrict(&mut self, tile: Tile, keep: u8) -> bool {
         let slot = self
