@@ -218,8 +218,8 @@ fn no_code_reaches_the_network_except_the_service_worker_cache_fallback() {
     sources.extend(files("site", &["js", "html"]));
     for (path, source) in sources {
         if path.ends_with("site/sw.js") || path.contains("crates/policy/") {
-            // The service worker answers from its cache and falls back to the
-            // same-origin file; the page's Content Security Policy forbids any
+            // The service worker asks the same-origin server first and falls back
+            // to its cache when offline; the page's Content Security Policy forbids any
             // other origin, and a browser check confirms it.
             continue;
         }
