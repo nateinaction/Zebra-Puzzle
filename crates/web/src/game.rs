@@ -69,6 +69,51 @@ pub fn parse_id(id: &str) -> Option<Focused> {
     }
 }
 
+/// Where an arrow key, Home or End takes the cursor, or `None` for any other
+/// key. When the board is turned (portrait), Down and Up walk along the
+/// positions and Right and Left across the categories, so the arrows follow
+/// what is on screen. Home and End always mean the first and last position.
+#[must_use]
+pub fn step_cell(
+    key: &str,
+    portrait: bool,
+    (r, c): (usize, usize),
+    categories: usize,
+    positions: usize,
+) -> Option<(usize, usize)> {
+    let last_category = categories.saturating_sub(1);
+    let last_position = positions.saturating_sub(1);
+    let along = |forward: bool| {
+        (
+            r,
+            if forward {
+                (c + 1).min(last_position)
+            } else {
+                c.saturating_sub(1)
+            },
+        )
+    };
+    let across = |forward: bool| {
+        (
+            if forward {
+                (r + 1).min(last_category)
+            } else {
+                r.saturating_sub(1)
+            },
+            c,
+        )
+    };
+    match (key, portrait) {
+        ("ArrowRight", false) | ("ArrowDown", true) => Some(along(true)),
+        ("ArrowLeft", false) | ("ArrowUp", true) => Some(along(false)),
+        ("ArrowDown", false) | ("ArrowRight", true) => Some(across(true)),
+        ("ArrowUp", false) | ("ArrowLeft", true) => Some(across(false)),
+        ("Home", _) => Some((r, 0)),
+        ("End", _) => Some((r, last_position)),
+        _ => None,
+    }
+}
+
 /// The `data-state` of a cell.
 #[must_use]
 pub const fn cell_state(cell: &CellView) -> &'static str {
@@ -81,7 +126,9 @@ pub const fn cell_state(cell: &CellView) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::{candidate_id, cell_id, cell_state, parse_id, tile_status, Focused, TileStatus};
+    use super::{
+        candidate_id, cell_id, cell_state, parse_id, step_cell, tile_status, Focused, TileStatus,
+    };
     use zebra_core::play::{CellContent, CellId, CellView};
 
     fn open_cell() -> CellView {
@@ -125,5 +172,30 @@ mod tests {
         assert_eq!(parse_id("cell-1"), None);
         assert_eq!(parse_id("cell-a-b"), None);
         assert_eq!(parse_id(""), None);
+    }
+
+    #[test]
+    fn arrows_follow_the_screen_in_both_orientations() {
+        let at = (1, 2);
+        // Landscape: positions run across, categories down.
+        assert_eq!(step_cell("ArrowRight", false, at, 4, 5), Some((1, 3)));
+        assert_eq!(step_cell("ArrowDown", false, at, 4, 5), Some((2, 2)));
+        // Portrait: the board is turned, so the axes swap.
+        assert_eq!(step_cell("ArrowDown", true, at, 4, 5), Some((1, 3)));
+        assert_eq!(step_cell("ArrowRight", true, at, 4, 5), Some((2, 2)));
+        assert_eq!(step_cell("ArrowUp", true, at, 4, 5), Some((1, 1)));
+        assert_eq!(step_cell("ArrowLeft", true, at, 4, 5), Some((0, 2)));
+    }
+
+    #[test]
+    fn the_cursor_stops_at_the_edges_and_home_end_mean_positions() {
+        assert_eq!(step_cell("ArrowRight", false, (0, 4), 3, 5), Some((0, 4)));
+        assert_eq!(step_cell("ArrowUp", false, (0, 0), 3, 5), Some((0, 0)));
+        assert_eq!(step_cell("ArrowDown", false, (2, 0), 3, 5), Some((2, 0)));
+        for portrait in [false, true] {
+            assert_eq!(step_cell("Home", portrait, (1, 3), 3, 5), Some((1, 0)));
+            assert_eq!(step_cell("End", portrait, (1, 3), 3, 5), Some((1, 4)));
+        }
+        assert_eq!(step_cell("Tab", false, (1, 1), 3, 5), None);
     }
 }
