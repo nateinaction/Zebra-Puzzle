@@ -58,3 +58,16 @@ new-puzzle = New puzzle
 clues-heading = Clues
 solution-heading = Solution
 puzzle-code = Puzzle code
+
+clue-kind-near = Next to
+clue-kind-directional = Left of
+clue-kind-vertical = Same position
+clue-kind-between = Between
+clue-kind-open = Given position
+clue-view-label = Clue view
+clue-view-pictures = Pictures
+clue-view-words = Words
+clue-mark-used = Mark as used
+clue-unmark-used = Unmark
+clue-used = used
+clue-broken = broken

@@ -2,5 +2,6 @@
 //! result back; the rules live in `zebra-core`.
 
 pub mod app;
+pub mod clues;
 pub mod config;
 pub mod game;

@@ -40,3 +40,34 @@ h1, h2 { margin: 0 0 8px; }
 .announcer { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 table.solution { border-collapse: collapse; } table.solution td, table.solution th { border: 1px solid var(--line); padding: 4px 8px; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+.clue-tools { display: flex; gap: 8px; align-items: center; margin: 8px 0; }
+.clue-tools button { font: inherit; padding: 4px 12px; min-height: 2.25rem; background: var(--cell); color: var(--fg); border: 2px solid var(--fg); cursor: pointer; }
+.clue-tools button[aria-pressed="true"] { background: var(--fg); color: var(--bg); }
+.clue-group h3 { margin: 12px 0 4px; font-size: 1rem; }
+.clue-group ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.clue { display: inline-flex; align-items: center; gap: 8px; padding: 6px 8px; border: 2px solid var(--fg); background: var(--tint, var(--cell)); }
+.clue[data-kind="near"] { --tint: #e8f0fe; } .clue[data-kind="directional"] { --tint: #fdecea; }
+.clue[data-kind="vertical"] { --tint: #e6f4ea; } .clue[data-kind="between"] { --tint: #fef7e0; }
+.clue[data-kind="open"] { --tint: #f3e8fd; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .clue[data-kind="near"] { --tint: #1a2a44; }
+  :root:not([data-theme="light"]) .clue[data-kind="directional"] { --tint: #402020; }
+  :root:not([data-theme="light"]) .clue[data-kind="vertical"] { --tint: #1c3322; }
+  :root:not([data-theme="light"]) .clue[data-kind="between"] { --tint: #3a3118; }
+  :root:not([data-theme="light"]) .clue[data-kind="open"] { --tint: #2e2040; }
+}
+.clue .num { font-weight: 700; min-width: 1.5rem; }
+.clue .picture { display: inline-flex; align-items: center; gap: 4px; }
+.clue .picture.stack { flex-direction: column; }
+.clue .tile { display: inline-flex; width: 2rem; height: 2rem; align-items: center; justify-content: center; background: var(--cell); border: 1px solid var(--line); }
+.clue .tile.mid { border: 3px solid var(--fg); }
+.clue .arrow { width: 2.25rem; height: 1rem; stroke: var(--fg); fill: var(--fg); stroke-width: 2; }
+.clue .tag { font-size: 0.75rem; color: var(--muted); }
+.clue .used { font: inherit; font-size: 0.8rem; padding: 2px 8px; min-height: 2rem; background: var(--cell); color: var(--fg); border: 1px solid var(--fg); cursor: pointer; }
+.clue[data-used="true"] { opacity: 0.6; }
+.clue[data-used="true"] .words, .clue[data-used="true"] .picture { text-decoration: line-through; }
+.clue[data-used="true"] .num::after { content: " ✓"; }
+.clue[data-broken="true"] { border-style: dashed; border-width: 4px; outline: 3px solid var(--bad); }
+.clue[data-broken="true"] .num::after { content: " ⚠"; }
+.clue .flag { font-weight: 700; color: var(--bad); }
