@@ -6,9 +6,14 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+rand_chacha = { version = "0.9", default-features = false }
 
 [dev-dependencies]
 wasm-bindgen-test = "0.3"
 
 [lints]
 workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+# Not built for wasm32: its default features need threads and a clock.
+proptest = { version = "1", default-features = false, features = ["std"] }
