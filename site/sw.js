@@ -5,14 +5,17 @@ const CACHE = `zebra-${VERSION}`;
 const FILES = ['./', './index.html', './style.css', './start.js', './zebra-web.js', './zebra-web_bg.wasm'];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(FILES)));
+  // A new build takes over at once instead of waiting for every tab to close,
+  // so a reload after an update shows the update. The new cache is complete
+  // before it is used, because activation follows a finished addAll.
+  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(FILES)).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
       Promise.all(keys.filter((key) => key.startsWith('zebra-') && key !== CACHE).map((key) => caches.delete(key))),
-    ),
+    ).then(() => self.clients.claim()),
   );
 });
 
