@@ -5,3 +5,5 @@ pub mod app;
 pub mod clues;
 pub mod config;
 pub mod game;
+pub mod setup;
+pub mod setup_screen;

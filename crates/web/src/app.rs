@@ -21,6 +21,7 @@ use zebra_text::Text;
 use crate::clues::{self, Mode};
 use crate::config::{parse_query, seed_hex, Config};
 use crate::game::{candidate_id, cell_id, cell_state, parse_id, tile_status, Focused, TileStatus};
+use crate::setup_screen::SetupScreen;
 
 /// Everything chosen before the first frame.
 struct Setup {
@@ -81,6 +82,16 @@ fn setup() -> Result<Setup, String> {
     reason = "the component macro generates this signature"
 )]
 pub fn App() -> impl IntoView {
+    let query = web_sys::window()
+        .and_then(|w| w.location().search().ok())
+        .unwrap_or_default();
+    // No settings in the address means a fresh visit: show the setup form.
+    if query.trim_start_matches('?').is_empty() {
+        return match Text::new(Language::English) {
+            Ok(text) => view! { <SetupScreen text /> }.into_any(),
+            Err(e) => view! { <p role="alert">{format!("{e:?}")}</p> }.into_any(),
+        };
+    }
     match (setup(), Text::new(Language::English)) {
         (Ok(setup), Ok(text)) => view! { <Game setup text /> }.into_any(),
         (Err(e), _) => view! { <p role="alert">{e}</p> }.into_any(),

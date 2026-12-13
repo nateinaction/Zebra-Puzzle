@@ -177,5 +177,52 @@ await check('a warning highlights the clue it names', async (page) => {
   assert.equal(await marked.locator('.num').textContent(), `${number}`);
 });
 
+await check('the setup form starts a puzzle with the chosen settings', async (page) => {
+  await page.goto(`${base}/`);
+  await page.getByRole('heading', { name: 'New puzzle' }).waitFor();
+  await page.fill('#categories', '3');
+  await page.fill('#positions', '4');
+  await page.getByRole('button', { name: 'None' }).click();
+  assert.equal(await page.inputValue('#open'), '0');
+  await page.getByRole('button', { name: 'Many' }).click();
+  assert.equal(await page.inputValue('#open'), '4');
+  await page.getByRole('button', { name: 'Some' }).click();
+  assert.equal(await page.inputValue('#open'), '2');
+  // Each failure option is explained where it is chosen.
+  for (const id of ['f-warning', 'f-loss', 'f-quiet']) {
+    const described = await page.locator(`#${id}`).getAttribute('aria-describedby');
+    assert.ok((await page.locator(`#${described}`).textContent()).length > 10);
+  }
+  await page.locator('#f-loss').check();
+  await page.getByRole('button', { name: 'Start' }).click();
+  await page.waitForSelector('[role=grid]');
+  assert.equal(await page.locator('[role=row]').count(), 3);
+  assert.equal(await page.locator('[data-state=given]').count(), 2);
+  const url = new URL(page.url());
+  assert.equal(url.searchParams.get('failure'), 'loss');
+  assert.equal(url.searchParams.get('seed').length, 64);
+  // The address reproduces the same puzzle.
+  const first = await page.locator('.clue .words').allTextContents();
+  await page.goto(page.url());
+  await page.waitForSelector('[role=grid]');
+  assert.deepEqual(await page.locator('.clue .words').allTextContents(), first);
+});
+
+await check('impossible settings show a readable message', async (page) => {
+  await page.goto(`${base}/`);
+  await page.getByRole('heading', { name: 'New puzzle' }).waitFor();
+  await page.fill('#categories', '2');
+  await page.getByRole('button', { name: 'Start' }).click();
+  await page.getByText('A board needs at least 3 rows.').waitFor();
+  await page.fill('#categories', '3');
+  await page.fill('#positions', '4');
+  await page.fill('#open', '40');
+  await page.getByRole('button', { name: 'Start' }).click();
+  await page.getByText(/At most \d+ given positions fit/).waitFor();
+  await page.fill('#open', '12');
+  await page.getByRole('button', { name: 'Start' }).click();
+  await page.getByText(/No puzzle with these settings/).waitFor();
+});
+
 console.log(results.join('\n'));
 await browser.close();
