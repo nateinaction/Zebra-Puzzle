@@ -18,11 +18,14 @@ The game is a static site: `nix build .#site` produces a directory of files
 - The build is reproducible. CI builds twice (`nix build --rebuild`) and fails if
   the bytes differ.
 
-## Pick a host (open decision)
+## Host: GitHub Pages
 
-Any static host fits. `.github/workflows/deploy.yml` publishes to GitHub Pages
-and runs **only when started by hand**, and only after Pages is enabled for the
-repository. GitHub Pages cannot set response headers, so the policy is also
+`.github/workflows/deploy.yml` builds the site, checks the build is reproducible
+and publishes it to GitHub Pages on every push to `master` (and when started by
+hand). Pages must be set to the "GitHub Actions" source for the repository. The
+site lives under the repository's sub-path, so every URL in it is relative
+(`./sw.js`, `./zebra-web.js`, ...); keep it that way. Any other static host
+fits too. GitHub Pages cannot set response headers, so the policy is also
 carried in a `<meta>` tag; hosts that read the `_headers` file (Cloudflare Pages,
 Netlify) also get it as real headers, with `frame-ancestors` and the other
 headers a meta tag cannot set.

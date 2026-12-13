@@ -20,6 +20,7 @@ tile-of =
 
 clue-near = { $a } está al lado { $b_of }.
 clue-directional = { $a } está en algún lugar a la izquierda { $b_of }.
+clue-directional-turned = { $a } está en algún lugar por encima { $b_of }.
 clue-vertical = { $a } está en la misma posición que { $b }.
 clue-between = { $a } está justo entre { $b } y { $c }.
 clue-open = { $a } está en la posición { $position }.
@@ -73,6 +74,7 @@ puzzle-code = Código del rompecabezas
 
 clue-kind-near = Al lado de
 clue-kind-directional = A la izquierda de
+clue-kind-directional-turned = Encima de
 clue-kind-vertical = Misma posición
 clue-kind-between = Entre
 clue-kind-open = Pista abierta
@@ -166,8 +168,11 @@ teach-near-title = Al lado de
 teach-near-text = Dos fichas están en posiciones vecinas, en cualquier orden.
 teach-directional-title = A la izquierda de
 teach-directional-text = Una ficha está en algún lugar a la izquierda de la otra, no necesariamente justo al lado.
+teach-directional-title-turned = Encima de
+teach-directional-text-turned = Una ficha está en algún lugar por encima de la otra, no necesariamente justo al lado.
 teach-vertical-title = Misma posición
 teach-vertical-text = Dos fichas de categorías distintas están en la misma posición, una encima de la otra.
+teach-vertical-text-turned = Dos fichas de categorías distintas están en la misma posición, una al lado de la otra.
 teach-between-title = Entre
 teach-between-text = Una ficha está exactamente entre otras dos, a una posición de cada una.
 teach-open-title = Pista abierta

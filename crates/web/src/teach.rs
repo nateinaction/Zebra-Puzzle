@@ -214,6 +214,19 @@ mod tests {
                     assert!(text.has_message(&example), "{language:?} {example}");
                 }
             }
+            // Every message that has a turned wording has it in both languages.
+            for id in [
+                "clue-directional",
+                "clue-kind-directional",
+                "teach-directional-title",
+                "teach-directional-text",
+                "teach-vertical-text",
+            ] {
+                assert!(
+                    text.has_message(&format!("{id}-turned")),
+                    "{language:?} {id}"
+                );
+            }
             for id in [
                 "help-label",
                 "help-position-line",

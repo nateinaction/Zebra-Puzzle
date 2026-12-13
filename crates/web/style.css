@@ -149,6 +149,7 @@ button.help:focus, #explain-close:focus, .note button:focus, #help-link:focus, #
 .strip-row { display: flex; }
 .strip-cell { width: 2.5rem; height: 2.5rem; display: flex; align-items: center; justify-content: center; border: 1px solid var(--line); margin: -1px 0 0 -1px; background: var(--cell); }
 .strip-cell .emoji { font-size: 1.5rem; line-height: 1; }
+@media (orientation: portrait) { .strip { display: inline-flex; } .strip-row { flex-direction: column; margin: 0 0 0 -1px; } .strip-cell { margin: -1px 0 0 0; } }
 .example-sentence, .example-arrangement { margin: 4px 0; }
 .topic { margin: 0 0 16px; max-width: 40rem; }
 .note { display: flex; gap: 12px; align-items: center; max-width: 40rem; margin: 8px 0; padding: 8px 12px; background: var(--answer); border: 2px solid var(--fg); }
