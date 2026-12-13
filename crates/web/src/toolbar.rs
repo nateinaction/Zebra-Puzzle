@@ -91,6 +91,7 @@ pub fn Toolbar(
                     aria-pressed=move || if i18n.language() == Language::Spanish { "true" } else { "false" }
                     on:click=move |_| choose_language(Language::Spanish)>"Español"</button>
             </span>
+            <a id="help-link" href="?help=1">{move || i18n.say("help-open", &[])}</a>
             <label for="theme">{move || i18n.say("theme-label", &[])}</label>
             <select id="theme" on:change=choose_theme prop:value=current>
                 <option value="system">{move || i18n.say("theme-system", &[])}</option>

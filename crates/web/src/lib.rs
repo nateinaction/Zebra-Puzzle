@@ -2,15 +2,19 @@
 //! result back; the rules live in `zebra-core`.
 
 pub mod app;
+pub mod art;
 pub mod clues;
 pub mod config;
 pub mod data_panel;
+pub mod dom;
 pub mod game;
 pub mod i18n;
 pub mod setup;
 pub mod setup_screen;
 pub mod sound;
 pub mod storage;
+pub mod teach;
+pub mod teach_view;
 pub mod toolbar;
 
 #[cfg(test)]

@@ -141,6 +141,12 @@ pub fn DataPanel(
             feedback.set(say("data-import-done", &[]));
         }
     };
+    let on_reset_tips = move |_| {
+        let mut next = data.get_untracked();
+        next.tips.dismissed.clear();
+        commit(data, notice, next);
+        feedback.set(say("data-tips-reset-done", &[]));
+    };
     let on_erase = move |_| {
         let result = erase();
         data.set(PlayerData::default());
@@ -181,6 +187,7 @@ pub fn DataPanel(
                 <button type="button" id="import-apply" disabled=move || pending.get().is_none() on:click=on_apply>{move || say("data-import-apply", &[])}</button>
             </p>
             <p role="status" id="import-feedback">{move || feedback.get()}</p>
+            <p><button type="button" id="tips-reset" on:click=on_reset_tips>{move || say("data-tips-reset", &[])}</button></p>
             <p><button type="button" id="erase" on:click=on_erase>{move || say("data-erase", &[])}</button></p>
         </details>
     }
