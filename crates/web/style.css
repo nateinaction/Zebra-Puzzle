@@ -305,12 +305,12 @@ form button.primary { background: var(--acc); color: var(--bg); border-color: va
    the cell and fading steeply with distance; a row runs the other way once the
    board is turned. The shadows are pushed outward so each glows on two sides only. */
 @media (hover: hover) {
-  .cell::before { content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 1; opacity: 0; transition: opacity 0.25s ease-out; --c: rgb(var(--glow)); }
+  .cell::before { content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 1; opacity: 0; transition: opacity 0.45s ease-out; --c: rgb(var(--glow)); }
   .cell[data-glow="5"]::before { opacity: 1; }
-  .cell[data-glow="4"]::before { opacity: 0.55; transition-delay: 0.05s; }
-  .cell[data-glow="3"]::before { opacity: 0.3; transition-delay: 0.1s; }
-  .cell[data-glow="2"]::before { opacity: 0.14; transition-delay: 0.15s; }
-  .cell[data-glow="1"]::before { opacity: 0.05; transition-delay: 0.2s; }
+  .cell[data-glow="4"]::before { opacity: 0.55; transition-delay: 0.12s; }
+  .cell[data-glow="3"]::before { opacity: 0.3; transition-delay: 0.24s; }
+  .cell[data-glow="2"]::before { opacity: 0.14; transition-delay: 0.36s; }
+  .cell[data-glow="1"]::before { opacity: 0.05; transition-delay: 0.48s; }
   .cell[data-band="row"]::before { box-shadow: inset 0 10px 8px -8px var(--c), inset 0 -10px 8px -8px var(--c); }
   .cell[data-band="col"]::before { box-shadow: inset 10px 0 8px -8px var(--c), inset -10px 0 8px -8px var(--c); }
   .cell[data-band="both"]::before { box-shadow: inset 0 0 10px 2px var(--c); }
