@@ -2075,6 +2075,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "zebra-data"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "wasm-bindgen-test",
+ "zebra-core",
+]
+
+[[package]]
 name = "zebra-terminal"
 version = "0.0.0"
 dependencies = [
@@ -2099,6 +2109,7 @@ dependencies = [
  "leptos",
  "web-sys",
  "zebra-core",
+ "zebra-data",
  "zebra-text",
 ]
 

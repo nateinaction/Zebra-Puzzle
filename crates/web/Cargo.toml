@@ -8,9 +8,10 @@ publish.workspace = true
 [dependencies]
 zebra-core = { path = "../core" }
 zebra-text = { path = "../text" }
+zebra-data = { path = "../data" }
 leptos = { version = "0.8", features = ["csr"] }
 console_error_panic_hook = "0.1"
-web-sys = { version = "0.3", features = ["Window", "Document", "Element", "HtmlElement", "Crypto", "Location", "KeyboardEvent", "EventTarget"] }
+web-sys = { version = "0.3", features = ["Window", "Document", "Element", "HtmlElement", "Crypto", "Location", "KeyboardEvent", "EventTarget", "Storage"] }
 
 [lints]
 workspace = true

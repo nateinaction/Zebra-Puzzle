@@ -11,6 +11,15 @@ pub const MIN_POSITIONS: u8 = 4;
 /// Length in bytes of the canonical encoding.
 pub const ENCODED_LEN: usize = 36;
 
+/// The most Open clues offered for a board: three eighths of its cells,
+/// rounded down. Every size measured succeeds at this count; higher counts
+/// can return no puzzle, because each Open clue must stay necessary.
+#[must_use]
+pub fn recommended_open_cap(categories: u8, positions: u8) -> u8 {
+    let cells = u16::from(categories) * u16::from(positions);
+    u8::try_from(cells * 3 / 8).unwrap_or(u8::MAX)
+}
+
 /// Everything that identifies a puzzle. Nothing presentational is here.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Params {
