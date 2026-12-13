@@ -2,25 +2,27 @@
   --bg: #fafafa; --fg: #1a1a1a; --muted: #5c5c5c; --line: #8a8a8a;
   --cell: #ffffff; --answer: #e3f2fd; --given: #ececec; --focus: #0b57d0;
   --bad: #b3261e; --good: #1b6e20;
+  --cellbg: #d9dfe9; --ok: #dff3df; --box: #f6f6f6; --panel: #f1edf8; --acc: #2b59c3; --hi: #ffe27a; --glow: 43 130 255; --tilebg: #ffffffcc; --lit: #b58900;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --bg: #14161a; --fg: #ececec; --muted: #a8a8a8; --line: #6e6e6e;
     --cell: #1d2026; --answer: #1c3350; --given: #2a2d33; --focus: #8ab4f8;
     --bad: #f2b8b5; --good: #8fd694;
+    --cellbg: #303644; --ok: #183018; --box: #20232a; --panel: #201b27; --acc: #8aa8ff; --hi: #7a6200; --glow: 140 200 255; --tilebg: #ffffff22; --lit: #ffd54f;
   }
 }
 :root[data-theme="dark"] {
     --bg: #14161a; --fg: #ececec; --muted: #a8a8a8; --line: #6e6e6e;
     --cell: #1d2026; --answer: #1c3350; --given: #2a2d33; --focus: #8ab4f8;
     --bad: #f2b8b5; --good: #8fd694;
+    --cellbg: #303644; --ok: #183018; --box: #20232a; --panel: #201b27; --acc: #8aa8ff; --hi: #7a6200; --glow: 140 200 255; --tilebg: #ffffff22; --lit: #ffd54f;
 }
 * { box-sizing: border-box; }
 body { margin: 0; padding: 16px; background: var(--bg); color: var(--fg); font: 16px/1.4 system-ui, sans-serif; }
 h1, h2 { margin: 0 0 8px; }
 .board { display: inline-block; margin: 8px 0 16px; }
 .row { display: flex; align-items: stretch; }
-.rowhead { width: 7rem; padding: 4px 8px 4px 0; font-weight: 600; align-self: center; }
 .cell { position: relative; padding: 4px; background: var(--cell); border: 1px solid var(--line); margin: -1px 0 0 -1px; }
 .cell[data-state="answered"] { background: var(--answer); border: 3px solid var(--fg); }
 .cell[data-state="given"] { background: var(--given); border: 3px double var(--fg); }
@@ -53,23 +55,23 @@ table.solution { border-collapse: collapse; } table.solution td, table.solution 
 .clue-group h3 { margin: 12px 0 4px; font-size: 1rem; }
 .clue-group ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
 .clue { display: inline-flex; align-items: center; gap: 8px; padding: 6px 8px; border: 2px solid var(--fg); background: var(--tint, var(--cell)); }
-.clue[data-kind="near"] { --tint: #e8f0fe; }
-.clue[data-kind="directional"] { --tint: #fdecea; }
-.clue[data-kind="vertical"] { --tint: #e6f4ea; }
-.clue[data-kind="between"] { --tint: #fef7e0; }
-.clue[data-kind="open"] { --tint: #f3e8fd; }
+.clue[data-kind="near"] { --tint: #d2e6f4; }
+.clue[data-kind="directional"] { --tint: #f4d2e3; }
+.clue[data-kind="vertical"] { --tint: #d2f4e3; }
+.clue[data-kind="between"] { --tint: #f4e0d2; }
+.clue[data-kind="open"] { --tint: #f4ecd2; }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .clue[data-kind="near"] { --tint: #1a2a44; }
-  :root:not([data-theme="light"]) .clue[data-kind="directional"] { --tint: #402020; }
-  :root:not([data-theme="light"]) .clue[data-kind="vertical"] { --tint: #1c3322; }
-  :root:not([data-theme="light"]) .clue[data-kind="between"] { --tint: #3a3118; }
-  :root:not([data-theme="light"]) .clue[data-kind="open"] { --tint: #2e2040; }
+  :root:not([data-theme="light"]) .clue[data-kind="near"] { --tint: #21303b; }
+  :root:not([data-theme="light"]) .clue[data-kind="directional"] { --tint: #3b212e; }
+  :root:not([data-theme="light"]) .clue[data-kind="vertical"] { --tint: #213b2e; }
+  :root:not([data-theme="light"]) .clue[data-kind="between"] { --tint: #3b2c21; }
+  :root:not([data-theme="light"]) .clue[data-kind="open"] { --tint: #3b3421; }
 }
-:root[data-theme="dark"] .clue[data-kind="near"] { --tint: #1a2a44; }
-:root[data-theme="dark"] .clue[data-kind="directional"] { --tint: #402020; }
-:root[data-theme="dark"] .clue[data-kind="vertical"] { --tint: #1c3322; }
-:root[data-theme="dark"] .clue[data-kind="between"] { --tint: #3a3118; }
-:root[data-theme="dark"] .clue[data-kind="open"] { --tint: #2e2040; }
+:root[data-theme="dark"] .clue[data-kind="near"] { --tint: #21303b; }
+:root[data-theme="dark"] .clue[data-kind="directional"] { --tint: #3b212e; }
+:root[data-theme="dark"] .clue[data-kind="vertical"] { --tint: #213b2e; }
+:root[data-theme="dark"] .clue[data-kind="between"] { --tint: #3b2c21; }
+:root[data-theme="dark"] .clue[data-kind="open"] { --tint: #3b3421; }
 .clue .num { font-weight: 700; min-width: 1.5rem; }
 .clue .picture { display: inline-flex; align-items: center; gap: 4px; }
 .clue .picture.stack { flex-direction: column; }
@@ -79,7 +81,7 @@ table.solution { border-collapse: collapse; } table.solution td, table.solution 
 .clue .tag { font-size: 0.75rem; color: var(--muted); }
 .clue .used { font: inherit; font-size: 0.8rem; padding: 2px 8px; min-height: 2rem; background: var(--cell); color: var(--fg); border: 1px solid var(--fg); cursor: pointer; }
 .clue[data-used="true"] { opacity: 0.6; }
-.clue[data-used="true"] .words, .clue[data-used="true"] .picture { text-decoration: line-through; }
+.clue[data-used="true"] .words { text-decoration: line-through; }
 .clue[data-used="true"] .num::after { content: " ✓"; }
 .clue[data-broken="true"] { border-style: dashed; border-width: 4px; outline: 3px solid var(--bad); }
 .clue[data-broken="true"] .num::after { content: " ⚠"; }
@@ -125,7 +127,6 @@ input:focus, form button:focus { outline: 3px solid var(--focus); outline-offset
 @media (orientation: portrait) {
   .board { display: flex; flex-direction: row; align-items: flex-start; }
   .row { flex-direction: column; align-items: stretch; }
-  .rowhead { width: auto; align-self: stretch; text-align: center; padding: 4px; }
   .cell { margin: 0 0 0 -1px; }
 }
 
@@ -137,8 +138,8 @@ input:focus, form button:focus { outline: 3px solid var(--focus); outline-offset
   body { padding: 8px; }
 }
 
-.help { font: inherit; font-weight: 700; width: 2rem; height: 2rem; min-width: 2rem; margin-left: 6px; padding: 0; border-radius: 50%; background: var(--cell); color: var(--fg); border: 2px solid var(--fg); cursor: pointer; vertical-align: middle; }
-.help:focus, #explain-close:focus, .note button:focus, #help-link:focus, #help-back:focus { outline: 3px solid var(--focus); outline-offset: 1px; }
+button.help { font: inherit; font-weight: 700; width: 2rem; height: 2rem; min-width: 2rem; margin-left: 6px; padding: 0; border-radius: 50%; background: var(--cell); color: var(--fg); border: 2px solid var(--fg); cursor: pointer; vertical-align: middle; }
+button.help:focus, #explain-close:focus, .note button:focus, #help-link:focus, #help-back:focus { outline: 3px solid var(--focus); outline-offset: 1px; }
 .explainer { position: fixed; left: 8px; bottom: 8px; z-index: 10; max-width: min(36rem, calc(100vw - 16px)); max-height: 80vh; overflow: auto; padding: 12px 16px; background: var(--cell); color: var(--fg); border: 3px solid var(--fg); }
 .explain-body h3 { margin: 0 0 4px; }
 .example { margin-top: 8px; padding: 8px; background: var(--bg); border: 1px dashed var(--line); }
@@ -159,6 +160,9 @@ input:focus, form button:focus { outline: 3px solid var(--focus); outline-offset
 .candidates[data-cols="1"] { --cols: 1; }
 .candidates[data-cols="2"] { --cols: 2; }
 .candidates[data-cols="3"] { --cols: 3; }
+
+a { color: var(--fg); text-decoration: underline; }
+a:focus { outline: 3px solid var(--focus); outline-offset: 1px; }
 /* Every cell is as big as an open cell, so answering one does not change the
    layout and the same position lines up across categories. The header takes
    two lines so wrapped names do not push a column out of line. */
@@ -169,5 +173,162 @@ input:focus, form button:focus { outline: 3px solid var(--focus); outline-offset
   min-width: calc(var(--bcols, 3) * var(--cand, 2.25rem) + (var(--bcols, 3) - 1) * 2px + 12px);
   min-height: calc(var(--brows, 2) * var(--cand, 2.25rem) + (var(--brows, 2) - 1) * 2px + 12px);
 }
-.rowhead { min-height: 3.2rem; }
-@media (orientation: portrait) { .rowhead { display: flex; align-items: center; justify-content: center; } }
+
+/* ---------------------------------------------------------------------------
+   Visual design from the phone-layout prototype (layout A, rounds 4 and 5):
+   cells that touch with no borders, filled borderless candidates, square
+   corners, clues grouped by kind on a tinted panel as fit-to-content cards
+   with a tint per kind, a glow on hover, and a square popover. Only looks
+   change here; roles, focus order and the text every state also carries stay.
+   --------------------------------------------------------------------------- */
+button { border-radius: 8px; }
+.toolbar button, .toolbar select, .clue-tools button, .actions button, form button { border: 1px solid var(--line); border-radius: 8px; }
+.toolbar button[aria-pressed="true"], .clue-tools button[aria-pressed="true"] { background: var(--cellbg); color: var(--fg); border-color: var(--acc); font-weight: 600; }
+form button.primary { background: var(--acc); color: var(--bg); border-color: var(--acc); }
+
+/* Board: touching cells, a filled backdrop, borderless filled candidates. */
+.board { margin: 8px 0 8px; }
+.row { gap: 0; }
+.cell, .cell[data-state] { margin: 0; border: 0; border-radius: 0; padding: 2px; background: var(--cellbg); }
+.cell[data-state="answered"], .cell[data-state="given"] { background: var(--ok); }
+.candidates { gap: 2px; }
+.cand { border: 0; border-radius: 0; background: var(--box); padding: 0; }
+.cand[data-status="hidden"] { opacity: 0.22; border: 0; text-decoration: line-through; }
+.cand[data-status="ruled-out"] { opacity: 0.22; border: 0; }
+.shape { stroke-width: 1.2; }
+.cell:focus, .cand:focus { outline: 3px solid var(--focus); outline-offset: -3px; }
+
+/* Clue panel, groups and cards. */
+.clue-panel { background: var(--panel); margin-top: 8px; padding: 6px 8px 12px; border-top: 2px solid var(--acc); }
+.clue-panel h2 { font-size: 1.1rem; }
+.clue-group h3 { font-size: 0.8rem; font-weight: 600; color: var(--muted); margin: 10px 0 4px; }
+.clue-group ul { gap: 8px; }
+.clue { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 4px; border: 2px solid transparent; border-radius: 0; background: var(--tint, var(--cell)); }
+.clue .num { min-width: 0; font-size: 0.75rem; color: var(--muted); font-weight: 600; }
+.clue .picture-wrap { position: relative; display: flex; flex-direction: column; align-items: center; }
+.clue .tile { width: 2.9rem; height: 2.9rem; border: 0; border-radius: 0; background: var(--tilebg); font-size: 1.9rem; line-height: 1; }
+.clue .tile.mid { border: 0; box-shadow: inset 0 0 0 3px var(--acc); }
+.clue .arrow { width: 2.25rem; height: 1.4rem; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.clue .words { font-size: 0.9rem; padding: 2px 4px; max-width: 18rem; }
+.clue .used { border-radius: 0; border: 1px solid var(--line); background: var(--bg); min-height: 2.75rem; min-width: 2.75rem; width: 100%; }
+.clue[data-used="true"] { opacity: 0.55; }
+.clue[data-used="true"] .picture-wrap::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(to top right, transparent calc(50% - 1.5px), var(--fg) calc(50% - 1.5px), var(--fg) calc(50% + 1.5px), transparent calc(50% + 1.5px)); }
+.clue[data-broken="true"] { border: 2px dashed var(--bad); outline: 3px solid var(--bad); }
+
+/* Popover: a square panel with an accent border. */
+.popover { background: var(--bg); border: 2px solid var(--acc); border-radius: 0; box-shadow: 0 6px 20px #0006; }
+.popover button { border: 1px solid var(--line); border-radius: 0; }
+
+/* Hover glow on mouse only; it fades out slowly and nothing flashes. */
+.cand, .cell, .clue, .clue .used, .popover button { transition: box-shadow 0.9s ease-out; }
+@media (hover: hover) {
+  .cand:hover, .clue:hover, .clue .used:hover, .popover button:hover { transition-duration: 0.05s; position: relative; z-index: 2; box-shadow: 0 0 12px 4px rgb(var(--glow) / 0.95), inset 0 0 0 999px rgb(var(--glow) / 0.3); }
+  .cell:hover { transition-duration: 0.05s; box-shadow: inset 0 0 16px 3px rgb(var(--glow) / 0.8), inset 0 0 0 999px rgb(var(--glow) / 0.18); }
+}
+@media (prefers-reduced-motion: reduce) { .cand, .cell, .cell::before, .clue, .clue .used, .popover button { transition: none !important; } }
+
+/* A component's display must never beat the hidden attribute. */
+[hidden] { display: none !important; }
+
+/* Fluid board: the columns (portrait) or rows (landscape) share the width,
+   every cell has the shape of its candidate grid, and the candidates fill the
+   cell. The minimum size keeps touch targets at the size set above; a bigger
+   board scrolls inside its own box. */
+.board { display: flex; width: 100%; }
+.row .cell { aspect-ratio: var(--bcols, 3) / var(--brows, 2); min-height: 0; display: grid; }
+.candidates { grid-template-columns: repeat(var(--cols, 3), 1fr); grid-auto-rows: 1fr; width: 100%; height: 100%; }
+.cand { width: auto; height: auto; min-width: 0; min-height: 0; aspect-ratio: 1; }
+.cand .emoji { font-size: clamp(1rem, 7vw, 2.2rem); }
+.shape { width: 66%; height: 66%; }
+.answer { justify-content: center; font-size: 0.75rem; }
+.answer .emoji { font-size: clamp(1.6rem, 12vw, 3.2rem); }
+@media (orientation: portrait) {
+  .board { flex-direction: row; align-items: flex-start; }
+  .row { flex: 1 1 0; flex-direction: column; max-width: 10rem; min-width: calc(var(--bcols, 3) * var(--cand, 2.25rem) + (var(--bcols, 3) - 1) * 2px + 4px); }
+  .row .cell { flex: 0 0 auto; width: 100%; min-width: 0; max-width: none; }
+}
+@media (orientation: landscape) {
+  .board { flex-direction: column; }
+  .row { align-items: flex-start; }
+  .row .cell { flex: 1 1 0; max-width: 10rem; min-width: calc(var(--bcols, 3) * var(--cand, 2.25rem) + (var(--bcols, 3) - 1) * 2px + 4px); }
+}
+/* Clue cards hug their picture. The tag and the used toggle are small and do
+   not widen the card; in portrait the pictures turn on end, like the board. */
+.clue .tag { contain: inline-size; align-self: stretch; text-align: center; font-size: 0.65rem; overflow-wrap: anywhere; }
+.clue .used { font-size: 0; width: auto; align-self: stretch; padding: 0; }
+.clue .used::before { content: "\2610"; font-size: 1.4rem; line-height: 1; }
+.clue .used[aria-pressed="true"]::before { content: "\2611"; }
+.clue .flag { font-size: 0.65rem; contain: inline-size; align-self: stretch; text-align: center; }
+@media (orientation: portrait) {
+  .clue .picture { flex-direction: column; }
+  .clue .picture.stack { flex-direction: row; }
+  .clue .arrow { transform: rotate(90deg); margin: 0.45rem -0.45rem; }
+  .clue .picture.stack .tag { align-self: center; }
+}
+
+/* Tapping a clue lights the tiles it names on the board: a fill and a ring,
+   never colour alone. */
+.clue .light { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 0; min-width: 0; min-height: 0; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.clue .light:focus { outline: 3px solid var(--focus); outline-offset: 2px; }
+.clue[data-lit="true"] { border-color: var(--lit); box-shadow: 0 0 0 2px var(--lit); }
+.cand[data-lit="true"] { background: var(--hi); box-shadow: inset 0 0 0 3px var(--lit); color: var(--fg); }
+.cell[data-lit="true"] { outline: 3px solid var(--lit); outline-offset: -3px; }
+.clue .picture.stack .tag { font-size: 1.5rem; contain: none; align-self: center; }
+
+/* Corrections found by looking at the built page. Only the kind label under a
+   picture is kept from widening its card; the "#3" beside an open clue's tile
+   and the "=" of a same-position clue keep their natural size. */
+.clue .picture .tag { contain: none; align-self: auto; }
+.clue .picture-wrap > .tag { contain: inline-size; align-self: stretch; }
+.clue .used { align-self: center; min-width: 2.75rem; }
+.cand[data-status="ruled-out"][data-lit="true"] { background: var(--box); box-shadow: none; }
+
+/* Out of play means crossed out and grey: a candidate that is hidden or ruled
+   out, and a clue marked as used, get a diagonal strike and lose their colour. */
+.cand[data-status="hidden"], .cand[data-status="ruled-out"] { position: relative; filter: grayscale(1); text-decoration: none; }
+.cand[data-status="ruled-out"]::after, .cand[data-status="hidden"]::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(to top right, transparent calc(50% - 1.5px), var(--fg) calc(50% - 1.5px), var(--fg) calc(50% + 1.5px), transparent calc(50% + 1.5px)); }
+.clue[data-used="true"] { filter: grayscale(1); }
+
+/* A lost puzzle: a banner above the board, and the move that lost it is ringed
+   in red, dashed, and marked with a cross, so it never relies on colour alone. */
+.status-lost { margin: 8px 0; padding: 8px 12px; border: 3px solid var(--bad); font-weight: 700; }
+.status-lost::before { content: "\2716 "; }
+.cell[data-failed="true"] { outline: 4px dashed var(--bad); outline-offset: -4px; position: relative; z-index: 1; }
+.cell[data-failed="true"]::after { content: "\2716"; position: absolute; top: 2px; right: 6px; color: var(--bad); font-weight: 700; font-size: 1.5rem; line-height: 1; }
+.cand[data-failed="true"] { outline: 3px solid var(--bad); outline-offset: -3px; opacity: 1; filter: none; }
+
+/* The category name is for screen readers only; the tiles show the category. */
+.rowhead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* Hovering a cell makes the edges of its row and column glow, fading smoothly
+   along the line: each cell fades from the strength at its near edge to the
+   strength at its far edge, and the cells fade in one after another, flowing
+   out from the hovered cell. A row runs the other way once the board is turned. */
+@media (hover: hover) {
+  .cell::before { content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 1; opacity: 0; transition: opacity 0.45s ease-out; --c: rgb(var(--glow)); mask-image: linear-gradient(var(--d), rgb(0 0 0 / var(--n)), rgb(0 0 0 / var(--f))); }
+  .cell { --d: to right; }
+  .cell:not([data-glow="0"])::before { opacity: 1; }
+  .cell[data-glow="4"] { --n: 0.78; --f: 0.43; }
+  .cell[data-glow="3"] { --n: 0.43; --f: 0.22; }
+  .cell[data-glow="2"] { --n: 0.22; --f: 0.1; }
+  .cell[data-glow="1"] { --n: 0.1; --f: 0.03; }
+  .cell[data-glow="4"]::before { transition-delay: 0.12s; }
+  .cell[data-glow="3"]::before { transition-delay: 0.24s; }
+  .cell[data-glow="2"]::before { transition-delay: 0.36s; }
+  .cell[data-glow="1"]::before { transition-delay: 0.48s; }
+  .cell[data-band="row-rev"] { --d: to left; }
+  .cell[data-band="col"] { --d: to bottom; }
+  .cell[data-band="col-rev"] { --d: to top; }
+  .cell[data-band^="row"]::before { box-shadow: inset 0 10px 8px -8px var(--c), inset 0 -10px 8px -8px var(--c); }
+  .cell[data-band^="col"]::before { box-shadow: inset 10px 0 8px -8px var(--c), inset -10px 0 8px -8px var(--c); }
+  .cell[data-band="both"]::before { box-shadow: inset 0 0 10px 2px var(--c); mask-image: none; }
+  @media (orientation: portrait) {
+    .cell[data-band^="row"]::before { box-shadow: inset 10px 0 8px -8px var(--c), inset -10px 0 8px -8px var(--c); }
+    .cell[data-band^="col"]::before { box-shadow: inset 0 10px 8px -8px var(--c), inset 0 -10px 8px -8px var(--c); }
+    .cell[data-band="row"] { --d: to bottom; }
+    .cell[data-band="row-rev"] { --d: to top; }
+    .cell[data-band="col"] { --d: to right; }
+    .cell[data-band="col-rev"] { --d: to left; }
+  }
+}
+.cell[data-state="given"]::after { content: "\1F512" / ""; position: absolute; top: 3px; right: 5px; font-size: 0.9rem; line-height: 1; }

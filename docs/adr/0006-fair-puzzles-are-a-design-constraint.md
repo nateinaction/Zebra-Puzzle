@@ -27,3 +27,14 @@ Methods: **Test**, **Lint**, **Checklist**, **Player test**, **Intent** (see ADR
 - **Identical output on native and wasm.** Test. Golden vectors run on both in CI.
 - **Close to the true minimum.** Measured and reported on small boards, not a pass/fail gate, as the ADR says.
 - **Honest difficulty.** Holds by construction while no label is recorded (see the difficulty ticket). Intent if labels are ever added.
+
+### Where these checks live
+
+- **One solution, solvable by deduction, no removable clue, fails closed:** `crates/core/src/generate.rs` tests and property tests, using the independent solver in `solver.rs` and the rules in `deduce.rs`.
+- **Identical on native and wasm32:** the golden vectors in `generate.rs`, run in CI on both targets.
+- **Close to the true minimum:** `crates/core/src/oracle.rs`, nightly. Measured: the exact search finishes on 3x4 only; see the measurements comment on the map.
+- **Bounded proofs:** Kani proofs in `crates/core/src/params.rs`, nightly.
+
+### Not automated yet
+
+- The Kani proofs have not been run; they run for the first time in the nightly job.

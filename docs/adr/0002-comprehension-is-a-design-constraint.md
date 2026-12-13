@@ -32,3 +32,18 @@ Methods: **Test**, **Lint**, **Checklist**, **Player test**, **Intent** (see ADR
 - **Consistent terms.** Lint. Words `GLOSSARY.md` tells us to avoid ("hint", "grid", "piece") fail in message files and UI strings.
 - **No hidden state.** Test. Hidden candidates and used clues are fields of `View`.
 - **A player who never saw the feature can use it correctly after the tool.** Player test, not a release gate, so it is Intent until it is run.
+
+### Where these checks live
+
+- **How is this taught?** `.github/pull_request_template.md` asks it in every pull request.
+- **No hard-coded text:** `crates/policy/tests/policy.rs` fails on literal text in the views. This is a source lint rather than the pseudo-locale run the bullet above describes.
+- **English and Spanish messages:** `crates/text` tests that every message English defines exists in Spanish, every topic and family has its messages, and every clue kind has a golden sentence in both languages.
+- **Consistent terms:** `crates/policy/tests/policy.rs` fails when an English message uses a word the glossary says to avoid.
+- **No hidden state:** hidden candidates are `CellView.hidden` in `View`.
+- **Teaching:** `e2e/play.mjs` checks every topic has a sentence, a picture and an example, a "?" returns focus, and tips show once.
+
+### Not automated yet
+
+- A fluent reader's sign-off of the Spanish text (the checklist).
+- **Deviation:** used-clue marks are held by the front end, not by `View`, so they do not meet "used clues are fields of `View`" literally. They are still visible and reversible (text, mark and `aria-pressed`), and are not part of puzzle state.
+- Whether a player who has never seen a feature can use it after the tool (Intent until a player test is run).

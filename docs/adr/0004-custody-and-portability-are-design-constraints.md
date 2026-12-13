@@ -27,3 +27,15 @@ Methods: **Test**, **Lint**, **Checklist**, **Player test**, **Intent** (see ADR
 - **Old data stays readable.** Test. Golden export files for every released format version must still import.
 - **Open, documented format.** Test plus Checklist. The format is documented in the repository, and a test validates the golden files against its schema.
 - **Sync is the player's choice, servers hold nothing the player can't take, identity belongs to the player.** Intent, not applicable yet: the first release has no server, sync or keys. Real checks are added when one exists.
+
+### Where these checks live
+
+- **Works with no service:** `e2e/play.mjs` loads the built site, switches the network off, and plays and exports.
+- **Export round trip and import after a wipe:** `e2e/play.mjs` (export, erase, import) and `crates/data` unit tests.
+- **Old data stays readable:** `crates/data/tests/golden.rs` imports every file in `crates/data/tests/golden/`. Add a file for each released format version and never edit one.
+- **Open, documented format:** `docs/data-format.md`. The importer is its executable form and its tests cover each rule.
+
+### Not automated yet
+
+- A machine-readable schema validated against the golden files; the prose and the strict importer stand in for it.
+- Sync, servers and identity: not applicable in the first release.

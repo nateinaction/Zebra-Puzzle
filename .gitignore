@@ -8,3 +8,5 @@ javascript/game-board.js
 .direnv
 dist/
 result
+e2e/node_modules/
+e2e/visual/out/

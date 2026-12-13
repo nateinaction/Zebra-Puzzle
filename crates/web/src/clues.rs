@@ -30,6 +30,13 @@ pub enum Kind {
     Open,
 }
 
+/// Whether a kind is listed in the panel. An open clue only repeats a cell the
+/// board already shows solved from the start, so it adds nothing to read.
+#[must_use]
+pub const fn listed(kind: Kind) -> bool {
+    !matches!(kind, Kind::Open)
+}
+
 /// The panel's group order.
 pub const ORDER: [Kind; 5] = [
     Kind::Open,
@@ -96,6 +103,27 @@ pub enum Mode {
     Pictures,
     /// The sentence.
     Words,
+}
+
+/// Whether `clue` mentions tile `index` of category `category`.
+#[must_use]
+pub fn mentions(clue: &Clue, category: u8, index: u8) -> bool {
+    let is = |t: Tile| t.category == category && t.index == index;
+    match *clue {
+        Clue::Near(a, b) | Clue::Vertical(a, b) => is(a) || is(b),
+        Clue::Directional { left, right } => is(left) || is(right),
+        Clue::Between { middle, a, b } => is(middle) || is(a) || is(b),
+        Clue::Open { tile, .. } => is(tile),
+    }
+}
+
+/// The (category, position) cell an open clue reveals, if it is one.
+#[must_use]
+pub const fn open_cell(clue: &Clue) -> Option<(u8, u8)> {
+    match *clue {
+        Clue::Open { tile, position } => Some((tile.category, position)),
+        _ => None,
+    }
 }
 
 /// One clue, ready to show.
@@ -202,6 +230,8 @@ pub fn Panel<S>(
     used: RwSignal<Vec<bool>>,
     /// The clue a warning or loss points at.
     broken: RwSignal<Option<usize>>,
+    /// The clue whose tiles are lit on the board.
+    highlight: RwSignal<Option<usize>>,
     /// Looks up an interface message.
     say: S,
     /// The open explanation, shared across the page.
@@ -213,7 +243,7 @@ where
     S: Fn(&str) -> String + Copy + Send + Sync + 'static,
 {
     let mut by_kind: Vec<(Kind, Vec<Item>)> = Vec::new();
-    for item in items {
+    for item in items.into_iter().filter(|item| listed(item.kind)) {
         match by_kind.iter_mut().find(|(k, _)| *k == item.kind) {
             Some((_, group)) => group.push(item),
             None => by_kind.push((item.kind, vec![item])),
@@ -225,7 +255,7 @@ where
         .map(|(kind, group)| {
             let cards = group
                 .into_iter()
-                .map(|item| card(item, mode, used, broken, say))
+                .map(|item| card(item, mode, used, broken, highlight, say))
                 .collect_view();
             view! {
                 <section class="clue-group">
@@ -251,6 +281,7 @@ fn card<S>(
     mode: RwSignal<Mode>,
     used: RwSignal<Vec<bool>>,
     broken: RwSignal<Option<usize>>,
+    highlight: RwSignal<Option<usize>>,
     say: S,
 ) -> impl IntoView
 where
@@ -264,6 +295,7 @@ where
     } = item;
     let is_used = move || used.with(|u| u.get(index).copied().unwrap_or(false));
     let is_broken = move || broken.get() == Some(index);
+    let is_lit = move || highlight.get() == Some(index);
     view! {
         <li
             class="clue"
@@ -271,13 +303,21 @@ where
             data-kind=kind.attr()
             data-used=move || if is_used() { "true" } else { "false" }
             data-broken=move || if is_broken() { "true" } else { "false" }
+            data-lit=move || if is_lit() { "true" } else { "false" }
         >
             <span class="num">{index + 1}</span>
-            <span class="picture-wrap" hidden=move || mode.get() != Mode::Pictures>
-                <span role="img" aria-label=move || sentence.get()>{picture}</span>
-                <span class="tag">{move || say(kind.message())}</span>
-            </span>
-            <span class="words" hidden=move || mode.get() != Mode::Words>{move || sentence.get()}</span>
+            <button
+                type="button"
+                class="light"
+                aria-pressed=move || if is_lit() { "true" } else { "false" }
+                on:click=move |_| highlight.update(|h| *h = if *h == Some(index) { None } else { Some(index) })
+            >
+                <span class="picture-wrap" hidden=move || mode.get() != Mode::Pictures>
+                    <span role="img" aria-label=move || sentence.get()>{picture}</span>
+                    <span class="tag">{move || say(kind.message())}</span>
+                </span>
+                <span class="words" hidden=move || mode.get() != Mode::Words>{move || sentence.get()}</span>
+            </button>
             <span class="flag" hidden=move || !is_broken()>{move || say("clue-broken")}</span>
             <span class="flag" hidden=move || !is_used()>{move || say("clue-used")}</span>
             <button
@@ -298,7 +338,7 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::{grouped, Kind};
+    use super::{grouped, listed, mentions, open_cell, Kind};
     use zebra_core::clue::Clue;
     use zebra_core::grid::Tile;
 
@@ -329,6 +369,32 @@ mod tests {
                 (Kind::Between, vec![0])
             ]
         );
+    }
+
+    #[test]
+    fn a_clue_names_the_tiles_it_mentions_and_an_open_clue_its_cell() {
+        let between = Clue::Between {
+            middle: t(0, 0),
+            a: t(1, 2),
+            b: t(2, 3),
+        };
+        assert!(mentions(&between, 0, 0) && mentions(&between, 1, 2) && mentions(&between, 2, 3));
+        assert!(!mentions(&between, 1, 0) && !mentions(&between, 0, 2));
+        let open = Clue::Open {
+            tile: t(1, 1),
+            position: 2,
+        };
+        assert!(mentions(&open, 1, 1));
+        assert_eq!(open_cell(&open), Some((1, 2)));
+        assert_eq!(open_cell(&between), None);
+    }
+
+    #[test]
+    fn open_clues_are_the_only_kind_left_out_of_the_panel() {
+        assert!(!listed(Kind::Open));
+        for kind in [Kind::Near, Kind::Directional, Kind::Vertical, Kind::Between] {
+            assert!(listed(kind));
+        }
     }
 
     #[test]

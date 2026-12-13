@@ -28,3 +28,16 @@ Methods: **Test** (automated, in CI), **Lint** (static analysis or dependency ch
 - **Tiles are distinguishable without color.** Test. Every tile in every built-in tile set differs from the others by shape or name, not color alone.
 - **No flashing, reduced motion honored.** Test for animation rate and the reduced-motion setting, Checklist for anything the test can't see.
 - **Works for real blind, deaf and color-blind players.** Intent. We don't promise a player test before release.
+
+### Where these checks live
+
+- **Two channels per state:** `docs/state-inventory.md`, read at release (`docs/release-checklist.md`).
+- **Non-visual path:** `crates/terminal/tests/play.rs` plays whole puzzles from the text of `View`.
+- **Keyboard and screen reader:** the automated audit (axe, WCAG 2.2 A and AA, both themes and both languages, popover and explanation open) and the keyboard-only play in `e2e/play.mjs`, run against the built site in CI. The screen-reader and keyboard passes are in the release checklist.
+- **Tiles without colour:** `crates/core/src/tiles.rs` tests that shape is unique in a family and that names are unique in each language.
+- **No flashing, reduced motion:** `crates/policy/tests/policy.rs` (the style sheet defines no animation) and the reduced-motion check in `e2e/play.mjs`.
+
+### Not automated yet
+
+- A real screen-reader pass (the checklist).
+- That announcements are spoken in order when moves come quickly: the audit and a browser test see the live region, not the speech.

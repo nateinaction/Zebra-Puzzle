@@ -18,3 +18,12 @@ Methods: **Test**, **Lint**, **Checklist**, **Player test**, **Intent** (see ADR
 - **Off means not computed.** Test. A play-through with default settings asserts that `View` and the exported player data hold no timer, score or streak.
 - **Features are derived views over facts, not part of puzzle records.** Checklist.
 - **The game feels calm.** Intent.
+
+### Where these checks live
+
+- **Nothing engagement-related exists yet:** `crates/policy/tests/policy.rs` fails if the core or the player data mention a timer, score, streak, notification, leaderboard, reminder or daily feature. When one is added deliberately, it goes in a registry, defaults to off, and this test is replaced by the registry test the bullet above describes.
+
+### Not automated yet
+
+- The registry test and the "new engagement setting must be registered" lint: there is nothing to register in the first release.
+- That the game feels calm (Intent).
