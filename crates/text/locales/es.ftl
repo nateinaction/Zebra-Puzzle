@@ -137,3 +137,10 @@ data-notice-unavailable = Tu navegador no permite que esta página guarde datos,
 data-notice-unreadable = No se pudieron leer los datos guardados, así que se usan los valores por defecto. Importar un archivo o terminar un rompecabezas los reemplazará.
 data-notice-save-failed = No se pudieron guardar tus datos en este dispositivo.
 setup-error-tiles = Activa más conjuntos de fichas: este tablero necesita { $needed } familias y hay { $available } activadas.
+
+toolbar-label = Apariencia e idioma
+theme-label = Tema
+theme-system = Igual que mi dispositivo
+theme-light = Claro
+theme-dark = Oscuro
+language-label = Idioma

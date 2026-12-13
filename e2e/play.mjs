@@ -352,5 +352,66 @@ await check('play carries on when storage is blocked, and says so', async (page)
   await page.locator('#pop-primary').click();
 });
 
+await check('switching language updates every sentence, including clues and tile names', async (page) => {
+  await page.goto(`${base}/?${settings}&failure=warning`);
+  await page.waitForSelector('.clue');
+  await page.getByRole('button', { name: 'Words' }).click();
+  const before = await page.locator('.clue .words').first().textContent();
+  const cellBefore = await page.locator('#cell-0-0').getAttribute('aria-label');
+  const rowBefore = await page.locator('.rowhead').first().textContent();
+  await page.getByRole('button', { name: 'Español' }).click();
+  await page.waitForFunction(() => document.documentElement.lang === 'es');
+  const after = await page.locator('.clue .words').first().textContent();
+  assert.notEqual(after, before);
+  assert.match(after, /está/);
+  assert.notEqual(await page.locator('#cell-0-0').getAttribute('aria-label'), cellBefore);
+  assert.notEqual(await page.locator('.rowhead').first().textContent(), rowBefore);
+  assert.equal(await page.getByRole('heading', { level: 1 }).textContent(), 'Rompecabezas de la cebra');
+  assert.equal(await page.getByRole('button', { name: 'Español' }).getAttribute('aria-pressed'), 'true');
+  // The choice is remembered, and the setup form follows it.
+  await page.goto(`${base}/`);
+  await page.getByRole('heading', { name: 'Nuevo rompecabezas' }).waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.lang), 'es');
+  await page.getByRole('button', { name: 'English' }).click();
+  await page.getByRole('heading', { name: 'New puzzle' }).waitFor();
+});
+
+await check('the browser language is the first choice, and English the fallback', async (page) => {
+  const context = await browser.newContext({ locale: 'es-ES' });
+  const spanish = await context.newPage();
+  await spanish.goto(`${base}/`);
+  await spanish.getByRole('heading', { name: 'Nuevo rompecabezas' }).waitFor();
+  await context.close();
+  const other = await browser.newContext({ locale: 'fr-FR' });
+  const french = await other.newPage();
+  await french.goto(`${base}/`);
+  await french.getByRole('heading', { name: 'New puzzle' }).waitFor();
+  await other.close();
+});
+
+await check('the theme follows the system, can be chosen, and is remembered', async (page) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.goto(`${base}/`);
+  const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  const light = await background();
+  await page.emulateMedia({ colorScheme: 'dark' });
+  const system = await background();
+  assert.notEqual(system, light);
+  // Choosing light overrides a dark system.
+  await page.selectOption('#theme', 'light');
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'light');
+  assert.equal(await background(), light);
+  // Choosing dark overrides a light system, and persists.
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.selectOption('#theme', 'dark');
+  assert.equal(await background(), system);
+  await page.goto(`${base}/`);
+  // The theme is applied once the game has started, a moment after the page loads.
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
+  assert.equal(await page.locator('#theme').inputValue(), 'dark');
+  await page.selectOption('#theme', 'system');
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme ?? ''), '');
+});
+
 console.log(results.join('\n'));
 await browser.close();

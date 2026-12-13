@@ -2,11 +2,11 @@
 
 use leptos::prelude::*;
 use zebra_core::play::Failure;
-use zebra_text::Text;
 
 use zebra_data::{default_open, PlayerData};
 
 use crate::data_panel::DataPanel;
+use crate::i18n::I18n;
 use crate::setup::{open_cap, plan, presets, SetupError};
 use crate::storage::Notice;
 
@@ -38,16 +38,13 @@ fn seed() -> Result<[u8; 32], String> {
 )]
 pub fn SetupScreen(
     /// The interface text.
-    text: Text,
+    i18n: I18n,
     /// The player's data, which supplies the starting difficulty.
     data: RwSignal<PlayerData>,
     /// The storage notice.
     notice: RwSignal<Option<Notice>>,
 ) -> impl IntoView {
-    let text = StoredValue::new_local(text);
-    let say = move |id: &str, args: &[(&str, &str)]| {
-        text.with_value(|t| t.format(id, args).unwrap_or_else(|e| format!("[{e:?}]")))
-    };
+    let say = move |id: &str, args: &[(&str, &str)]| i18n.say(id, args);
     let categories = RwSignal::new("4".to_string());
     let positions = RwSignal::new("5".to_string());
     let open = RwSignal::new(data.with_untracked(|d| default_open(d, 4, 5)).to_string());
@@ -120,21 +117,21 @@ pub fn SetupScreen(
                         prop:checked=move || failure.get() == value
                         on:change=move |_| failure.set(value)
                     />
-                    <label for=id>{say(label, &[])}</label>
-                    <p class="help" id=format!("{id}-help")>{say(help, &[])}</p>
+                    <label for=id>{move || say(label, &[])}</label>
+                    <p class="help" id=format!("{id}-help")>{move || say(help, &[])}</p>
                 </div>
             }
         };
 
     view! {
         <main>
-            <h1>{say("title", &[])}</h1>
-            <h2>{say("setup-heading", &[])}</h2>
+            <h1>{move || say("title", &[])}</h1>
+            <h2>{move || say("setup-heading", &[])}</h2>
             <form novalidate on:submit=submit>
                 <fieldset>
-                    <legend>{say("setup-size", &[])}</legend>
+                    <legend>{move || say("setup-size", &[])}</legend>
                     <p>
-                        <label for="categories">{say("setup-categories", &[])}</label>
+                        <label for="categories">{move || say("setup-categories", &[])}</label>
                         <input type="number" id="categories" min="3" max="8" inputmode="numeric"
                             prop:value=move || categories.get()
                             on:input=move |ev| {
@@ -143,7 +140,7 @@ pub fn SetupScreen(
                             } />
                     </p>
                     <p>
-                        <label for="positions">{say("setup-positions", &[])}</label>
+                        <label for="positions">{move || say("setup-positions", &[])}</label>
                         <input type="number" id="positions" min="4" max="8" inputmode="numeric"
                             prop:value=move || positions.get()
                             on:input=move |ev| {
@@ -153,9 +150,9 @@ pub fn SetupScreen(
                     </p>
                 </fieldset>
                 <fieldset>
-                    <legend>{say("setup-open", &[])}</legend>
+                    <legend>{move || say("setup-open", &[])}</legend>
                     <p>
-                        <label for="open" class="visually-hidden">{say("setup-open", &[])}</label>
+                        <label for="open" class="visually-hidden">{move || say("setup-open", &[])}</label>
                         <input type="number" id="open" min="0" inputmode="numeric"
                             aria-describedby="open-help"
                             prop:value=move || open.get()
@@ -165,26 +162,26 @@ pub fn SetupScreen(
                             } />
                     </p>
                     <p class="help" id="open-help">{move || say("setup-open-help", &[("max", &cap().to_string())])}</p>
-                    <div role="group" aria-label=say("setup-preset-label", &[])>
-                        <button type="button" on:click=move |_| preset(0)>{say("setup-preset-many", &[])}</button>
-                        <button type="button" on:click=move |_| preset(1)>{say("setup-preset-some", &[])}</button>
-                        <button type="button" on:click=move |_| preset(2)>{say("setup-preset-none", &[])}</button>
+                    <div role="group" aria-label=move || say("setup-preset-label", &[])>
+                        <button type="button" on:click=move |_| preset(0)>{move || say("setup-preset-many", &[])}</button>
+                        <button type="button" on:click=move |_| preset(1)>{move || say("setup-preset-some", &[])}</button>
+                        <button type="button" on:click=move |_| preset(2)>{move || say("setup-preset-none", &[])}</button>
                     </div>
                 </fieldset>
                 <fieldset>
-                    <legend>{say("setup-failure", &[])}</legend>
+                    <legend>{move || say("setup-failure", &[])}</legend>
                     {failure_option(Failure::WarningOnly, "failure-warning-only", "failure-warning-only-help", "f-warning")}
                     {failure_option(Failure::LossOnFail, "failure-loss-on-fail", "failure-loss-on-fail-help", "f-loss")}
                     {failure_option(Failure::Quiet, "failure-quiet", "failure-quiet-help", "f-quiet")}
-                    <p class="help">{say("setup-failure-note", &[])}</p>
+                    <p class="help">{move || say("setup-failure-note", &[])}</p>
                 </fieldset>
                 <p role="alert" class="message warn">{move || error.get().unwrap_or_default()}</p>
-                <p><button type="submit" class="primary">{say("setup-start", &[])}</button></p>
+                <p><button type="submit" class="primary">{move || say("setup-start", &[])}</button></p>
             </form>
             <p role="status" class="notice">
                 {move || notice.get().map(|n| say(n.message(), &[]))}
             </p>
-            <DataPanel data notice />
+            <DataPanel i18n data notice />
         </main>
     }
 }
