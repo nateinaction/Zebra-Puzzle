@@ -145,6 +145,18 @@ pub fn reach(hovered: Option<(usize, usize)>, r: usize, c: usize) -> u8 {
     u8::try_from(5usize.saturating_sub(distance.min(4))).unwrap_or(1)
 }
 
+/// Which of the hovered cell's lines a cell lies on: `row`, `col`, `both` for
+/// the hovered cell itself, or an empty string.
+#[must_use]
+pub const fn band(hovered: Option<(usize, usize)>, r: usize, c: usize) -> &'static str {
+    match hovered {
+        Some((hr, hc)) if r == hr && c == hc => "both",
+        Some((hr, _)) if r == hr => "row",
+        Some((_, hc)) if c == hc => "col",
+        _ => "",
+    }
+}
+
 /// A move as four characters: its kind, then category, position and tile in
 /// base 36. A clear has no tile, written as 0.
 #[must_use]
@@ -217,7 +229,7 @@ pub fn replay(start: &Play, moves: &[Action]) -> Option<(Play, Option<Outcome>)>
 
 #[cfg(test)]
 mod tests {
-    use super::{decode_moves, encode_move, reach, replay};
+    use super::{band, decode_moves, encode_move, reach, replay};
     use zebra_core::play::{Action, CellId, Failure, Outcome, Play};
 
     fn cell(category: u8, position: u8) -> CellId {
@@ -236,6 +248,16 @@ mod tests {
         assert_eq!(reach(at, 0, 7), 0);
         assert_eq!(reach(Some((0, 0)), 0, 9), 1);
         assert_eq!(reach(at, 0, 0), 0);
+    }
+
+    #[test]
+    fn a_cell_knows_which_of_the_hovered_lines_it_is_on() {
+        let at = Some((1, 2));
+        assert_eq!(band(at, 1, 2), "both");
+        assert_eq!(band(at, 1, 0), "row");
+        assert_eq!(band(at, 3, 2), "col");
+        assert_eq!(band(at, 0, 0), "");
+        assert_eq!(band(None, 1, 2), "");
     }
 
     #[test]

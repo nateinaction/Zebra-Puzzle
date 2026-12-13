@@ -722,6 +722,7 @@ fn Game(
                 data-lit=move || bool_attr(lit(&|cl| clues::open_cell(cl) == Some((small(r), small(c)))))
                 data-failed=move || bool_attr(failed.get().is_some_and(|(fr, fc, _)| fr == r && fc == c))
                 data-glow=move || game::reach(hover.get(), r, c).to_string()
+                data-band=move || game::band(hover.get(), r, c)
                 on:focusin=move |_| cursor.set((r, c))
                 on:mouseenter=move |_| hover.set(Some((r, c)))
                 on:mouseleave=move |_| hover.set(None)
