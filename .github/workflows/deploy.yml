@@ -1,8 +1,11 @@
-# Publishes the built site to GitHub Pages. Manual only: nothing is published
-# until someone runs this workflow, and Pages must be enabled for the repository
-# first (Settings > Pages > Source: GitHub Actions).
+# Publishes the built site to GitHub Pages on every push to master, and on
+# request. Pages must be enabled for the repository (Settings > Pages > Source:
+# GitHub Actions). Every path in the site is relative, so it works under the
+# repository's sub-path (https://<owner>.github.io/<repository>/).
 name: deploy
 on:
+  push:
+    branches: [master]
   workflow_dispatch:
 
 permissions:

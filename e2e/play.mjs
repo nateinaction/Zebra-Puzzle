@@ -629,6 +629,27 @@ await onPhone('rotating keeps focus and reading order, and the arrows follow the
   await page.locator('.announcer p', { hasText: 'Candidates:' }).first().waitFor();
 });
 
+await onPhone('clues are worded for the way the board is turned, and follow a rotation', async (page) => {
+  await page.goto(`${base}/?c=4&p=5&o=0&seed=3&failure=warning`);
+  await page.waitForSelector('[role=grid]');
+  await page.getByRole('button', { name: 'Words' }).click();
+  const words = () => page.locator('.clue-group .words').allTextContents();
+  const headings = () => page.locator('.clue-group h3').allTextContents();
+  const directional = page.locator('.clue[data-kind=directional] .words');
+  assert.ok((await directional.count()) > 0, 'this puzzle has a left/above clue');
+  // Portrait: positions run down, so "left of" is "above".
+  assert.ok((await words()).every((w) => !/left of/.test(w)), 'no "left of" in portrait');
+  assert.ok((await directional.first().textContent()).includes('somewhere above'));
+  assert.ok((await headings()).some((h) => h.startsWith('Above')));
+  assert.ok((await headings()).every((h) => !h.startsWith('Left of')));
+  // Rotating rewords the clues without a reload.
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.waitForFunction(() => document.querySelector('.clue[data-kind=directional] .words')?.textContent.includes('to the left of'));
+  assert.ok((await headings()).some((h) => h.startsWith('Left of')));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForFunction(() => document.querySelector('.clue[data-kind=directional] .words')?.textContent.includes('somewhere above'));
+});
+
 await onPhone('the tile popover is a sheet that is fully visible, labelled and easy to tap', async (page) => {
   await page.goto(`${base}/?c=4&p=5&o=0&seed=3&failure=warning`);
   await page.waitForSelector('[role=grid]');

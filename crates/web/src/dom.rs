@@ -13,6 +13,26 @@ pub fn is_portrait() -> bool {
         .is_some_and(|m| m.matches())
 }
 
+/// Keeps `turned` equal to whether the screen is in portrait, following
+/// rotations and window resizes for as long as the page lives.
+pub fn follow_portrait(turned: RwSignal<bool>) {
+    use leptos::wasm_bindgen::closure::Closure;
+    turned.set(is_portrait());
+    let Some(list) =
+        web_sys::window().and_then(|w| w.match_media("(orientation: portrait)").ok().flatten())
+    else {
+        return;
+    };
+    let on_change = Closure::<dyn FnMut(web_sys::MediaQueryListEvent)>::new(
+        move |e: web_sys::MediaQueryListEvent| turned.set(e.matches()),
+    );
+    // A failed registration leaves the wording as it was at load, which is
+    // correct until the next rotation.
+    let _ = list.add_event_listener_with_callback("change", on_change.as_ref().unchecked_ref());
+    // The listener lives as long as the page.
+    on_change.forget();
+}
+
 /// Moves focus to the element with this id, if there is one.
 pub fn focus_id(id: &str) {
     let found = web_sys::window()

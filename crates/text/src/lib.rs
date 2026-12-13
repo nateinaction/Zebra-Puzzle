@@ -139,11 +139,31 @@ impl Text {
         clue: &Clue,
         name: impl Fn(Tile) -> Option<Name>,
     ) -> Result<String, TextError> {
+        self.clue_turned(clue, false, name)
+    }
+
+    /// The sentence for a clue on a board that may be turned. Positions run
+    /// left to right on a wide screen and top to bottom once the board is
+    /// turned (portrait), so a "left of" clue reads "above" there.
+    ///
+    /// # Errors
+    /// As [`Text::clue`].
+    pub fn clue_turned(
+        &self,
+        clue: &Clue,
+        turned: bool,
+        name: impl Fn(Tile) -> Option<Name>,
+    ) -> Result<String, TextError> {
         let named = |t: Tile| name(t).ok_or(TextError::UnnamedTile(t));
         match *clue {
             Clue::Near(a, b) => self.two("clue-near", &named(a)?, &named(b)?),
             Clue::Directional { left, right } => {
-                self.two("clue-directional", &named(left)?, &named(right)?)
+                let id = if turned {
+                    "clue-directional-turned"
+                } else {
+                    "clue-directional"
+                };
+                self.two(id, &named(left)?, &named(right)?)
             }
             Clue::Vertical(a, b) => self.two("clue-vertical", &named(a)?, &named(b)?),
             Clue::Between { middle, a, b } => {
@@ -264,6 +284,35 @@ mod tests {
             ),
             "The dog is in position 3."
         );
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn a_turned_board_reads_above_where_a_wide_one_reads_left() {
+        let directional = Clue::Directional {
+            left: tile(0, 0),
+            right: tile(0, 1),
+        };
+        for (language, expected) in [
+            (Language::English, "The dog is somewhere above the cat."),
+            (
+                Language::Spanish,
+                "El perro está en algún lugar por encima del gato.",
+            ),
+        ] {
+            let text = Text::new(language).expect("text");
+            assert_eq!(
+                text.clue_turned(&directional, true, name_in(language))
+                    .expect("sentence"),
+                expected
+            );
+            // Orientation does not change the other kinds.
+            let near = Clue::Near(tile(0, 0), tile(0, 1));
+            assert_eq!(
+                text.clue_turned(&near, true, name_in(language)),
+                text.clue(&near, name_in(language))
+            );
+        }
     }
 
     #[test]

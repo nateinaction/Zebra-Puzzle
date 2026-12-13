@@ -4,7 +4,10 @@
 //! closure that calls it re-runs when the language changes.
 
 use leptos::prelude::*;
+use zebra_core::clue::Clue;
+use zebra_core::grid::Tile;
 use zebra_core::language::Language;
+use zebra_core::tiles::Name;
 use zebra_data::{Lang, PlayerData};
 use zebra_text::Text;
 
@@ -40,18 +43,31 @@ impl Texts {
 pub struct I18n {
     texts: StoredValue<Texts, LocalStorage>,
     lang: RwSignal<Language>,
+    turned: RwSignal<bool>,
 }
 
 impl I18n {
-    /// Wraps the loaded text and the language signal.
+    /// Wraps the loaded text, the language signal and the signal that says
+    /// whether the board is turned (portrait).
     #[must_use]
-    pub fn new(texts: Texts, lang: RwSignal<Language>) -> Self {
+    pub fn new(texts: Texts, lang: RwSignal<Language>, turned: RwSignal<bool>) -> Self {
         Self {
             texts: StoredValue::new_local(texts),
             lang,
+            turned,
         }
     }
 
+    /// The sentence for a clue, worded for the board's current orientation.
+    #[must_use]
+    pub fn clue(&self, clue: &Clue, name: impl Fn(Tile) -> Option<Name>) -> String {
+        let (language, turned) = (self.lang.get(), self.turned.get());
+        self.texts.with_value(|t| {
+            t.get(language)
+                .clue_turned(clue, turned, name)
+                .unwrap_or_else(|e| format!("[{e:?}]"))
+        })
+    }
     /// The current language. Reading it inside a closure subscribes to changes.
     #[must_use]
     pub fn language(&self) -> Language {
@@ -65,12 +81,20 @@ impl I18n {
 
     /// A message, or its error shown in brackets so it is never silent.
     #[must_use]
+    ///
+    /// On a turned board a message may have a `-turned` variant, which is used
+    /// in its place.
     pub fn say(&self, id: &str, args: &[(&str, &str)]) -> String {
-        let language = self.lang.get();
+        let (language, turned) = (self.lang.get(), self.turned.get());
         self.texts.with_value(|t| {
-            t.get(language)
-                .format(id, args)
-                .unwrap_or_else(|e| format!("[{e:?}]"))
+            let text = t.get(language);
+            let variant = format!("{id}-turned");
+            let id = if turned && text.has_message(&variant) {
+                variant.as_str()
+            } else {
+                id
+            };
+            text.format(id, args).unwrap_or_else(|e| format!("[{e:?}]"))
         })
     }
 

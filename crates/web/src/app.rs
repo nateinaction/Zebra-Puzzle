@@ -137,7 +137,9 @@ pub fn App() -> impl IntoView {
         Ok(texts) => texts,
         Err(e) => return view! { <p role="alert">{e}</p> }.into_any(),
     };
-    let i18n = I18n::new(texts, lang);
+    let turned = RwSignal::new(false);
+    crate::dom::follow_portrait(turned);
+    let i18n = I18n::new(texts, lang, turned);
     apply_to_document(i18n, data);
     let open = RwSignal::new(None::<Topic>);
     let wants_help = query
@@ -337,9 +339,7 @@ fn Game(
                 .map(|d| d.names.get(i18n.language()).clone())
         })
     };
-    let clue_sentence = move |clue: &Clue| -> String {
-        i18n.text(|t| t.clue(clue, name_of).unwrap_or_else(|e| format!("[{e:?}]")))
-    };
+    let clue_sentence = move |clue: &Clue| -> String { i18n.clue(clue, name_of) };
 
     let announce = move |msg: String| {
         let id = next_id.get_untracked();

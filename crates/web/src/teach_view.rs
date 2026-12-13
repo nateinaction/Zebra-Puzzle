@@ -104,7 +104,7 @@ fn body(topic: Topic, i18n: I18n, heading_id: Option<&'static str>) -> AnyView {
         None => ().into_any(),
     };
     let sentence = move || match topic.clue() {
-        Some(clue) => i18n.text(|t| t.clue(&clue, name).unwrap_or_else(|e| format!("[{e:?}]"))),
+        Some(clue) => i18n.clue(&clue, name),
         None => topic
             .example_message()
             .map(|id| i18n.say(&id, &[]))

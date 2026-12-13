@@ -8,6 +8,7 @@ tile-of = the { $name }
 
 clue-near = { $a } is next to { $b }.
 clue-directional = { $a } is somewhere to the left of { $b }.
+clue-directional-turned = { $a } is somewhere above { $b }.
 clue-vertical = { $a } is in the same position as { $b }.
 clue-between = { $a } is directly between { $b } and { $c }.
 clue-open = { $a } is in position { $position }.
@@ -61,6 +62,7 @@ puzzle-code = Puzzle code
 
 clue-kind-near = Next to
 clue-kind-directional = Left of
+clue-kind-directional-turned = Above
 clue-kind-vertical = Same position
 clue-kind-between = Between
 clue-kind-open = Open clue
@@ -154,8 +156,11 @@ teach-near-title = Next to
 teach-near-text = Two tiles are in neighbouring positions, in either order.
 teach-directional-title = Left of
 teach-directional-text = One tile is somewhere to the left of the other, not necessarily right beside it.
+teach-directional-title-turned = Above
+teach-directional-text-turned = One tile is somewhere above the other, not necessarily right beside it.
 teach-vertical-title = Same position
 teach-vertical-text = Two tiles from different categories are in the same position, one above the other.
+teach-vertical-text-turned = Two tiles from different categories are in the same position, side by side.
 teach-between-title = Between
 teach-between-text = One tile is exactly between two others, one position away from each.
 teach-open-title = Open clue
