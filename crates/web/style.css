@@ -300,22 +300,34 @@ form button.primary { background: var(--acc); color: var(--bg); border-color: va
 /* The category name is for screen readers only; the tiles show the category. */
 .rowhead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-/* Hovering a cell makes the edges of its row and column glow, flowing out from
-   the cell and fading steeply with distance; a row runs the other way once the
-   board is turned. The shadows are pushed outward so each glows on two sides only. */
+/* Hovering a cell makes the edges of its row and column glow, fading smoothly
+   along the line: each cell fades from the strength at its near edge to the
+   strength at its far edge, and the cells fade in one after another, flowing
+   out from the hovered cell. A row runs the other way once the board is turned. */
 @media (hover: hover) {
-  .cell::before { content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 1; opacity: 0; transition: opacity 0.45s ease-out; --c: rgb(var(--glow)); }
-  .cell[data-glow="5"]::before { opacity: 1; }
-  .cell[data-glow="4"]::before { opacity: 0.55; transition-delay: 0.12s; }
-  .cell[data-glow="3"]::before { opacity: 0.3; transition-delay: 0.24s; }
-  .cell[data-glow="2"]::before { opacity: 0.14; transition-delay: 0.36s; }
-  .cell[data-glow="1"]::before { opacity: 0.05; transition-delay: 0.48s; }
-  .cell[data-band="row"]::before { box-shadow: inset 0 10px 8px -8px var(--c), inset 0 -10px 8px -8px var(--c); }
-  .cell[data-band="col"]::before { box-shadow: inset 10px 0 8px -8px var(--c), inset -10px 0 8px -8px var(--c); }
-  .cell[data-band="both"]::before { box-shadow: inset 0 0 10px 2px var(--c); }
+  .cell::before { content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 1; opacity: 0; transition: opacity 0.45s ease-out; --c: rgb(var(--glow)); --d: to right; mask-image: linear-gradient(var(--d), rgb(0 0 0 / var(--n)), rgb(0 0 0 / var(--f))); }
+  .cell:not([data-glow="0"])::before { opacity: 1; }
+  .cell[data-glow="4"] { --n: 0.78; --f: 0.43; }
+  .cell[data-glow="3"] { --n: 0.43; --f: 0.22; }
+  .cell[data-glow="2"] { --n: 0.22; --f: 0.1; }
+  .cell[data-glow="1"] { --n: 0.1; --f: 0.03; }
+  .cell[data-glow="4"]::before { transition-delay: 0.12s; }
+  .cell[data-glow="3"]::before { transition-delay: 0.24s; }
+  .cell[data-glow="2"]::before { transition-delay: 0.36s; }
+  .cell[data-glow="1"]::before { transition-delay: 0.48s; }
+  .cell[data-band="row-rev"] { --d: to left; }
+  .cell[data-band="col"] { --d: to bottom; }
+  .cell[data-band="col-rev"] { --d: to top; }
+  .cell[data-band^="row"]::before { box-shadow: inset 0 10px 8px -8px var(--c), inset 0 -10px 8px -8px var(--c); }
+  .cell[data-band^="col"]::before { box-shadow: inset 10px 0 8px -8px var(--c), inset -10px 0 8px -8px var(--c); }
+  .cell[data-band="both"]::before { box-shadow: inset 0 0 10px 2px var(--c); mask-image: none; }
   @media (orientation: portrait) {
-    .cell[data-band="row"]::before { box-shadow: inset 10px 0 8px -8px var(--c), inset -10px 0 8px -8px var(--c); }
-    .cell[data-band="col"]::before { box-shadow: inset 0 10px 8px -8px var(--c), inset 0 -10px 8px -8px var(--c); }
+    .cell[data-band^="row"]::before { box-shadow: inset 10px 0 8px -8px var(--c), inset -10px 0 8px -8px var(--c); }
+    .cell[data-band^="col"]::before { box-shadow: inset 0 10px 8px -8px var(--c), inset 0 -10px 8px -8px var(--c); }
+    .cell[data-band="row"] { --d: to bottom; }
+    .cell[data-band="row-rev"] { --d: to top; }
+    .cell[data-band="col"] { --d: to right; }
+    .cell[data-band="col-rev"] { --d: to left; }
   }
 }
 .cell[data-state="given"]::after { content: "\1F512" / ""; position: absolute; top: 3px; right: 5px; font-size: 0.9rem; line-height: 1; }

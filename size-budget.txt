@@ -4,7 +4,9 @@
 # in a change that says why.
 # style.css 5000 -> 6000: the phone-layout visual design (fluid board, tinted
 # clue cards, glow, highlight) added about 0.4 KB gzip; this is not bloat to trim.
+# style.css 6000 -> 6500: the hover glow now fades smoothly along each row and
+# column (a per-cell gradient mask, with a rule per direction and orientation).
 
 zebra-web_bg.wasm 305000
 zebra-web.js 10000
-style.css 6000
+style.css 6500

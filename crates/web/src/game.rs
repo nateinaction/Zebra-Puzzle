@@ -145,14 +145,28 @@ pub fn reach(hovered: Option<(usize, usize)>, r: usize, c: usize) -> u8 {
     u8::try_from(5usize.saturating_sub(distance.min(4))).unwrap_or(1)
 }
 
-/// Which of the hovered cell's lines a cell lies on: `row`, `col`, `both` for
-/// the hovered cell itself, or an empty string.
+/// Which of the hovered cell's lines a cell lies on, and on which side of the
+/// hovered cell it lies along that line: `row` or `col` when it comes after the
+/// hovered cell, `row-rev` or `col-rev` when it comes before, `both` for the
+/// hovered cell itself, or an empty string.
 #[must_use]
 pub const fn band(hovered: Option<(usize, usize)>, r: usize, c: usize) -> &'static str {
     match hovered {
         Some((hr, hc)) if r == hr && c == hc => "both",
-        Some((hr, _)) if r == hr => "row",
-        Some((_, hc)) if c == hc => "col",
+        Some((hr, hc)) if r == hr => {
+            if c > hc {
+                "row"
+            } else {
+                "row-rev"
+            }
+        }
+        Some((hr, hc)) if c == hc => {
+            if r > hr {
+                "col"
+            } else {
+                "col-rev"
+            }
+        }
         _ => "",
     }
 }
@@ -254,8 +268,10 @@ mod tests {
     fn a_cell_knows_which_of_the_hovered_lines_it_is_on() {
         let at = Some((1, 2));
         assert_eq!(band(at, 1, 2), "both");
-        assert_eq!(band(at, 1, 0), "row");
+        assert_eq!(band(at, 1, 0), "row-rev");
+        assert_eq!(band(at, 1, 3), "row");
         assert_eq!(band(at, 3, 2), "col");
+        assert_eq!(band(at, 0, 2), "col-rev");
         assert_eq!(band(at, 0, 0), "");
         assert_eq!(band(None, 1, 2), "");
     }
