@@ -347,7 +347,7 @@ fn Game(
         }
     };
 
-    let apply = move |action: Action| {
+    let apply_one = move |action: Action| -> Outcome {
         let (next, outcome) = play.get_untracked().step(action);
         play.set(next);
         match outcome {
@@ -378,6 +378,24 @@ fn Game(
                 broken.set(clue);
                 show(format!("{} {}", say("lost", &[]), broken_text(clue)), true);
             }
+        }
+        outcome
+    };
+
+    // A move can leave a cell with one candidate; that cell is then answered,
+    // which can force another. Each pass answers a cell, so the board's cell
+    // count bounds the loop.
+    let apply = move |action: Action| {
+        let mut outcome = apply_one(action);
+        let cells = view.with_untracked(|v| v.cells.iter().map(Vec::len).sum::<usize>());
+        for _ in 0..cells {
+            if outcome != Outcome::Applied {
+                break;
+            }
+            let Some(next) = play.get_untracked().forced() else {
+                break;
+            };
+            outcome = apply_one(next);
         }
     };
 
