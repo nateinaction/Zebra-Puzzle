@@ -305,7 +305,8 @@ form button.primary { background: var(--acc); color: var(--bg); border-color: va
    strength at its far edge, and the cells fade in one after another, flowing
    out from the hovered cell. A row runs the other way once the board is turned. */
 @media (hover: hover) {
-  .cell::before { content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 1; opacity: 0; transition: opacity 0.45s ease-out; --c: rgb(var(--glow)); --d: to right; mask-image: linear-gradient(var(--d), rgb(0 0 0 / var(--n)), rgb(0 0 0 / var(--f))); }
+  .cell::before { content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 1; opacity: 0; transition: opacity 0.45s ease-out; --c: rgb(var(--glow)); mask-image: linear-gradient(var(--d), rgb(0 0 0 / var(--n)), rgb(0 0 0 / var(--f))); }
+  .cell { --d: to right; }
   .cell:not([data-glow="0"])::before { opacity: 1; }
   .cell[data-glow="4"] { --n: 0.78; --f: 0.43; }
   .cell[data-glow="3"] { --n: 0.43; --f: 0.22; }
