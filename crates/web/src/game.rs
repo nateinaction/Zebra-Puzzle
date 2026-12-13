@@ -124,6 +124,25 @@ pub const fn cell_state(cell: &CellView) -> &'static str {
     }
 }
 
+/// How strongly the cell at `(r, c)` is lit while the pointer is over
+/// `hovered`: 5 for the hovered cell's own row or column right beside it,
+/// fading to 1 four cells away or further, and 0 for every other cell.
+#[must_use]
+pub fn reach(hovered: Option<(usize, usize)>, r: usize, c: usize) -> u8 {
+    let Some((hr, hc)) = hovered else {
+        return 0;
+    };
+    let distance = if r == hr {
+        c.abs_diff(hc)
+    } else if c == hc {
+        r.abs_diff(hr)
+    } else {
+        return 0;
+    };
+    // The hovered cell has its own glow, so it counts as the strongest.
+    u8::try_from(5usize.saturating_sub(distance.min(4))).unwrap_or(1)
+}
+
 /// A move as four characters: its kind, then category, position and tile in
 /// base 36. A clear has no tile, written as 0.
 #[must_use]
@@ -196,11 +215,25 @@ pub fn replay(start: &Play, moves: &[Action]) -> Option<(Play, Option<Outcome>)>
 
 #[cfg(test)]
 mod tests {
-    use super::{decode_moves, encode_move, replay};
+    use super::{decode_moves, encode_move, reach, replay};
     use zebra_core::play::{Action, CellId, Failure, Outcome, Play};
 
     fn cell(category: u8, position: u8) -> CellId {
         CellId { category, position }
+    }
+
+    #[test]
+    fn the_hover_highlight_covers_the_row_and_column_and_fades_with_distance() {
+        let at = Some((1, 2));
+        assert_eq!(reach(None, 1, 2), 0);
+        assert_eq!(reach(at, 1, 2), 5);
+        assert_eq!(reach(at, 1, 3), 4);
+        assert_eq!(reach(at, 3, 2), 3);
+        assert_eq!(reach(at, 1, 0), 3);
+        assert_eq!(reach(at, 0, 2), 4);
+        assert_eq!(reach(at, 0, 7), 0);
+        assert_eq!(reach(Some((0, 0)), 0, 9), 1);
+        assert_eq!(reach(at, 0, 0), 0);
     }
 
     #[test]

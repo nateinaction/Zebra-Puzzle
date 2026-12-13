@@ -83,6 +83,10 @@ const scenarios = [
     },
   },
   {
+    name: 'desktop-small-hover', viewport: desktop, scheme: 'light', query: small, keepMouse: true,
+    steps: async (page) => { await page.locator('#cell-1-2').hover(); },
+  },
+  {
     name: 'setup-light', viewport: phone, scheme: 'light', query: '', ready: 'h2',
   },
   {
@@ -111,7 +115,7 @@ for (const s of scenarios) {
     await page.waitForSelector(s.ready ?? '[role=grid]');
     await s.steps?.(page);
     // Park the mouse and the focus away from the board so no glow or ring is captured.
-    await page.mouse.move(0, 0);
+    if (!s.keepMouse) await page.mouse.move(0, 0);
     await page.evaluate(() => document.activeElement?.blur?.());
     await page.evaluate(() => document.fonts.ready);
     const actual = await page.screenshot({ fullPage: true });

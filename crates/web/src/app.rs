@@ -220,6 +220,8 @@ fn Game(
     let view = Memo::new(move |_| play.get().view());
     let cursor = RwSignal::new((0usize, 0usize));
     let popover = RwSignal::new(None::<Pop>);
+    // The cell under the pointer; its row and column are lit, fading with distance.
+    let hover = RwSignal::new(None::<(usize, usize)>);
     let clue_mode = RwSignal::new(match data.with_untracked(|d| d.settings.clue_view) {
         ClueView::Pictures => Mode::Pictures,
         ClueView::Words => Mode::Words,
@@ -719,7 +721,10 @@ fn Game(
                 data-state=move || cell_at(r, c).map_or("open", |cv| cell_state(&cv))
                 data-lit=move || bool_attr(lit(&|cl| clues::open_cell(cl) == Some((small(r), small(c)))))
                 data-failed=move || bool_attr(failed.get().is_some_and(|(fr, fc, _)| fr == r && fc == c))
+                data-glow=move || game::reach(hover.get(), r, c).to_string()
                 on:focusin=move |_| cursor.set((r, c))
+                on:mouseenter=move |_| hover.set(Some((r, c)))
+                on:mouseleave=move |_| hover.set(None)
             >
                 <div class="answer" hidden=move || answer().is_none()>{answer_view}</div>
                 <div class="candidates" role="group" data-cols=columns hidden=move || answer().is_some()>{candidates}</div>
@@ -769,7 +774,7 @@ fn Game(
         .map(|r| {
             view! {
                 <div role="row" class="row">
-                    <div role="rowheader" class="rowhead">{move || family_label(r)}</div>
+                    <div role="rowheader" class="rowhead" data-hot=move || bool_attr(hover.get().is_some_and(|(hr, _)| hr == r))>{move || family_label(r)}</div>
                     {(0..positions).map(|c| cell(r, c)).collect_view()}
                 </div>
             }

@@ -303,3 +303,16 @@ form button.primary { background: var(--acc); color: var(--bg); border-color: va
 .cell[data-failed="true"] { outline: 4px dashed var(--bad); outline-offset: -4px; position: relative; z-index: 1; }
 .cell[data-failed="true"]::after { content: "\2716"; position: absolute; top: 2px; right: 6px; color: var(--bad); font-weight: 700; font-size: 1.5rem; line-height: 1; }
 .cand[data-failed="true"] { outline: 3px solid var(--bad); outline-offset: -3px; opacity: 1; filter: none; }
+
+/* While the pointer is over a cell, its whole row and column are tinted. The
+   tint is strongest beside the cell and fades with distance toward the board's
+   edges. Only where there is a pointer; touch screens have no hover. */
+@media (hover: hover) {
+  .cell:not([data-glow="0"])::before { content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 1; background: rgb(var(--glow) / var(--tint-a)); }
+  .cell[data-glow="5"] { --tint-a: 0.34; }
+  .cell[data-glow="4"] { --tint-a: 0.26; }
+  .cell[data-glow="3"] { --tint-a: 0.19; }
+  .cell[data-glow="2"] { --tint-a: 0.12; }
+  .cell[data-glow="1"] { --tint-a: 0.07; }
+  .rowhead[data-hot="true"] { background: rgb(var(--glow) / 0.28); }
+}
