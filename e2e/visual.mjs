@@ -73,6 +73,16 @@ const scenarios = [
     steps: async (page) => { await page.getByRole('button', { name: /words|palabras/i }).first().click(); },
   },
   {
+    name: 'phone-small-lost', viewport: phone, scheme: 'light', query: 'c=3&p=4&o=1&failure=loss&seed=11',
+    steps: async (page) => {
+      // Hide candidates one by one until a hide contradicts the solution.
+      for (let i = 0; i < 40 && !(await page.locator('.status-lost').count()); i += 1) {
+        await page.locator('.cand[data-status=candidate]').first().click();
+        await page.locator('.popover button').nth(1).click();
+      }
+    },
+  },
+  {
     name: 'setup-light', viewport: phone, scheme: 'light', query: '', ready: 'h2',
   },
   {

@@ -82,7 +82,7 @@ table.solution { border-collapse: collapse; } table.solution td, table.solution 
 .clue .tag { font-size: 0.75rem; color: var(--muted); }
 .clue .used { font: inherit; font-size: 0.8rem; padding: 2px 8px; min-height: 2rem; background: var(--cell); color: var(--fg); border: 1px solid var(--fg); cursor: pointer; }
 .clue[data-used="true"] { opacity: 0.6; }
-.clue[data-used="true"] .words, .clue[data-used="true"] .picture { text-decoration: line-through; }
+.clue[data-used="true"] .words { text-decoration: line-through; }
 .clue[data-used="true"] .num::after { content: " ✓"; }
 .clue[data-broken="true"] { border-style: dashed; border-width: 4px; outline: 3px solid var(--bad); }
 .clue[data-broken="true"] .num::after { content: " ⚠"; }
@@ -295,3 +295,11 @@ form button.primary { background: var(--acc); color: var(--bg); border-color: va
 .cand[data-status="hidden"], .cand[data-status="ruled-out"] { position: relative; filter: grayscale(1); text-decoration: none; }
 .cand[data-status="ruled-out"]::after, .cand[data-status="hidden"]::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(to top right, transparent calc(50% - 1.5px), var(--fg) calc(50% - 1.5px), var(--fg) calc(50% + 1.5px), transparent calc(50% + 1.5px)); }
 .clue[data-used="true"] { filter: grayscale(1); }
+
+/* A lost puzzle: a banner above the board, and the move that lost it is ringed
+   in red, dashed, and marked with a cross, so it never relies on colour alone. */
+.status-lost { margin: 8px 0; padding: 8px 12px; border: 3px solid var(--bad); font-weight: 700; }
+.status-lost::before { content: "\2716 "; }
+.cell[data-failed="true"] { outline: 4px dashed var(--bad); outline-offset: -4px; position: relative; z-index: 1; }
+.cell[data-failed="true"]::after { content: "\2716"; position: absolute; top: 2px; right: 6px; color: var(--bad); font-weight: 700; font-size: 1.5rem; line-height: 1; }
+.cand[data-failed="true"] { outline: 3px solid var(--bad); outline-offset: -3px; opacity: 1; filter: none; }

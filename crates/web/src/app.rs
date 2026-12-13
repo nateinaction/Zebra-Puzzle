@@ -231,6 +231,8 @@ fn Game(
     });
     let clues_used = RwSignal::new(vec![false; view.with_untracked(|v| v.clues.len())]);
     let broken = RwSignal::new(None::<usize>);
+    // The move that lost the puzzle: its cell, and the tile for a hide.
+    let failed = RwSignal::new(None::<(usize, usize, Option<usize>)>);
     // Tapping a clue lights the tiles it mentions on the board.
     let highlight = RwSignal::new(None::<usize>);
     let clue_table = StoredValue::new(
@@ -376,7 +378,21 @@ fn Game(
             Outcome::Lost { broken: clue } => {
                 cue(Cue::Loss);
                 broken.set(clue);
-                show(format!("{} {}", say("lost", &[]), broken_text(clue)), true);
+                failed.set(match action {
+                    Action::Choose { cell, .. } => {
+                        Some((usize::from(cell.category), usize::from(cell.position), None))
+                    }
+                    Action::Hide { cell, tile } => Some((
+                        usize::from(cell.category),
+                        usize::from(cell.position),
+                        Some(usize::from(tile)),
+                    )),
+                    Action::Restore { .. } | Action::Clear { .. } => None,
+                });
+                show(
+                    format!("{} {} {}", say("lost", &[]), describe(action), broken_text(clue)),
+                    true,
+                );
             }
         }
         outcome
@@ -613,6 +629,7 @@ fn Game(
                         tabindex="-1"
                         data-status=move || status().attr()
                         data-lit=move || bool_attr(lit(&|c| clues::mentions(c, small(r), small(t))))
+                        data-failed=move || bool_attr(failed.get() == Some((r, c, Some(t))))
                         aria-label=label
                         aria-disabled=move || if status() == TileStatus::RuledOut { "true" } else { "false" }
                         on:click=move |_| open_popover(r, c, Some(t))
@@ -642,6 +659,7 @@ fn Game(
                 aria-label=brief
                 data-state=move || cell_at(r, c).map_or("open", |cv| cell_state(&cv))
                 data-lit=move || bool_attr(lit(&|cl| clues::open_cell(cl) == Some((small(r), small(c)))))
+                data-failed=move || bool_attr(failed.get().is_some_and(|(fr, fc, _)| fr == r && fc == c))
                 on:focusin=move |_| cursor.set((r, c))
             >
                 <div class="answer" hidden=move || answer().is_none()>{answer_view}</div>
