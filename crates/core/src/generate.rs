@@ -39,7 +39,7 @@ pub enum GenerateError {
 /// An unverified puzzle is never returned.
 pub fn generate(params: &Params) -> Result<Puzzle, GenerateError> {
     let board = params.board();
-    let mut rng = Rng(ChaCha8Rng::from_seed(*params.seed()));
+    let mut rng = Rng::seeded(*params.seed());
     for _ in 0..MAX_ATTEMPTS {
         let Some(solution) = random_solution(board, &mut rng) else {
             continue;
@@ -58,9 +58,14 @@ pub fn generate(params: &Params) -> Result<Puzzle, GenerateError> {
     Err(GenerateError::NoPuzzleFound)
 }
 
-struct Rng(ChaCha8Rng);
+pub(crate) struct Rng(ChaCha8Rng);
 
 impl Rng {
+    /// A generator for the given seed.
+    pub(crate) fn seeded(seed: [u8; 32]) -> Self {
+        Self(ChaCha8Rng::from_seed(seed))
+    }
+
     /// A number in `0..n`, without modulo bias in practice.
     fn below(&mut self, n: usize) -> usize {
         let bound = n as u64;
@@ -105,7 +110,7 @@ fn every_tile(board: Board) -> Vec<Tile> {
 }
 
 /// Every non-Open clue the solution satisfies, each stated once.
-fn true_clues(board: Board, solution: &Grid) -> Vec<Clue> {
+pub(crate) fn true_clues(board: Board, solution: &Grid) -> Vec<Clue> {
     let tiles = every_tile(board);
     let holds = |c: &Clue| c.eval(|t| solution.position_of(t)) == Some(true);
     let mut out = Vec::new();
@@ -169,7 +174,12 @@ fn open_count(clues: &[Clue]) -> usize {
 
 /// A clue set that the deduction rules solve, has exactly `open` Open clues,
 /// and cannot lose any clue.
-fn build_clues(board: Board, solution: &Grid, open: usize, rng: &mut Rng) -> Option<Vec<Clue>> {
+pub(crate) fn build_clues(
+    board: Board,
+    solution: &Grid,
+    open: usize,
+    rng: &mut Rng,
+) -> Option<Vec<Clue>> {
     let mut clues = pick_opens(board, solution, &[], open, rng);
     let mut pool = true_clues(board, solution);
     rng.shuffle(&mut pool);
