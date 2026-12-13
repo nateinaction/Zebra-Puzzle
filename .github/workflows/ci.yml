@@ -1,0 +1,31 @@
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+env:
+  RUSTFLAGS: -D warnings
+  CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER: wasm-bindgen-test-runner
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: DeterminateSystems/nix-installer-action@v16
+      - uses: DeterminateSystems/magic-nix-cache-action@v8
+      - name: Format
+        run: nix develop --command cargo fmt --all --check
+      - name: Lint
+        run: nix develop --command cargo clippy --workspace --all-targets --target x86_64-unknown-linux-gnu -- -D warnings
+      - name: Lint wasm32
+        run: nix develop --command cargo clippy -p zebra-core --target wasm32-unknown-unknown -- -D warnings
+      - name: Test native
+        run: nix develop --command cargo test --workspace
+      - name: Test wasm32
+        run: nix develop --command cargo test -p zebra-core --target wasm32-unknown-unknown
