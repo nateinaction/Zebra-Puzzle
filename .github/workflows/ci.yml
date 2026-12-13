@@ -24,8 +24,8 @@ jobs:
       - name: Lint
         run: nix develop --command cargo clippy --workspace --all-targets --target x86_64-unknown-linux-gnu -- -D warnings
       - name: Lint wasm32
-        run: nix develop --command cargo clippy -p zebra-core --target wasm32-unknown-unknown -- -D warnings
+        run: nix develop --command cargo clippy -p zebra-core -p zebra-text --target wasm32-unknown-unknown -- -D warnings
       - name: Test native
         run: nix develop --command cargo test --workspace
       - name: Test wasm32
-        run: nix develop --command cargo test -p zebra-core --target wasm32-unknown-unknown
+        run: nix develop --command cargo test -p zebra-core -p zebra-text --target wasm32-unknown-unknown
