@@ -132,10 +132,12 @@ pub fn reach(hovered: Option<(usize, usize)>, r: usize, c: usize) -> u8 {
     let Some((hr, hc)) = hovered else {
         return 0;
     };
+    // Plain subtraction: the repository policy keeps clue geometry helpers out of this crate.
+    let gap = |a: usize, b: usize| a.max(b) - a.min(b);
     let distance = if r == hr {
-        c.abs_diff(hc)
+        gap(c, hc)
     } else if c == hc {
-        r.abs_diff(hr)
+        gap(r, hr)
     } else {
         return 0;
     };
