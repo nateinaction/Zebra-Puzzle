@@ -164,6 +164,16 @@ await check('clues are grouped, drawn, switchable and can be marked as used', as
   assert.equal(await first.getAttribute('data-used'), 'false');
 });
 
+await check('clues marked as used stay marked after a reload', async (page) => {
+  await page.goto(`${base}/?${settings}&failure=warning`);
+  await page.waitForSelector('.clue');
+  await page.locator('.clue').first().locator('button.used').click();
+  await page.reload();
+  await page.waitForSelector('.clue');
+  assert.equal(await page.locator('.clue').first().getAttribute('data-used'), 'true');
+  assert.equal(await page.locator('.clue[data-used=true]').count(), 1);
+});
+
 await check('a warning highlights the clue it names', async (page) => {
   const rows = await loseAndRead(page);
   await page.goto(`${base}/?${settings}&failure=warning`);

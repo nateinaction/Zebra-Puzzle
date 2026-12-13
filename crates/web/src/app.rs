@@ -229,7 +229,20 @@ fn Game(
         );
         commit(data, notice, next);
     });
-    let clues_used = RwSignal::new(vec![false; view.with_untracked(|v| v.clues.len())]);
+    // Marks as used survive a reload of the same puzzle.
+    let puzzle_id = format!(
+        "{}x{}/{}/v{}/{}",
+        config.categories,
+        config.positions,
+        config.open,
+        zebra_core::params::GENERATOR_VERSION,
+        seed_hex(&config.seed)
+    );
+    let clues_used = RwSignal::new(storage::load_marks(
+        &puzzle_id,
+        view.with_untracked(|v| v.clues.len()),
+    ));
+    Effect::new(move |_| clues_used.with(|marks| storage::save_marks(&puzzle_id, marks)));
     let broken = RwSignal::new(None::<usize>);
     // The move that lost the puzzle: its cell, and the tile for a hide.
     let failed = RwSignal::new(None::<(usize, usize, Option<usize>)>);

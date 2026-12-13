@@ -7,6 +7,33 @@ use leptos::prelude::*;
 use zebra_data::{from_json, to_json, PlayerData};
 
 const KEY: &str = "zebra.player";
+/// The clues marked as used in the puzzle being played, as `<puzzle>|0101`.
+/// Only the latest puzzle is kept, so this never grows.
+const MARKS: &str = "zebra.marks";
+
+/// The marks saved for `puzzle`, or all unmarked if none, if they belong to
+/// another puzzle, or if storage cannot be read. Marks are a convenience, so a
+/// failed read is the same as nothing saved.
+#[must_use]
+pub fn load_marks(puzzle: &str, len: usize) -> Vec<bool> {
+    let saved = storage()
+        .and_then(|store| store.get_item(MARKS).ok().flatten())
+        .and_then(|text| {
+            let (id, bits) = text.split_once('|')?;
+            (id == puzzle && bits.len() == len).then(|| bits.chars().map(|c| c == '1').collect())
+        });
+    saved.unwrap_or_else(|| vec![false; len])
+}
+
+/// Saves the marks for `puzzle`. A failed write only means the marks are not
+/// remembered after a reload; play goes on, so the error is not surfaced.
+pub fn save_marks(puzzle: &str, marks: &[bool]) {
+    let bits: String = marks.iter().map(|&m| if m { '1' } else { '0' }).collect();
+    if let Some(store) = storage() {
+        // Not remembering the marks is harmless; see the doc comment above.
+        let _ = store.set_item(MARKS, &format!("{puzzle}|{bits}"));
+    }
+}
 
 /// Why stored data is not being kept or read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,6 +96,7 @@ pub fn save(data: &PlayerData) -> Result<(), Notice> {
 /// Returns the [`Notice`] to show when storage refused.
 pub fn erase() -> Result<(), Notice> {
     let store = storage().ok_or(Notice::Unavailable)?;
+    store.remove_item(MARKS).map_err(|_| Notice::SaveFailed)?;
     store.remove_item(KEY).map_err(|_| Notice::SaveFailed)
 }
 
