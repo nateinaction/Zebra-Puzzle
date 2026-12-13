@@ -99,6 +99,20 @@ impl Text {
         }
     }
 
+    /// True if the file defines a message with this id.
+    #[must_use]
+    pub fn has_message(&self, id: &str) -> bool {
+        self.bundle.has_message(id)
+    }
+
+    /// The name of a tile family, for example `animals` or `red`.
+    ///
+    /// # Errors
+    /// As [`Text::format`].
+    pub fn family_name(&self, id: &str) -> Result<String, TextError> {
+        self.message(&format!("family-{id}"))
+    }
+
     /// A message with no arguments.
     ///
     /// # Errors
@@ -336,6 +350,37 @@ mod tests {
                 .format("warning-broken", &[("number", "3"), ("clue", "x")])
                 .expect("warning");
             assert!(warning.contains('3') && warning.ends_with('x'));
+        }
+    }
+
+    // Every message English defines must exist in every other language.
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn every_language_defines_every_message() {
+        let ids: Vec<&str> = super::ENGLISH
+            .lines()
+            .filter(|l| l.starts_with(|c: char| c.is_ascii_lowercase()))
+            .filter_map(|l| l.split_once(" =").map(|(id, _)| id))
+            .collect();
+        assert!(ids.len() > 40);
+        for l in Language::ALL {
+            let text = Text::new(l).expect("text");
+            for id in &ids {
+                assert!(text.has_message(id), "{l:?} lacks {id}");
+            }
+        }
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn every_built_in_family_has_a_name() {
+        for l in Language::ALL {
+            let text = Text::new(l).expect("text");
+            for set in builtin() {
+                for family in &set.families {
+                    assert!(text.family_name(&family.id).is_ok(), "{l:?} {}", family.id);
+                }
+            }
         }
     }
 

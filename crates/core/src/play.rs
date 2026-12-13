@@ -367,6 +367,8 @@ pub struct CellView {
     pub cell: CellId,
     /// What it holds.
     pub content: CellContent,
+    /// Tiles the player has hidden in this cell, which can be restored.
+    pub hidden: Vec<u8>,
     /// Indices of the clues that mention a tile this cell may hold.
     pub clues: Vec<usize>,
 }
@@ -463,9 +465,13 @@ impl Play {
             })
             .map(|cv| cv.index)
             .collect();
+        let hidden = (0..self.puzzle.board().positions())
+            .filter(|&t| state.hidden & (1u8 << t) != 0)
+            .collect();
         CellView {
             cell: id,
             content,
+            hidden,
             clues: applying,
         }
     }
