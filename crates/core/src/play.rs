@@ -204,15 +204,17 @@ impl Play {
         if self.status != Status::InProgress {
             return None;
         }
-        self.view().cells.iter().flatten().find_map(|cv| {
-            match (&cv.content, cv.cell) {
+        self.view()
+            .cells
+            .iter()
+            .flatten()
+            .find_map(|cv| match (&cv.content, cv.cell) {
                 (CellContent::Open(open), cell) => match open.as_slice() {
                     [tile] => Some(Action::Choose { cell, tile: *tile }),
                     _ => None,
                 },
                 _ => None,
-            }
-        })
+            })
     }
 
     fn refuse(&self, refusal: Refusal) -> (Self, Outcome) {
@@ -538,7 +540,10 @@ mod tests {
     #[test]
     fn a_cell_with_one_candidate_left_is_forced() {
         let mut p = play(Failure::WarningOnly);
-        let cell = CellId { category: 0, position: 0 };
+        let cell = CellId {
+            category: 0,
+            position: 0,
+        };
         let answer = truth(&p, 0, 0);
         assert_eq!(p.forced(), None);
         let positions = p.puzzle.board().positions();

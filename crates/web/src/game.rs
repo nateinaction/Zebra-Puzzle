@@ -1,6 +1,6 @@
 //! Pure helpers that turn the core's `View` into what the page shows.
 
-use zebra_core::play::{CellContent, CellView};
+use zebra_core::play::{Action, CellContent, CellId, CellView, Outcome, Play};
 
 /// What a tile is, inside one cell that is not yet answered.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -124,12 +124,142 @@ pub const fn cell_state(cell: &CellView) -> &'static str {
     }
 }
 
+/// A move as four characters: its kind, then category, position and tile in
+/// base 36. A clear has no tile, written as 0.
+#[must_use]
+pub fn encode_move(action: Action) -> String {
+    let digit = |n: u8| char::from_digit(u32::from(n), 36).unwrap_or('0');
+    let (kind, cell, tile) = match action {
+        Action::Choose { cell, tile } => ('C', cell, tile),
+        Action::Hide { cell, tile } => ('H', cell, tile),
+        Action::Restore { cell, tile } => ('R', cell, tile),
+        Action::Clear { cell } => ('X', cell, 0),
+    };
+    format!(
+        "{kind}{}{}{}",
+        digit(cell.category),
+        digit(cell.position),
+        digit(tile)
+    )
+}
+
+/// Moves written by [`encode_move`], or `None` if the text is not exactly that.
+#[must_use]
+pub fn decode_moves(text: &str) -> Option<Vec<Action>> {
+    let chars: Vec<char> = text.chars().collect();
+    if !chars.len().is_multiple_of(4) {
+        return None;
+    }
+    let digit = |c: char| c.to_digit(36).and_then(|d| u8::try_from(d).ok());
+    chars
+        .chunks(4)
+        .map(|w| {
+            let [kind, category, position, tile] = *w else {
+                return None;
+            };
+            let cell = CellId {
+                category: digit(category)?,
+                position: digit(position)?,
+            };
+            let tile = digit(tile)?;
+            match kind {
+                'C' => Some(Action::Choose { cell, tile }),
+                'H' => Some(Action::Hide { cell, tile }),
+                'R' => Some(Action::Restore { cell, tile }),
+                'X' => Some(Action::Clear { cell }),
+                _ => None,
+            }
+        })
+        .collect()
+}
+
+/// Plays saved moves from the start. Saved text is untrusted: if the core
+/// refuses or warns about any move, the whole record is dropped (`None`) and
+/// the puzzle starts fresh. On success, the last move's outcome comes back too.
+#[must_use]
+pub fn replay(start: &Play, moves: &[Action]) -> Option<(Play, Option<Outcome>)> {
+    let mut play = start.clone();
+    let mut last = None;
+    for &action in moves {
+        let (next, outcome) = play.step(action);
+        if !matches!(
+            outcome,
+            Outcome::Applied | Outcome::Won | Outcome::Lost { .. }
+        ) {
+            return None;
+        }
+        play = next;
+        last = Some(outcome);
+    }
+    Some((play, last))
+}
+
 #[cfg(test)]
 mod tests {
+    use super::{decode_moves, encode_move, replay};
+    use zebra_core::play::{Action, CellId, Failure, Outcome, Play};
+
+    fn cell(category: u8, position: u8) -> CellId {
+        CellId { category, position }
+    }
+
+    #[test]
+    fn moves_survive_a_round_trip() {
+        let moves = [
+            Action::Choose {
+                cell: cell(1, 2),
+                tile: 3,
+            },
+            Action::Hide {
+                cell: cell(0, 0),
+                tile: 4,
+            },
+            Action::Restore {
+                cell: cell(0, 0),
+                tile: 4,
+            },
+            Action::Clear { cell: cell(1, 2) },
+        ];
+        let text: String = moves.iter().map(|&m| encode_move(m)).collect();
+        assert_eq!(decode_moves(&text), Some(moves.to_vec()));
+        assert_eq!(decode_moves(""), Some(vec![]));
+    }
+
+    #[test]
+    fn damaged_text_is_refused() {
+        for bad in ["C01", "Z012", "C0!2", "C012H0"] {
+            assert_eq!(decode_moves(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_replay_rebuilds_the_play_and_drops_moves_the_core_refuses() {
+        use zebra_core::generate::generate;
+        use zebra_core::params::Params;
+        let params = Params::new(3, 4, 2, [9; 32]).expect("valid");
+        let start = Play::new(generate(&params).expect("a puzzle"), Failure::WarningOnly);
+        // Some tile is wrong for the cell, so hiding it is allowed.
+        let (hide, played) = (0..4)
+            .map(|tile| Action::Hide {
+                cell: cell(0, 0),
+                tile,
+            })
+            .find_map(|a| match start.step(a) {
+                (p, Outcome::Applied) => Some((a, p)),
+                _ => None,
+            })
+            .expect("a hideable tile");
+        let (rebuilt, last) = replay(&start, &[hide]).expect("replays");
+        assert_eq!(rebuilt.view(), played.view());
+        assert_eq!(last, Some(Outcome::Applied));
+        // The same hide twice is refused the second time, so the record is bad.
+        assert!(replay(&start, &[hide, hide]).is_none());
+    }
+
     use super::{
         candidate_id, cell_id, cell_state, parse_id, step_cell, tile_status, Focused, TileStatus,
     };
-    use zebra_core::play::{CellContent, CellId, CellView};
+    use zebra_core::play::{CellContent, CellView};
 
     fn open_cell() -> CellView {
         CellView {

@@ -174,6 +174,39 @@ await check('clues marked as used stay marked after a reload', async (page) => {
   assert.equal(await page.locator('.clue[data-used=true]').count(), 1);
 });
 
+await check('moves survive a reload, a lost puzzle stays lost, and bad saved moves start fresh', async (page) => {
+  const url = `${base}/?c=3&p=4&o=1&failure=loss&seed=11`;
+  await page.goto(url);
+  await page.waitForSelector('[role=grid]');
+  const hide = async () => {
+    await page.locator('.cand[data-status=candidate]').first().click();
+    await page.locator('.popover button').nth(1).click();
+  };
+  await hide();
+  const hidden = await page.locator('.cand[data-status=hidden]').count();
+  assert.ok(hidden >= 1 || (await page.locator('.status-lost').count()) === 1);
+  const before = await page.locator('.cand').evaluateAll((e) => e.map((x) => x.dataset.status).join());
+  await page.reload();
+  await page.waitForSelector('[role=grid]');
+  assert.equal(await page.locator('.cand').evaluateAll((e) => e.map((x) => x.dataset.status).join()), before);
+  // Play on until the puzzle is lost, then reload: still lost, with the failing move marked.
+  for (let i = 0; i < 40 && (await page.locator('.status-lost').count()) === 0; i += 1) await hide();
+  assert.equal(await page.locator('.status-lost').count(), 1);
+  await page.reload();
+  await page.waitForSelector('[role=grid]');
+  assert.equal(await page.locator('.status-lost').count(), 1);
+  assert.ok((await page.locator('[data-failed=true]').count()) >= 1);
+  // Damaged saved moves are dropped.
+  await page.evaluate(() => {
+    const [id] = localStorage.getItem('zebra.moves').split('|');
+    localStorage.setItem('zebra.moves', id + '|Q999');
+  });
+  await page.reload();
+  await page.waitForSelector('[role=grid]');
+  assert.equal(await page.locator('.status-lost').count(), 0);
+  assert.equal(await page.locator('.cand[data-status=hidden]').count(), 0);
+});
+
 await check('a warning highlights the clue it names', async (page) => {
   const rows = await loseAndRead(page);
   await page.goto(`${base}/?${settings}&failure=warning`);

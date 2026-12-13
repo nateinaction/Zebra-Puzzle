@@ -40,3 +40,20 @@ it, and nothing in it ever goes into a puzzle's parameters.
   version is released, and never edit an existing one.
 - The importer is the executable form of this description; the tests in
   `crates/data` cover each rule above.
+
+## Progress in the current puzzle (not part of the format above)
+
+So that a reload does not lose the puzzle in front of the player, the page
+keeps two more `localStorage` entries. They are not player data: they are not
+exported or imported, they hold only the latest puzzle (each write replaces the
+last), and "erase my data" removes them.
+
+- `zebra.marks`: `<puzzle id>|<one 0 or 1 per clue>`, the clues marked as used.
+- `zebra.moves`: `<puzzle id>|<moves>`, each move four characters: a kind
+  (`C` choose, `H` hide, `R` restore, `X` clear), then category, position and
+  tile in base 36.
+
+The puzzle id is the board size, open clues, generator version and seed. On load
+the moves are replayed through the core. If it refuses any move, the whole
+record is dropped and the puzzle starts fresh. A puzzle that was won or lost
+comes back won or lost, and is not recorded a second time.

@@ -22,6 +22,7 @@ use crate::art::art_view;
 use crate::clues::{self, Mode};
 use crate::config::{parse_query, seed_hex, Config};
 use crate::dom::{focus_id, focus_soon, is_portrait};
+use crate::game;
 use crate::game::{
     candidate_id, cell_id, cell_state, parse_id, step_cell, tile_status, Focused, TileStatus,
 };
@@ -47,6 +48,21 @@ fn small(n: usize) -> u8 {
 }
 
 /// A boolean as the `"true"`/`"false"` string ARIA and our styles expect.
+/// The cell, and for a hide the tile, of a move that lost the puzzle.
+fn lost_at(action: Action) -> Option<(usize, usize, Option<usize>)> {
+    match action {
+        Action::Choose { cell, .. } => {
+            Some((usize::from(cell.category), usize::from(cell.position), None))
+        }
+        Action::Hide { cell, tile } => Some((
+            usize::from(cell.category),
+            usize::from(cell.position),
+            Some(usize::from(tile)),
+        )),
+        Action::Restore { .. } | Action::Clear { .. } => None,
+    }
+}
+
 const fn bool_attr(on: bool) -> &'static str {
     if on {
         "true"
@@ -176,6 +192,29 @@ fn Game(
         play,
         families,
     } = setup;
+    // Progress is saved per puzzle: marks as used, and the moves made.
+    let puzzle_id = StoredValue::new(format!(
+        "{}x{}/{}/v{}/{}",
+        config.categories,
+        config.positions,
+        config.open,
+        zebra_core::params::GENERATOR_VERSION,
+        seed_hex(&config.seed)
+    ));
+    // The moves made so far are saved, and replayed on a reload of the same
+    // puzzle. Saved text is untrusted: anything the core refuses starts fresh.
+    let (play, moves, restored) = {
+        let saved = puzzle_id
+            .with_value(|id| storage::load_moves(id))
+            .and_then(|text| game::decode_moves(&text))
+            .and_then(|moves| game::replay(&play, &moves).map(|(p, last)| (p, moves, last)));
+        match saved {
+            Some((p, moves, last)) => (p, moves, last),
+            None => (play, Vec::new(), None),
+        }
+    };
+    let finished_on_load = play.status() != Status::InProgress;
+    let moves = StoredValue::new(moves);
     let play = RwSignal::new(play);
     let families = StoredValue::new(families);
     let view = Memo::new(move |_| play.get().view());
@@ -206,7 +245,8 @@ fn Game(
         }
     };
     // A finished puzzle is recorded once. Abandoning records nothing.
-    let recorded = StoredValue::new(false);
+    // A puzzle restored as finished was recorded when it finished.
+    let recorded = StoredValue::new(finished_on_load);
     Effect::new(move |_| {
         let status = view.with(|v| v.status);
         if status == Status::InProgress || recorded.get_value() {
@@ -229,32 +269,34 @@ fn Game(
         );
         commit(data, notice, next);
     });
-    // Marks as used survive a reload of the same puzzle.
-    let puzzle_id = format!(
-        "{}x{}/{}/v{}/{}",
-        config.categories,
-        config.positions,
-        config.open,
-        zebra_core::params::GENERATOR_VERSION,
-        seed_hex(&config.seed)
-    );
     let clues_used = RwSignal::new(storage::load_marks(
-        &puzzle_id,
+        &puzzle_id.get_value(),
         view.with_untracked(|v| v.clues.len()),
     ));
-    Effect::new(move |_| clues_used.with(|marks| storage::save_marks(&puzzle_id, marks)));
-    let broken = RwSignal::new(None::<usize>);
+    Effect::new(move |_| {
+        clues_used.with(|marks| puzzle_id.with_value(|id| storage::save_marks(id, marks)));
+    });
+    let broken = RwSignal::new(match restored {
+        Some(Outcome::Lost { broken }) => broken,
+        _ => None,
+    });
     // The move that lost the puzzle: its cell, and the tile for a hide.
-    let failed = RwSignal::new(None::<(usize, usize, Option<usize>)>);
+    let failed = RwSignal::new(match (restored, moves.with_value(|m| m.last().copied())) {
+        (Some(Outcome::Lost { .. }), Some(action)) => lost_at(action),
+        _ => None,
+    });
     // Tapping a clue lights the tiles it mentions on the board.
     let highlight = RwSignal::new(None::<usize>);
-    let clue_table = StoredValue::new(
-        view.with_untracked(|v| v.clues.iter().map(|cv| (cv.index, cv.clue)).collect::<Vec<_>>()),
-    );
+    let clue_table = StoredValue::new(view.with_untracked(|v| {
+        v.clues
+            .iter()
+            .map(|cv| (cv.index, cv.clue))
+            .collect::<Vec<_>>()
+    }));
     let lit = move |test: &dyn Fn(&Clue) -> bool| {
-        highlight.get().is_some_and(|i| {
-            clue_table.with_value(|t| t.iter().any(|(n, c)| *n == i && test(c)))
-        })
+        highlight
+            .get()
+            .is_some_and(|i| clue_table.with_value(|t| t.iter().any(|(n, c)| *n == i && test(c))))
     };
     let message = RwSignal::new((String::new(), false));
     let log = RwSignal::new(Vec::<(u32, String)>::new());
@@ -365,6 +407,15 @@ fn Game(
     let apply_one = move |action: Action| -> Outcome {
         let (next, outcome) = play.get_untracked().step(action);
         play.set(next);
+        if matches!(
+            outcome,
+            Outcome::Applied | Outcome::Won | Outcome::Lost { .. }
+        ) {
+            moves.update_value(|m| m.push(action));
+            let text: String =
+                moves.with_value(|m| m.iter().map(|&a| game::encode_move(a)).collect());
+            puzzle_id.with_value(|id| storage::save_moves(id, &text));
+        }
         match outcome {
             Outcome::Applied => {
                 broken.set(None);
@@ -391,19 +442,14 @@ fn Game(
             Outcome::Lost { broken: clue } => {
                 cue(Cue::Loss);
                 broken.set(clue);
-                failed.set(match action {
-                    Action::Choose { cell, .. } => {
-                        Some((usize::from(cell.category), usize::from(cell.position), None))
-                    }
-                    Action::Hide { cell, tile } => Some((
-                        usize::from(cell.category),
-                        usize::from(cell.position),
-                        Some(usize::from(tile)),
-                    )),
-                    Action::Restore { .. } | Action::Clear { .. } => None,
-                });
+                failed.set(lost_at(action));
                 show(
-                    format!("{} {} {}", say("lost", &[]), describe(action), broken_text(clue)),
+                    format!(
+                        "{} {} {}",
+                        say("lost", &[]),
+                        describe(action),
+                        broken_text(clue)
+                    ),
                     true,
                 );
             }
