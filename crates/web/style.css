@@ -23,7 +23,6 @@ body { margin: 0; padding: 16px; background: var(--bg); color: var(--fg); font: 
 h1, h2 { margin: 0 0 8px; }
 .board { display: inline-block; margin: 8px 0 16px; }
 .row { display: flex; align-items: stretch; }
-.rowhead { width: 7rem; padding: 4px 8px 4px 0; font-weight: 600; align-self: center; }
 .cell { position: relative; padding: 4px; background: var(--cell); border: 1px solid var(--line); margin: -1px 0 0 -1px; }
 .cell[data-state="answered"] { background: var(--answer); border: 3px solid var(--fg); }
 .cell[data-state="given"] { background: var(--given); border: 3px double var(--fg); }
@@ -128,7 +127,6 @@ input:focus, form button:focus { outline: 3px solid var(--focus); outline-offset
 @media (orientation: portrait) {
   .board { display: flex; flex-direction: row; align-items: flex-start; }
   .row { flex-direction: column; align-items: stretch; }
-  .rowhead { width: auto; align-self: stretch; text-align: center; padding: 4px; }
   .cell { margin: 0 0 0 -1px; }
 }
 
@@ -175,8 +173,6 @@ a:focus { outline: 3px solid var(--focus); outline-offset: 1px; }
   min-width: calc(var(--bcols, 3) * var(--cand, 2.25rem) + (var(--bcols, 3) - 1) * 2px + 12px);
   min-height: calc(var(--brows, 2) * var(--cand, 2.25rem) + (var(--brows, 2) - 1) * 2px + 12px);
 }
-.rowhead { min-height: 3.2rem; }
-@media (orientation: portrait) { .rowhead { display: flex; align-items: center; justify-content: center; } }
 
 /* ---------------------------------------------------------------------------
    Visual design from the phone-layout prototype (layout A, rounds 4 and 5):
@@ -193,7 +189,6 @@ form button.primary { background: var(--acc); color: var(--bg); border-color: va
 /* Board: touching cells, a filled backdrop, borderless filled candidates. */
 .board { margin: 8px 0 8px; }
 .row { gap: 0; }
-.rowhead { font-size: 1.1rem; }
 .cell, .cell[data-state] { margin: 0; border: 0; border-radius: 0; padding: 2px; background: var(--cellbg); }
 .cell[data-state="answered"] { background: var(--ok); }
 .cell[data-state="given"] { background: var(--ok); box-shadow: inset 0 0 0 3px var(--acc); }
@@ -256,7 +251,6 @@ form button.primary { background: var(--acc); color: var(--bg); border-color: va
 @media (orientation: landscape) {
   .board { flex-direction: column; }
   .row { align-items: flex-start; }
-  .rowhead { flex: 0 0 7rem; }
   .row .cell { flex: 1 1 0; max-width: 10rem; min-width: calc(var(--bcols, 3) * var(--cand, 2.25rem) + (var(--bcols, 3) - 1) * 2px + 4px); }
 }
 /* Clue cards hug their picture. The tag and the used toggle are small and do
@@ -304,22 +298,23 @@ form button.primary { background: var(--acc); color: var(--bg); border-color: va
 .cell[data-failed="true"]::after { content: "\2716"; position: absolute; top: 2px; right: 6px; color: var(--bad); font-weight: 700; font-size: 1.5rem; line-height: 1; }
 .cand[data-failed="true"] { outline: 3px solid var(--bad); outline-offset: -3px; opacity: 1; filter: none; }
 
-/* Hovering a cell draws the edges of its row and column, fading with distance;
-   a row runs the other way once the board is turned in portrait. */
+/* The category name is for screen readers only; the tiles show the category. */
+.rowhead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* Hovering a cell makes the edges of its row and column glow, fading steeply
+   with distance; a row runs the other way once the board is turned. */
 @media (hover: hover) {
-  .cell:not([data-glow="0"])::before { content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 1; border: 0 solid rgb(var(--glow) / var(--line-a)); }
-  .cell[data-glow="5"] { --line-a: 1; }
-  .cell[data-glow="4"] { --line-a: 0.85; }
-  .cell[data-glow="3"] { --line-a: 0.7; }
-  .cell[data-glow="2"] { --line-a: 0.55; }
-  .cell[data-glow="1"] { --line-a: 0.4; }
-  .cell[data-band="row"]::before { border-width: 3px 0; }
-  .cell[data-band="col"]::before { border-width: 0 3px; }
-  .cell[data-band="both"]::before { border-width: 3px; }
-  .rowhead[data-hot="true"] { box-shadow: inset 0 3px 0 rgb(var(--glow)), inset 0 -3px 0 rgb(var(--glow)); }
+  .cell:not([data-glow="0"])::before { content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 1; --c: rgb(var(--glow) / var(--a)); }
+  .cell[data-glow="5"] { --a: 1; }
+  .cell[data-glow="4"] { --a: 0.55; }
+  .cell[data-glow="3"] { --a: 0.3; }
+  .cell[data-glow="2"] { --a: 0.14; }
+  .cell[data-glow="1"] { --a: 0.05; }
+  .cell[data-band="row"]::before { box-shadow: inset 0 3px 8px -1px var(--c), inset 0 -3px 8px -1px var(--c); }
+  .cell[data-band="col"]::before { box-shadow: inset 3px 0 8px -1px var(--c), inset -3px 0 8px -1px var(--c); }
+  .cell[data-band="both"]::before { box-shadow: inset 0 0 10px 2px var(--c); }
   @media (orientation: portrait) {
-    .cell[data-band="row"]::before { border-width: 0 3px; }
-    .cell[data-band="col"]::before { border-width: 3px 0; }
-    .rowhead[data-hot="true"] { box-shadow: inset 3px 0 0 rgb(var(--glow)), inset -3px 0 0 rgb(var(--glow)); }
+    .cell[data-band="row"]::before { box-shadow: inset 3px 0 8px -1px var(--c), inset -3px 0 8px -1px var(--c); }
+    .cell[data-band="col"]::before { box-shadow: inset 0 3px 8px -1px var(--c), inset 0 -3px 8px -1px var(--c); }
   }
 }

@@ -775,7 +775,7 @@ fn Game(
         .map(|r| {
             view! {
                 <div role="row" class="row">
-                    <div role="rowheader" class="rowhead" data-hot=move || bool_attr(hover.get().is_some_and(|(hr, _)| hr == r))>{move || family_label(r)}</div>
+                    <div role="rowheader" class="rowhead">{move || family_label(r)}</div>
                     {(0..positions).map(|c| cell(r, c)).collect_view()}
                 </div>
             }
