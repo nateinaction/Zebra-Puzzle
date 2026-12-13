@@ -72,6 +72,12 @@ const scenarios = [
     name: 'phone-small-words', viewport: phone, scheme: 'light', query: small,
     steps: async (page) => { await page.getByRole('button', { name: /words|palabras/i }).first().click(); },
   },
+  {
+    name: 'setup-light', viewport: phone, scheme: 'light', query: '', ready: 'h2',
+  },
+  {
+    name: 'setup-dark', viewport: desktop, scheme: 'dark', query: '', ready: 'h2',
+  },
 ];
 
 fs.mkdirSync(outDir, { recursive: true });
@@ -92,7 +98,7 @@ for (const s of scenarios) {
   page.on('pageerror', (e) => errors.push(String(e)));
   try {
     await page.goto(`${base}/?${s.query}`);
-    await page.waitForSelector('[role=grid]');
+    await page.waitForSelector(s.ready ?? '[role=grid]');
     await s.steps?.(page);
     // Park the mouse and the focus away from the board so no glow or ring is captured.
     await page.mouse.move(0, 0);
