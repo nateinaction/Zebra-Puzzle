@@ -12,7 +12,7 @@ use zebra_data::PlayerData;
 
 use crate::art::art_view;
 use crate::clues;
-use crate::dom::focus_soon;
+use crate::dom::{focus_id, focus_soon};
 use crate::i18n::I18n;
 use crate::storage::{commit, Notice};
 use crate::teach::{tip_visible, Topic, ALL, STRIP_POSITIONS, STRIP_ROWS};
@@ -176,17 +176,33 @@ pub fn Explainer(
     };
     view! {
         <Show when=move || open.get().is_some()>
-            <div role="dialog" class="explainer" aria-labelledby="explain-title"
-                on:keydown=move |ev: web_sys::KeyboardEvent| {
-                    if ev.key() == "Escape" {
-                        ev.stop_propagation();
-                        close();
-                    }
-                }>
-                {move || open.get().map(|topic| body(topic, i18n, Some("explain-title")))}
-                <button type="button" id="explain-close" on:click=move |_| close()>
-                    {move || i18n.say("help-close", &[])}
-                </button>
+            // The backdrop closes the dialog when tapped; taps inside it do not.
+            <div class="scrim" on:click=move |ev: web_sys::MouseEvent| {
+                if ev.target() == ev.current_target() {
+                    close();
+                }
+            }>
+                <div role="dialog" aria-modal="true" class="explainer" aria-labelledby="explain-title"
+                    on:keydown=move |ev: web_sys::KeyboardEvent| {
+                        match ev.key().as_str() {
+                            "Escape" => {
+                                ev.stop_propagation();
+                                close();
+                            }
+                            // The close button is the only control inside, so
+                            // focus stays on it rather than leaving the modal.
+                            "Tab" => {
+                                ev.prevent_default();
+                                focus_id("explain-close");
+                            }
+                            _ => {}
+                        }
+                    }>
+                    <button type="button" id="explain-close" aria-label=move || i18n.say("help-close", &[]) on:click=move |_| close()></button>
+                    <div class="explain-scroll">
+                        {move || open.get().map(|topic| body(topic, i18n, Some("explain-title")))}
+                    </div>
+                </div>
             </div>
         </Show>
     }

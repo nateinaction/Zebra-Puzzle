@@ -666,6 +666,31 @@ await onPhone('clues are worded for the way the board is turned, and follow a ro
   await page.waitForFunction(() => document.querySelector('.clue[data-kind=directional] .words')?.textContent.includes('somewhere above'));
 });
 
+await onPhone('the help dialog is a modal with a big close button in its top right, and a tap outside closes it', async (page) => {
+  await page.goto(`${base}/?c=4&p=5&o=0&seed=3&failure=warning`);
+  await page.waitForSelector('.clue-group');
+  const open = async () => {
+    await page.locator('.clue-group .help').first().tap();
+    await page.getByRole('dialog').waitFor();
+  };
+  await open();
+  const dialog = await box(page, '[role=dialog]');
+  const close = await box(page, '#explain-close');
+  assert.ok(close.width >= 44 && close.height >= 44, `close is ${close.width}x${close.height}`);
+  assert.ok(close.x + close.width > dialog.x + dialog.width - 16 && close.y < dialog.y + 16, 'close sits in the top right');
+  const view = page.viewportSize();
+  assert.ok(dialog.x >= 0 && dialog.y >= 0 && dialog.x + dialog.width <= view.width && dialog.y + dialog.height <= view.height, 'dialog fits the screen');
+  assert.equal(await page.locator('[role=dialog]').getAttribute('aria-modal'), 'true');
+  // A tap inside the card leaves it open; a tap on the backdrop closes it.
+  await page.locator('[role=dialog] h3').tap();
+  assert.equal(await page.getByRole('dialog').count(), 1);
+  await page.touchscreen.tap(4, 4);
+  await page.waitForFunction(() => !document.querySelector('[role=dialog]'));
+  await open();
+  await page.locator('#explain-close').tap();
+  await page.waitForFunction(() => !document.querySelector('[role=dialog]'));
+});
+
 await onPhone('the tile popover is a sheet that is fully visible, labelled and easy to tap', async (page) => {
   await page.goto(`${base}/?c=4&p=5&o=0&seed=3&failure=warning`);
   await page.waitForSelector('[role=grid]');
@@ -745,7 +770,9 @@ await check('failure options and open clues are explained where they are chosen'
   await page.locator('#help-failure').click();
   await page.getByRole('dialog').waitFor();
   assert.match(await page.getByRole('dialog').textContent(), /stays that way until the puzzle ends/);
+  await page.waitForFunction(() => document.activeElement?.id === 'explain-close');
   await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.querySelector('[role=dialog]'));
   await page.locator('#help-open').click();
   assert.equal(await page.getByRole('dialog').getByRole('heading').textContent(), 'Open clue');
 });
