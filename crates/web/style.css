@@ -325,7 +325,8 @@ form button.primary { background: var(--acc); color: var(--bg); border-color: va
    --------------------------------------------------------------------------- */
 .topbar { position: relative; margin: 0 0 8px; }
 #menu-button { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 3rem; height: 3rem; min-width: 3rem; padding: 0; font-size: 0; line-height: 0; background: var(--cell); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
-#menu-button::before { content: "\2630"; display: block; font-size: 1.6rem; line-height: 1; }
+/* Three drawn bars, not a text glyph: a glyph sits wherever its font puts it, and bars centre exactly. */
+#menu-button::before { content: ""; display: block; width: 1.5rem; height: 1.125rem; background: linear-gradient(currentColor 0 0) top / 100% 3px no-repeat, linear-gradient(currentColor 0 0) center / 100% 3px no-repeat, linear-gradient(currentColor 0 0) bottom / 100% 3px no-repeat; }
 #menu-button[aria-expanded="true"] { background: var(--cellbg); border-color: var(--acc); }
 .menu-scrim { position: fixed; inset: 0; z-index: 14; }
 .menu { position: absolute; top: 100%; left: 0; z-index: 15; display: flex; flex-direction: column; min-width: 12rem; margin-top: 4px; background: var(--bg); border: 2px solid var(--acc); border-radius: 8px; box-shadow: 0 6px 20px #0006; overflow: hidden; }
