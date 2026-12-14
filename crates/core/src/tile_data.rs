@@ -84,6 +84,7 @@ const FARMER: &str = "\u{1F9D1}\u{200D}\u{1F33E}";
 const TEACHER: &str = "\u{1F9D1}\u{200D}\u{1F3EB}";
 const MECHANIC: &str = "\u{1F9D1}\u{200D}\u{1F527}";
 const ARTIST: &str = "\u{1F9D1}\u{200D}\u{1F3A8}";
+const PHOENIX: &str = "\u{1F426}\u{200D}\u{1F525}";
 const FLAG_JAPAN: &str = "\u{1F1EF}\u{1F1F5}";
 const FLAG_BRAZIL: &str = "\u{1F1E7}\u{1F1F7}";
 const FLAG_FRANCE: &str = "\u{1F1EB}\u{1F1F7}";
@@ -254,11 +255,11 @@ const EMOJI: &[EmojiRow] = &[
     ("🦄", ["unicorn", "unicornio|m", "licorne|f", "Einhorn|n", "unicórnio|m", "единорог|m||единорога||единорогом"]),
     ("🧟", ["zombie", "zombi|m", "zombie|m", "Zombie|m", "zumbi|m", "зомби|m"]),
     ("🦕", ["Loch Ness monster", "monstruo del lago Ness|m", "monstre du Loch Ness|m", "Ungeheuer von Loch Ness|n", "monstro do Lago Ness|m", "лох-несское чудовище|n||лох-несского чудовища||лох-несским чудовищем"]),
-    ("👣", ["Bigfoot", "Pie Grande|m", "Bigfoot|m", "Bigfoot|m", "Pé Grande|m", "снежный человек|m||снежного человека||снежным человеком"]),
     ("🐉", ["dragon", "dragón|m", "dragon|m", "Drache|m|||Drachen", "dragão|m", "дракон|m||дракона||драконом"]),
     ("🧜", ["mermaid", "sirena|f", "sirène|f", "Meerjungfrau|f", "sereia|f", "русалка|f||русалки||русалкой"]),
-    ("🧛", ["vampire", "vampiro|m", "vampire|m", "Vampir|m", "vampiro|m", "вампир|m||вампира||вампиром"]),
-    ("🧙", ["wizard", "mago|m", "magicien|m", "Zauberer|m", "mago|m", "волшебник|m||волшебника||волшебником"]),
+    ("🦧", ["sasquatch", "sasquatch|m", "sasquatch|m", "Sasquatch|m", "sasquatch|m", "сасквоч|m||сасквоча||сасквочем"]),
+    (PHOENIX, ["phoenix", "fénix|m", "phénix|m", "Phönix|m", "fênix|f", "феникс|m||феникса||фениксом"]),
+    ("🧚", ["fairy", "hada|m", "fée|f", "Fee|f", "fada|f", "фея|f||феи||феей"]),
     // Halloween
     ("🎃", ["pumpkin", "calabaza|f", "citrouille|f", "Kürbis|m", "abóbora|f", "тыква|f||тыквы||тыквой"]),
     ("👻", ["ghost", "fantasma|m", "fantôme|m", "Geist|m", "fantasma|m", "призрак|m||призрака||призраком"]),
@@ -407,7 +408,7 @@ const THEMES: &[(&str, [&str; 8])] = &[
     ("ungulates", ["🐴", "🦌", "🐪", "🦙", "🦒", "🦓", "🦏", "🐗"]),
     ("herbivores", ["🐘", "🦒", "🦓", "🐄", "🐑", "🦌", "🐰", "🐼"]),
     ("carnivores", ["🦁", "🐯", "🐺", "🦈", "🐊", "🐍", "🐆", "🦉"]),
-    ("mythical", ["🦄", "🧟", "🦕", "👣", "🐉", "🧜", "🧛", "🧙"]),
+    ("mythical", ["🦄", "🧟", "🦕", "🦧", "🐉", "🧜", PHOENIX, "🧚"]),
     ("halloween", ["🎃", "👻", "🦇", "🕸️", "💀", "🍬", "🧹", "🕯️"]),
     ("christmas", ["🎄", "🎅", "🧝", "⛄", "🎁", "🔔", "🦌", "🌟"]),
     ("winter", ["🛷", "⛸️", "⛷️", "🏂", "🏔️", "🧊", "🌲", "🐧"]),
