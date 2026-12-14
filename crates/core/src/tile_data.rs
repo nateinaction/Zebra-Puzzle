@@ -254,7 +254,7 @@ const EMOJI: &[EmojiRow] = &[
     // Mythical creatures
     ("🦄", ["unicorn", "unicornio|m", "licorne|f", "Einhorn|n", "unicórnio|m", "единорог|m||единорога||единорогом"]),
     ("🧟", ["zombie", "zombi|m", "zombie|m", "Zombie|m", "zumbi|m", "зомби|m"]),
-    ("🦕", ["Loch Ness monster", "monstruo del lago Ness|m", "monstre du Loch Ness|m", "Ungeheuer von Loch Ness|n", "monstro do Lago Ness|m", "лох-несское чудовище|n||лох-несского чудовища||лох-несским чудовищем"]),
+    ("🧞", ["genie", "genio|m", "génie|m", "Dschinn|m", "gênio|m", "джинн|m||джинна||джинном"]),
     ("🐉", ["dragon", "dragón|m", "dragon|m", "Drache|m|||Drachen", "dragão|m", "дракон|m||дракона||драконом"]),
     ("🧜", ["mermaid", "sirena|f", "sirène|f", "Meerjungfrau|f", "sereia|f", "русалка|f||русалки||русалкой"]),
     ("🦧", ["sasquatch", "sasquatch|m", "sasquatch|m", "Sasquatch|m", "sasquatch|m", "сасквоч|m||сасквоча||сасквочем"]),
@@ -408,7 +408,7 @@ const THEMES: &[(&str, [&str; 8])] = &[
     ("ungulates", ["🐴", "🦌", "🐪", "🦙", "🦒", "🦓", "🦏", "🐗"]),
     ("herbivores", ["🐘", "🦒", "🦓", "🐄", "🐑", "🦌", "🐰", "🐼"]),
     ("carnivores", ["🦁", "🐯", "🐺", "🦈", "🐊", "🐍", "🐆", "🦉"]),
-    ("mythical", ["🦄", "🧟", "🦕", "🦧", "🐉", "🧜", PHOENIX, "🧚"]),
+    ("mythical", ["🦄", "🧟", "🧞", "🦧", "🐉", "🧜", PHOENIX, "🧚"]),
     ("halloween", ["🎃", "👻", "🦇", "🕸️", "💀", "🍬", "🧹", "🕯️"]),
     ("christmas", ["🎄", "🎅", "🧝", "⛄", "🎁", "🔔", "🦌", "🌟"]),
     ("winter", ["🛷", "⛸️", "⛷️", "🏂", "🏔️", "🧊", "🌲", "🐧"]),
