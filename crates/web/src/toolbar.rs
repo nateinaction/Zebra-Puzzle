@@ -17,6 +17,8 @@ pub enum Screen {
     Play,
     /// The settings page.
     Settings,
+    /// "Your data": totals, tile sets, export, import and erase.
+    Data,
     /// The "How to play" page.
     Help,
 }
@@ -117,6 +119,9 @@ pub fn TopBar(
                     </button>
                     <button type="button" id="menu-settings" on:click=move |_| go(Screen::Settings)>
                         {move || i18n.say("menu-settings", &[])}
+                    </button>
+                    <button type="button" id="menu-data" on:click=move |_| go(Screen::Data)>
+                        {move || i18n.say("data-heading", &[])}
                     </button>
                     <button type="button" id="menu-howto" on:click=move |_| go(Screen::Help)>
                         {move || i18n.say("help-open", &[])}

@@ -5,7 +5,6 @@ use zebra_core::play::Failure;
 
 use zebra_data::{default_open, PlayerData};
 
-use crate::data_panel::DataPanel;
 use crate::i18n::I18n;
 use crate::setup::{open_cap, plan, presets, SetupError};
 use crate::storage::{load_setup, save_setup, Notice, SavedSetup};
@@ -206,7 +205,6 @@ pub fn SetupScreen(
             <p role="status" class="notice">
                 {move || notice.get().map(|n| say(n.message(), &[]))}
             </p>
-            <DataPanel i18n data notice />
         </main>
     }
 }
