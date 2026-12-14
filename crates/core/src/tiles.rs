@@ -5,6 +5,7 @@
 //! from one family, and no two categories share a family.
 
 use crate::language::Language;
+use crate::tile_data;
 
 /// The only schema version so far.
 pub const SCHEMA_VERSION: u8 = 1;
@@ -18,17 +19,38 @@ pub enum Gender {
     Masculine,
     /// Feminine.
     Feminine,
-    /// The language has no grammatical gender (English).
+    /// Neuter (German, Russian), or no grammatical gender at all (English).
     Neuter,
+}
+
+/// The forms of a name that the sentences of some languages need. A form a
+/// language does not use is the name's plain text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Forms {
+    /// After a definite article or as the subject (German "rote Kreis", where
+    /// the plain text is "roter Kreis").
+    pub nominative: String,
+    /// Genitive (Russian "слева от кошки").
+    pub genitive: String,
+    /// Dative (German "neben dem Bären").
+    pub dative: String,
+    /// Instrumental (Russian "рядом с кошкой").
+    pub instrumental: String,
 }
 
 /// A tile's name in one language.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Name {
-    /// The words, with any adjective already agreeing in gender.
+    /// The words by themselves, as in a list or a label, with any adjective
+    /// already agreeing in gender.
     pub text: String,
     /// The gender of the noun, which clue sentences agree with.
     pub gender: Gender,
+    /// True if an article elides before the name (French "l'ours"), which
+    /// then takes the place of the gender in the article.
+    pub elides: bool,
+    /// The other forms of the name.
+    pub forms: Forms,
 }
 
 /// A tile's name in every supported language.
@@ -38,6 +60,14 @@ pub struct Names {
     pub english: Name,
     /// Spanish.
     pub spanish: Name,
+    /// French.
+    pub french: Name,
+    /// German.
+    pub german: Name,
+    /// Portuguese.
+    pub portuguese: Name,
+    /// Russian.
+    pub russian: Name,
 }
 
 impl Names {
@@ -47,6 +77,10 @@ impl Names {
         match language {
             Language::English => &self.english,
             Language::Spanish => &self.spanish,
+            Language::French => &self.french,
+            Language::German => &self.german,
+            Language::Portuguese => &self.portuguese,
+            Language::Russian => &self.russian,
         }
     }
 }
@@ -282,207 +316,10 @@ fn splitmix(state: &mut u64) -> u64 {
     z ^ (z >> 31)
 }
 
-fn name(text: &str, gender: Gender) -> Name {
-    Name {
-        text: text.to_string(),
-        gender,
-    }
-}
-
-fn emoji(glyph: &str, en: &str, es: &str, es_gender: Gender) -> TileDef {
-    TileDef {
-        art: Art::Emoji(glyph.to_string()),
-        names: Names {
-            english: name(en, Gender::Neuter),
-            spanish: name(es, es_gender),
-        },
-    }
-}
-
-fn family(id: &str, tiles: Vec<TileDef>) -> Family {
-    Family {
-        id: id.to_string(),
-        tiles,
-    }
-}
-
-/// Glyph, English name, Spanish name, Spanish gender.
-type EmojiRow = (&'static str, &'static str, &'static str, Gender);
-
-const M: Gender = Gender::Masculine;
-const F: Gender = Gender::Feminine;
-
-const ANIMALS: [EmojiRow; 8] = [
-    ("🐶", "dog", "perro", M),
-    ("🐱", "cat", "gato", M),
-    ("🐭", "mouse", "ratón", M),
-    ("🐰", "rabbit", "conejo", M),
-    ("🦊", "fox", "zorro", M),
-    ("🐻", "bear", "oso", M),
-    ("🐼", "panda", "panda", M),
-    ("🐸", "frog", "rana", F),
-];
-
-const FRUIT: [EmojiRow; 8] = [
-    ("🍎", "apple", "manzana", F),
-    ("🍌", "banana", "plátano", M),
-    ("🍇", "grape", "uva", F),
-    ("🍓", "strawberry", "fresa", F),
-    ("🍊", "orange", "naranja", F),
-    ("🍐", "pear", "pera", F),
-    ("🍒", "cherry", "cereza", F),
-    ("🍍", "pineapple", "piña", F),
-];
-
-const FOOD: [EmojiRow; 8] = [
-    ("🍕", "pizza", "pizza", F),
-    ("🍔", "burger", "hamburguesa", F),
-    ("🍞", "bread", "pan", M),
-    ("🧀", "cheese", "queso", M),
-    ("🍩", "donut", "rosquilla", F),
-    ("🍪", "cookie", "galleta", F),
-    ("🥕", "carrot", "zanahoria", F),
-    ("🌽", "corn", "maíz", M),
-];
-
-const VEHICLES: [EmojiRow; 8] = [
-    ("🚗", "car", "coche", M),
-    ("🚲", "bicycle", "bicicleta", F),
-    ("✈️", "airplane", "avión", M),
-    ("🚂", "train", "tren", M),
-    ("⛵", "sailboat", "velero", M),
-    ("🚀", "rocket", "cohete", M),
-    ("🚌", "bus", "autobús", M),
-    ("🛵", "scooter", "moto", F),
-];
-
-const NATURE: [EmojiRow; 8] = [
-    ("🌳", "tree", "árbol", M),
-    ("🌸", "flower", "flor", F),
-    ("🍄", "mushroom", "seta", F),
-    ("🌵", "cactus", "cactus", M),
-    ("⭐", "star", "estrella", F),
-    ("🌙", "moon", "luna", F),
-    ("☀️", "sun", "sol", M),
-    ("❄️", "snowflake", "copo de nieve", M),
-];
-
-const OBJECTS: [EmojiRow; 8] = [
-    ("⚽", "ball", "balón", M),
-    ("🎸", "guitar", "guitarra", F),
-    ("📚", "book", "libro", M),
-    ("🔑", "key", "llave", F),
-    ("🎈", "balloon", "globo", M),
-    ("🎁", "gift", "regalo", M),
-    ("🔔", "bell", "campana", F),
-    ("🏆", "trophy", "trofeo", M),
-];
-
-const SEA: [EmojiRow; 8] = [
-    ("🐟", "fish", "pez", M),
-    ("🐙", "octopus", "pulpo", M),
-    ("🐢", "turtle", "tortuga", F),
-    ("🐬", "dolphin", "delfín", M),
-    ("🦀", "crab", "cangrejo", M),
-    ("🐚", "shell", "concha", F),
-    ("🦈", "shark", "tiburón", M),
-    ("🐳", "whale", "ballena", F),
-];
-
-const CLOTHES: [EmojiRow; 8] = [
-    ("👕", "shirt", "camiseta", F),
-    ("👖", "trousers", "pantalón", M),
-    ("🧢", "cap", "gorra", F),
-    ("👟", "sneaker", "zapatilla", F),
-    ("🧦", "sock", "calcetín", M),
-    ("🧤", "glove", "guante", M),
-    ("👒", "hat", "sombrero", M),
-    ("🧣", "scarf", "bufanda", F),
-];
-
-fn emoji_family(id: &str, rows: &[EmojiRow]) -> Family {
-    family(
-        id,
-        rows.iter()
-            .map(|&(glyph, en, es, gender)| emoji(glyph, en, es, gender))
-            .collect(),
-    )
-}
-
-fn emoji_set() -> TileSet {
-    TileSet {
-        version: SCHEMA_VERSION,
-        id: "emoji".to_string(),
-        families: vec![
-            emoji_family("animals", &ANIMALS),
-            emoji_family("fruit", &FRUIT),
-            emoji_family("food", &FOOD),
-            emoji_family("vehicles", &VEHICLES),
-            emoji_family("nature", &NATURE),
-            emoji_family("objects", &OBJECTS),
-            emoji_family("sea", &SEA),
-            emoji_family("clothes", &CLOTHES),
-        ],
-    }
-}
-
-/// Shapes with their English and Spanish nouns and the Spanish gender.
-const SHAPES: [(Shape, &str, &str, Gender); 8] = [
-    (Shape::Circle, "circle", "círculo", Gender::Masculine),
-    (Shape::Square, "square", "cuadrado", Gender::Masculine),
-    (Shape::Triangle, "triangle", "triángulo", Gender::Masculine),
-    (Shape::Diamond, "diamond", "rombo", Gender::Masculine),
-    (Shape::Pentagon, "pentagon", "pentágono", Gender::Masculine),
-    (Shape::Hexagon, "hexagon", "hexágono", Gender::Masculine),
-    (Shape::Star, "star", "estrella", Gender::Feminine),
-    (Shape::Cross, "cross", "cruz", Gender::Feminine),
-];
-
-/// Colors with the English word and the Spanish masculine and feminine forms.
-const COLORS: [(Color, &str, &str, &str); 6] = [
-    (Color::Red, "red", "rojo", "roja"),
-    (Color::Blue, "blue", "azul", "azul"),
-    (Color::Green, "green", "verde", "verde"),
-    (Color::Orange, "orange", "naranja", "naranja"),
-    (Color::Purple, "purple", "morado", "morada"),
-    (Color::Yellow, "yellow", "amarillo", "amarilla"),
-];
-
-fn shape_set() -> TileSet {
-    let families = COLORS
-        .iter()
-        .map(|&(color, en, es_m, es_f)| {
-            let tiles = SHAPES
-                .iter()
-                .map(|&(shape, noun_en, noun_es, gender)| {
-                    let adjective = if gender == Gender::Feminine {
-                        es_f
-                    } else {
-                        es_m
-                    };
-                    TileDef {
-                        art: Art::Shape(shape, color),
-                        names: Names {
-                            english: name(&format!("{en} {noun_en}"), Gender::Neuter),
-                            spanish: name(&format!("{noun_es} {adjective}"), gender),
-                        },
-                    }
-                })
-                .collect();
-            family(en, tiles)
-        })
-        .collect();
-    TileSet {
-        version: SCHEMA_VERSION,
-        id: "shapes".to_string(),
-        families,
-    }
-}
-
 /// The built-in tile sets.
 #[must_use]
 pub fn builtin() -> Vec<TileSet> {
-    vec![emoji_set(), shape_set()]
+    vec![tile_data::emoji_set(), tile_data::shape_set()]
 }
 
 #[cfg(test)]
@@ -531,6 +368,60 @@ mod tests {
             .collect();
         assert!(names.contains(&("círculo rojo".to_string(), Gender::Masculine)));
         assert!(names.contains(&("estrella roja".to_string(), Gender::Feminine)));
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn names_carry_the_forms_each_language_needs() {
+        let sets = builtin();
+        let animals = &sets[0].families[0];
+        let (dog, bear) = (&animals.tiles[0].names, &animals.tiles[5].names);
+        // French: an article elides before a vowel (l'ours), not before a consonant.
+        assert!(bear.french.elides && !dog.french.elides);
+        assert_eq!(bear.french.text, "ours");
+        // German: a weak noun takes -n in the dative.
+        assert_eq!(bear.german.text, "Bär");
+        assert_eq!(bear.german.forms.dative, "Bären");
+        assert_eq!(dog.german.forms.dative, "Hund");
+        // Russian: genitive and instrumental forms, and a gender.
+        assert_eq!(dog.russian.forms.genitive, "собаки");
+        assert_eq!(dog.russian.forms.instrumental, "собакой");
+        assert_eq!(dog.russian.gender, Gender::Feminine);
+        // A language that does not use a form has the plain text there.
+        assert_eq!(dog.english.forms.genitive, "dog");
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn shape_names_agree_in_every_language_that_has_agreement() {
+        let sets = builtin();
+        let shapes = &sets[1].families;
+        let (red, blue) = (&shapes[0].tiles, &shapes[1].tiles);
+        let (circle, diamond, star) = (&red[0].names, &red[3].names, &red[6].names);
+        // German: strong by itself, weak after the article (-e), weak in the dative (-en).
+        assert_eq!(circle.german.text, "roter Kreis");
+        assert_eq!(diamond.german.text, "rote Raute");
+        assert_eq!(red[1].names.german.text, "rotes Quadrat");
+        assert_eq!(circle.german.forms.nominative, "rote Kreis");
+        assert_eq!(circle.german.forms.dative, "roten Kreis");
+        // Russian: adjective and noun agree in gender and case.
+        assert_eq!(circle.russian.text, "красный круг");
+        assert_eq!(circle.russian.forms.genitive, "красного круга");
+        assert_eq!(circle.russian.forms.instrumental, "красным кругом");
+        assert_eq!(star.russian.text, "красная звезда");
+        assert_eq!(star.russian.forms.genitive, "красной звезды");
+        assert_eq!(star.russian.forms.instrumental, "красной звездой");
+        assert_eq!(blue[0].names.russian.text, "синий круг");
+        assert_eq!(blue[0].names.russian.forms.genitive, "синего круга");
+        assert_eq!(blue[6].names.russian.text, "синяя звезда");
+        assert_eq!(blue[6].names.russian.forms.instrumental, "синей звездой");
+        // French and Portuguese: the adjective follows the noun and agrees.
+        assert_eq!(blue[6].names.french.text, "étoile bleue");
+        assert!(blue[6].names.french.elides);
+        assert_eq!(blue[0].names.french.text, "cercle bleu");
+        assert_eq!(blue[6].names.portuguese.text, "estrela azul");
+        assert_eq!(red[6].names.portuguese.text, "estrela vermelha");
+        assert_eq!(red[0].names.portuguese.text, "círculo vermelho");
     }
 
     #[test]

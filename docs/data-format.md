@@ -21,7 +21,7 @@ it, and nothing in it ever goes into a puzzle's parameters.
 
 | Section | Holds | Allowed values |
 |---|---|---|
-| `settings` | clue view, theme, language, sound | `clue_view`: `pictures` or `words`; `theme`: `system`, `light`, `dark`; `language`: `english`, `spanish` or `null` (follow the browser); `volume`: 0 to 100 |
+| `settings` | clue view, theme, language, sound | `clue_view`: `pictures` or `words`; `theme`: `system`, `light`, `dark`; `language`: `english`, `spanish`, `french`, `german`, `portuguese`, `russian` or `null` (follow the browser); `volume`: 0 to 100 |
 | `difficulty` | the starting number of open clues per board size, and whether it is frozen | keys `"<categories>x<positions>"` with sizes in range; the value is at most three eighths of the board's cells |
 | `tile_sets` | the enabled tile sets | identifiers of built-in sets |
 | `totals` | wins and losses | keys `"<size>/<failure>"` where failure is `warning`, `loss` or `quiet` |
@@ -48,7 +48,7 @@ keeps two more `localStorage` entries. They are not player data: they are not
 exported or imported, they hold only the latest puzzle (each write replaces the
 last), and "erase my data" removes them.
 
-- `zebra.marks`: `<puzzle id>|<one 0 or 1 per clue>`, the clues marked as used.
+- `zebra.marks`: `<puzzle id>|<one 0 or 1 per clue>`, the clues crossed out.
 - `zebra.moves`: `<puzzle id>|<moves>`, each move four characters: a kind
   (`C` choose, `H` hide, `R` restore, `X` clear), then category, position and
   tile in base 36.

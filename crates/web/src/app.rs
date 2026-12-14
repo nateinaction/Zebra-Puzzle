@@ -27,12 +27,14 @@ use crate::game::{
     candidate_id, cell_id, cell_state, parse_id, step_cell, tile_status, Focused, TileStatus,
 };
 use crate::i18n::{initial_language, I18n, Texts};
+use crate::settings::SettingsScreen;
 use crate::setup_screen::SetupScreen;
 use crate::sound::{self, Cue};
 use crate::storage::{self, commit, Notice};
 use crate::teach::{Topic, NOTE_BOARD, NOTE_WARNING};
 use crate::teach_view::{Explainer, HelpButton, HelpPage, Note};
-use crate::toolbar::{apply_to_document, Toolbar};
+use crate::toast::{Toaster, Toasts};
+use crate::toolbar::{apply_to_document, Screen, TopBar};
 
 /// Everything chosen before the first frame.
 struct Setup {
@@ -129,8 +131,16 @@ pub fn App() -> impl IntoView {
         .unwrap_or_default();
     let (loaded, loaded_notice) = storage::load();
     let enabled = loaded.tile_sets.enabled.clone();
-    let browser = web_sys::window().and_then(|w| w.navigator().language());
-    let lang = RwSignal::new(initial_language(&loaded, browser.as_deref()));
+    let browser: Vec<String> = web_sys::window()
+        .map(|w| {
+            w.navigator()
+                .languages()
+                .iter()
+                .filter_map(|v| v.as_string())
+                .collect()
+        })
+        .unwrap_or_default();
+    let lang = RwSignal::new(initial_language(&loaded, &browser));
     let data = RwSignal::new(loaded);
     let notice = RwSignal::new(loaded_notice);
     let texts = match Texts::load() {
@@ -146,9 +156,14 @@ pub fn App() -> impl IntoView {
         .trim_start_matches('?')
         .split('&')
         .any(|p| p == "help=1");
-    let page = if wants_help {
-        view! { <HelpPage i18n /> }.into_any()
-    } else if query.trim_start_matches('?').is_empty() {
+    let screen = RwSignal::new(if wants_help {
+        Screen::Help
+    } else {
+        Screen::Play
+    });
+    // The puzzle (or the form that starts one) stays mounted behind the settings
+    // and help pages, so coming back finds it as it was.
+    let page = if wants_help || query.trim_start_matches('?').is_empty() {
         view! { <SetupScreen i18n data notice help=open /> }.into_any()
     } else {
         match setup(&enabled) {
@@ -156,7 +171,18 @@ pub fn App() -> impl IntoView {
             Err(e) => view! { <p role="alert">{e}</p> }.into_any(),
         }
     };
-    view! { <Toolbar i18n data notice />{page}<Explainer open i18n /> }.into_any()
+    view! {
+        <TopBar i18n screen />
+        <div hidden=move || screen.get() != Screen::Play>{page}</div>
+        <Show when=move || screen.get() == Screen::Settings>
+            <SettingsScreen i18n data notice screen />
+        </Show>
+        <Show when=move || screen.get() == Screen::Help>
+            <HelpPage i18n screen />
+        </Show>
+        <Explainer open i18n />
+    }
+    .into_any()
 }
 
 /// What the popover is open for.
@@ -224,22 +250,12 @@ fn Game(
     let popover = RwSignal::new(None::<Pop>);
     // The cell under the pointer; its row and column are lit, fading with distance.
     let hover = RwSignal::new(None::<(usize, usize)>);
-    let clue_mode = RwSignal::new(match data.with_untracked(|d| d.settings.clue_view) {
+    // Pictures or words, as chosen in the settings.
+    let clue_mode = Signal::derive(move || match data.with(|d| d.settings.clue_view) {
         ClueView::Pictures => Mode::Pictures,
         ClueView::Words => Mode::Words,
     });
-    // The clue view is remembered once it is chosen.
-    Effect::new(move |_| {
-        let wanted = match clue_mode.get() {
-            Mode::Pictures => ClueView::Pictures,
-            Mode::Words => ClueView::Words,
-        };
-        if data.with_untracked(|d| d.settings.clue_view) != wanted {
-            let mut next = data.get_untracked();
-            next.settings.clue_view = wanted;
-            commit(data, notice, next);
-        }
-    });
+    let toaster = Toaster::new();
     let warned = RwSignal::new(false);
     // Plays a cue if sound is on. Each cue goes with text the page also shows.
     let cue = move |which: Cue| {
@@ -291,6 +307,14 @@ fn Game(
     });
     // Tapping a clue lights the tiles it mentions on the board.
     let highlight = RwSignal::new(None::<usize>);
+    // The clue whose popup is open. Only one popup is open at a time, whether
+    // it belongs to a clue or to a cell.
+    let clue_pop = RwSignal::new(None::<usize>);
+    Effect::new(move |_| {
+        if clue_pop.get().is_some() {
+            popover.set(None);
+        }
+    });
     let clue_table = StoredValue::new(view.with_untracked(|v| {
         v.clues
             .iter()
@@ -302,7 +326,6 @@ fn Game(
             .get()
             .is_some_and(|i| clue_table.with_value(|t| t.iter().any(|(n, c)| *n == i && test(c))))
     };
-    let message = RwSignal::new((String::new(), false));
     let log = RwSignal::new(Vec::<(u32, String)>::new());
     let next_id = RwSignal::new(0u32);
     let positions = usize::from(config.positions);
@@ -351,20 +374,14 @@ fn Game(
         );
     };
     let show = move |msg: String, warn: bool| {
-        message.set((msg.clone(), warn));
+        toaster.post(msg.clone(), warn);
         announce(msg);
     };
 
     let broken_text = move |broken: Option<usize>| -> String {
         let clues = view.with_untracked(|v| v.clues.clone());
         match broken.and_then(|i| clues.get(i)) {
-            Some(cv) => say(
-                "warning-broken",
-                &[
-                    ("number", &(cv.index + 1).to_string()),
-                    ("clue", &clue_sentence(&cv.clue)),
-                ],
-            ),
+            Some(cv) => say("warning-broken", &[("clue", &clue_sentence(&cv.clue))]),
             None => say("warning-unknown", &[]),
         }
     };
@@ -498,6 +515,7 @@ fn Game(
                 return;
             }
         }
+        clue_pop.set(None);
         popover.set(Some(Pop { r, c, t }));
         focus_soon("pop-primary".to_string());
     };
@@ -534,6 +552,18 @@ fn Game(
         focus_soon(back);
     };
 
+    // The sentences of the clues that apply to a cell, in puzzle order.
+    let applicable_clues = move |indices: &[usize]| -> String {
+        view.with_untracked(|v| {
+            indices
+                .iter()
+                .filter_map(|i| v.clues.iter().find(|cv| cv.index == *i))
+                .map(|cv| clue_sentence(&cv.clue))
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+    };
+
     let detail = move |r: usize, c: usize| {
         let Some(cv) = cell_at(r, c) else { return };
         let text_out = match &cv.content {
@@ -548,14 +578,7 @@ fn Game(
                             .collect::<Vec<_>>()
                             .join(", "),
                     ),
-                    (
-                        "clues",
-                        &cv.clues
-                            .iter()
-                            .map(|i| (i + 1).to_string())
-                            .collect::<Vec<_>>()
-                            .join(", "),
-                    ),
+                    ("clues", &applicable_clues(&cv.clues)),
                 ],
             ),
             _ => say("cell-detail-none", &[]),
@@ -716,7 +739,7 @@ fn Game(
                         .and_then(|fam| fam.tiles.get(t))
                         .map(|d| art_view(&d.art))
                 });
-                view! { <span class="answer-art">{art}</span><span>{tile_name(r, t)}</span> }
+                view! { <span class="answer-art">{art}</span> }
             })
         };
         let popover_here = move || popover.get().filter(|p| p.r == r && p.c == c);
@@ -755,7 +778,7 @@ fn Game(
                         class="popover"
                         aria-label=move || {
                             popover_here()
-                                .and_then(|p| p.t)
+                                .and_then(|p| p.t.or_else(answer))
                                 .map_or_else(String::new, |t| tile_name(r, t))
                         }
                         on:keydown=move |ev: web_sys::KeyboardEvent| {
@@ -776,7 +799,14 @@ fn Game(
                                 (Some(_), _) => (PopAction::Choose, "action-choose"),
                             };
                             let hide = matches!(first, PopAction::Choose);
+                            // The tile the buttons act on, drawn first so the choice is clear.
+                            let art = p.t.or_else(answer).and_then(|t| {
+                                families.with_value(|f| {
+                                    f.get(r).and_then(|fam| fam.tiles.get(t)).map(|d| art_view(&d.art))
+                                })
+                            });
                             Some(view! {
+                                <span class="pop-art">{art}</span>
                                 <button type="button" id="pop-primary" on:click=move |_| do_pop(first)>
                                     {move || say(second, &[])}
                                 </button>
@@ -844,11 +874,11 @@ fn Game(
 
     view! {
         <main>
+            <Toasts toaster />
             <h1>{move || say("title", &[])}</h1>
             <p role="status" class="notice">
                 {move || notice.get().map(|n| say(n.message(), &[]))}
             </p>
-            <p class=move || if message.get().1 { "message warn" } else { "message" }>{move || message.get().0}</p>
             <p class=status_class>{status_text}</p>
             <Note id=NOTE_BOARD message="note-first-board" show=Signal::derive(|| true) data notice i18n />
             <Note id=NOTE_WARNING message="note-first-warning" show=warned.into() data notice i18n />
@@ -864,7 +894,7 @@ fn Game(
             </div>
             <section class="clue-panel">
                 <h2>{move || say("clues-heading", &[])}</h2>
-                <clues::Panel items=clue_items mode=clue_mode used=clues_used broken highlight say=say_plain open i18n />
+                <clues::Panel items=clue_items mode=clue_mode used=clues_used broken highlight popup=clue_pop say=say_plain open i18n />
             </section>
             {solution}
             <p class="actions">

@@ -1,0 +1,195 @@
+# Português. Cada frase do jogo é construída a partir deste arquivo.
+# O mesmo texto serve ao Brasil e a Portugal; onde as palavras diferem, foi
+# escolhida a que os dois lados entendem.
+
+title = Quebra-cabeça da zebra
+
+tile-subject =
+    { $g ->
+        [f] A { $name }
+       *[m] O { $name }
+    }
+tile-def =
+    { $g ->
+        [f] a { $name }
+       *[m] o { $name }
+    }
+tile-of =
+    { $g ->
+        [f] da { $name }
+       *[m] do { $name }
+    }
+
+clue-near = { $a } está ao lado { $b_of }.
+clue-directional = { $a } está em algum lugar à esquerda { $b_of }.
+clue-directional-turned = { $a } está em algum lugar acima { $b_of }.
+clue-vertical = { $a } está na mesma posição que { $b }.
+clue-between = { $a } está exatamente entre { $b } e { $c }.
+clue-open = { $a } está na posição { $position }.
+
+warning-broken = Essa jogada viola esta pista: { $clue }
+warning-unknown = Essa jogada não está certa.
+won = Você resolveu.
+lost = O quebra-cabeça está perdido. A solução é mostrada.
+lost-stuck = Uma célula ficou sem candidatos, então o quebra-cabeça não pode mais ser concluído.
+failure-warning-only = Avisar-me sobre jogadas erradas
+failure-loss-on-fail = Uma jogada errada perde o quebra-cabeça
+failure-quiet = Verificar só quando o tabuleiro estiver cheio
+
+family-animals = Animais
+family-fruit = Frutas
+family-food = Comida
+family-vehicles = Veículos
+family-nature = Natureza
+family-objects = Objetos
+family-sea = Vida marinha
+family-clothes = Roupas
+family-red = Formas vermelhas
+family-blue = Formas azuis
+family-green = Formas verdes
+family-orange = Formas laranja
+family-purple = Formas roxas
+family-yellow = Formas amarelas
+
+board-label = Tabuleiro
+cell-answered = { $family }, posição { $position }: { $tile }.
+cell-given = { $family }, posição { $position }: { $tile }, pista aberta.
+cell-open = { $family }, posição { $position }: { $count } candidatos.
+cell-detail = Candidatos: { $tiles }. Pistas que se aplicam: { $clues }.
+cell-detail-none = Não restam candidatos.
+candidate-open = { $tile }, candidato
+candidate-hidden = { $tile }, oculto
+candidate-ruled-out = { $tile }, usado em outra posição desta categoria
+announce-chosen = { $tile } escolhido para { $family }, posição { $position }.
+announce-hidden = { $tile } oculto.
+announce-restored = { $tile } restaurado.
+announce-cleared = Posição { $position } de { $family } limpa.
+announce-refused = Nada mudou.
+action-choose = Escolher
+action-hide = Ocultar
+action-restore = Restaurar
+action-clear = Limpar
+action-close = Fechar
+new-puzzle = Novo quebra-cabeça
+clues-heading = Pistas
+solution-heading = Solução
+puzzle-code = Código do quebra-cabeça
+
+clue-kind-near = Ao lado de
+clue-kind-directional = À esquerda de
+clue-kind-directional-turned = Acima de
+clue-kind-vertical = Mesma posição
+clue-kind-between = Entre
+clue-kind-open = Pista aberta
+clue-view-label = Exibição das pistas
+clue-view-pictures = Imagens
+clue-view-words = Palavras
+clue-cross-out = Riscar
+clue-uncross = Desfazer o risco
+clue-highlight = Destacar
+clue-unhighlight = Remover destaque
+clue-used = riscada
+clue-broken = violada
+
+setup-heading = Novo quebra-cabeça
+setup-size = Tamanho do tabuleiro
+setup-categories = Categorias
+setup-positions = Posições
+setup-open = Pistas abertas
+setup-open-help = Pistas que mostram logo no início onde vai uma peça. Menos pistas abertas deixam o quebra-cabeça mais difícil. No máximo { $max } para este tamanho de tabuleiro.
+setup-preset-label = Preencher o número de pistas abertas
+setup-preset-many = Muitas
+setup-preset-some = Algumas
+setup-preset-none = Nenhuma
+setup-failure = Quando você faz uma jogada errada
+setup-failure-note = Isso não muda depois que o quebra-cabeça começa.
+failure-warning-only-help = A jogada é recusada e um aviso indica a pista que ela viola. Você pode continuar jogando.
+failure-loss-on-fail-help = A primeira jogada errada encerra o quebra-cabeça como derrota, e a solução é mostrada.
+failure-quiet-help = Nada é verificado até o tabuleiro ficar cheio. Aí é uma vitória ou uma derrota.
+setup-start = Começar
+setup-error-number = Digite números inteiros para o tamanho e as pistas abertas.
+setup-error-too-few-categories = Um tabuleiro precisa de pelo menos { $min } categorias.
+setup-error-too-few-positions = Um tabuleiro precisa de pelo menos { $min } posições.
+setup-error-too-large = Um tabuleiro pode ter no máximo { $max } categorias e { $max } posições.
+setup-error-too-many-open = No máximo { $max } pistas abertas cabem neste tamanho de tabuleiro.
+setup-error-no-puzzle = Nenhum quebra-cabeça foi encontrado com estas configurações. Tente menos pistas abertas.
+setup-error-internal = Algo deu errado ao criar o quebra-cabeça. Tente outras configurações.
+
+data-heading = Seus dados
+data-local-only = Seus dados ficam guardados só neste dispositivo, no seu navegador. Nada é enviado para lugar nenhum. Limpar os dados do navegador os apaga.
+data-totals = Totais
+data-totals-empty = Ainda não há quebra-cabeças concluídos. Os abandonados não contam.
+data-totals-row = { $kind }: { $wins } ganhos, { $losses } perdidos
+data-difficulty = Dificuldade inicial
+data-frozen = Manter como está o meu número inicial de pistas abertas
+data-tilesets = Conjuntos de peças
+tileset-emoji = Emojis
+tileset-shapes = Formas coloridas
+data-export = Exportar
+data-export-download = Baixar seus dados
+data-export-note = Um arquivo com cada seção e a sua versão.
+data-import = Importar
+data-import-label = Cole aqui um arquivo exportado
+data-import-preview = Pré-visualização
+data-import-apply = Substituir meus dados por este arquivo
+data-import-summary = Este arquivo contém { $wins } vitórias, { $losses } derrotas, { $sizes } tamanhos de tabuleiro lembrados, { $sets } conjuntos de peças e { $tips } dicas dispensadas. Aplicá-lo substitui seus dados atuais.
+data-import-done = Seus dados foram substituídos.
+data-error-malformed = Este não é um arquivo de dados válido: { $detail }
+data-error-format = Este arquivo não é um arquivo de dados do Quebra-cabeça da zebra.
+data-error-version = Este arquivo tem uma versão mais nova ou desconhecida da seção { $section }.
+data-error-invalid = Este arquivo tem um valor não permitido: { $detail }
+data-erase = Apagar todos os meus dados
+data-erased = Seus dados foram apagados deste dispositivo. Os arquivos que você exportou e as cópias de outras pessoas não são afetados.
+data-notice-unavailable = Seu navegador não deixa esta página guardar dados, então suas configurações e totais não serão mantidos.
+data-notice-unreadable = Não foi possível ler os dados guardados, então os valores padrão estão sendo usados. Importar um arquivo ou concluir um quebra-cabeça os substituirá.
+data-notice-save-failed = Não foi possível guardar seus dados neste dispositivo.
+setup-error-tiles = Ative mais conjuntos de peças: este tabuleiro precisa de { $needed } famílias e { $available } estão ativados.
+
+menu-label = Menu
+menu-settings = Configurações
+settings-title = Configurações
+theme-label = Tema
+theme-system = Igual ao meu dispositivo
+theme-light = Claro
+theme-dark = Escuro
+language-label = Idioma
+
+sound-label = Som
+volume-label = Volume
+
+help-open = Como jogar
+help-label = Ajuda: { $topic }
+help-close = Fechar
+help-example = Exemplo
+help-for-example = Por exemplo:
+help-position-line = { $tile }: posição { $position }
+help-page-title = Como jogar
+back-to-puzzle = Voltar ao quebra-cabeça
+teach-goal-title = O objetivo
+teach-goal-text = Coloque cada peça de modo que cada categoria tenha cada peça exatamente uma vez, usando as pistas para descobrir onde vai cada uma.
+teach-goal-example = Um tabuleiro resolvido tem cada peça exatamente uma vez em cada categoria, e todas as pistas são verdadeiras.
+teach-board-title = Usando o tabuleiro
+teach-board-text = Toque numa peça dentro de uma célula para escolhê-la para essa célula ou ocultá-la; toque nela de novo para desfazer.
+teach-board-example = Aqui uma peça está escolhida numa célula e o resto da sua categoria ainda está indefinido.
+teach-near-title = Ao lado de
+teach-near-text = Duas peças estão em posições vizinhas, em qualquer ordem.
+teach-directional-title = À esquerda de
+teach-directional-text = Uma peça está em algum lugar à esquerda da outra, não necessariamente bem ao lado.
+teach-directional-title-turned = Acima de
+teach-directional-text-turned = Uma peça está em algum lugar acima da outra, não necessariamente bem ao lado.
+teach-vertical-title = Mesma posição
+teach-vertical-text = Duas peças de categorias diferentes estão na mesma posição, uma acima da outra.
+teach-vertical-text-turned = Duas peças de categorias diferentes estão na mesma posição, lado a lado.
+teach-between-title = Entre
+teach-between-text = Uma peça está exatamente entre duas outras, a uma posição de cada uma.
+teach-open-title = Pista aberta
+teach-open-text = Uma pista que mostra, desde o início, onde vai uma peça.
+teach-failure-title = Jogadas erradas
+teach-failure-text = Você escolhe o que acontece depois de uma jogada errada ao começar um quebra-cabeça, e isso não muda até ele terminar.
+teach-failure-example = Um aviso recusa a jogada e aponta a pista que ela viola; uma derrota encerra o quebra-cabeça na primeira jogada errada; no modo silencioso, só se verifica quando o tabuleiro está cheio.
+note-first-board = Dica: toque numa peça para escolhê-la ou ocultá-la. Os botões ? explicam cada parte.
+note-first-warning = Um aviso significa que essa jogada violaria uma pista, e a pista fica marcada abaixo. Nada foi alterado.
+note-dismiss = Entendi
+data-tips-reset = Mostrar as dicas de novo
+data-tips-reset-done = As dicas serão mostradas de novo.
+data-erase-note = Isto remove tudo o que está guardado neste navegador. Não alcança os arquivos que você exportou nem as cópias guardadas em outro lugar.

@@ -50,6 +50,14 @@ pub enum Lang {
     English,
     /// Spanish.
     Spanish,
+    /// French.
+    French,
+    /// German.
+    German,
+    /// Portuguese.
+    Portuguese,
+    /// Russian.
+    Russian,
 }
 
 /// Settings section.

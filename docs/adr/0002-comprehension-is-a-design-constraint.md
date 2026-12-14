@@ -27,8 +27,8 @@ Methods: **Test**, **Lint**, **Checklist**, **Player test**, **Intent** (see ADR
 
 - **Every feature answers "how is this taught?"** Checklist. The pull request template asks, and a blank answer blocks the merge.
 - **No hard-coded text.** Test. A pseudo-locale run fails if any player-facing string is not from the message files.
-- **Every message exists in English and Spanish.** Test.
-- **Spanish preserves meaning.** Checklist. A fluent reader signs off, as decided in the text ticket, and the golden sentence per clue kind is checked.
+- **Every message exists in every supported language.** Test.
+- **Translations preserve meaning.** Checklist. A fluent reader of each language signs off, as decided in the text ticket, and the golden sentence per clue kind is checked.
 - **Consistent terms.** Lint. Words `GLOSSARY.md` tells us to avoid ("hint", "grid", "piece") fail in message files and UI strings.
 - **No hidden state.** Test. Hidden candidates and used clues are fields of `View`.
 - **A player who never saw the feature can use it correctly after the tool.** Player test, not a release gate, so it is Intent until it is run.
@@ -37,13 +37,13 @@ Methods: **Test**, **Lint**, **Checklist**, **Player test**, **Intent** (see ADR
 
 - **How is this taught?** `.github/pull_request_template.md` asks it in every pull request.
 - **No hard-coded text:** `crates/policy/tests/policy.rs` fails on literal text in the views. This is a source lint rather than the pseudo-locale run the bullet above describes.
-- **English and Spanish messages:** `crates/text` tests that every message English defines exists in Spanish, every topic and family has its messages, and every clue kind has a golden sentence in both languages.
+- **Messages in every language:** `crates/text` tests that every message English defines exists in every other language and formats with every argument the game passes, every topic and family has its messages, and every clue kind has a golden sentence in each language.
 - **Consistent terms:** `crates/policy/tests/policy.rs` fails when an English message uses a word the glossary says to avoid.
 - **No hidden state:** hidden candidates are `CellView.hidden` in `View`.
 - **Teaching:** `e2e/play.mjs` checks every topic has a sentence, a picture and an example, a "?" returns focus, and tips show once.
 
 ### Not automated yet
 
-- A fluent reader's sign-off of the Spanish text (the checklist).
+- A fluent reader's sign-off of each language's text (the checklist).
 - **Deviation:** used-clue marks are held by the front end, not by `View`, so they do not meet "used clues are fields of `View`" literally. They are still visible and reversible (text, mark and `aria-pressed`), and are not part of puzzle state.
 - Whether a player who has never seen a feature can use it after the tool (Intent until a player test is run).

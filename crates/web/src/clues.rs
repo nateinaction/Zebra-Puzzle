@@ -1,16 +1,19 @@
-//! The clue panel: clues grouped by kind, drawn as pictures with a tint per
-//! kind, arrows and a short text tag, or shown as words. The sentence is
-//! always the accessible name.
+//! The clue panel: clues grouped under a heading for their kind, drawn as
+//! pictures with a tint per kind and arrows, or shown as words. The sentence
+//! is always the accessible name. Tapping a clue opens a popup to cross it
+//! out or light its tiles on the board.
 //!
 //! Decision (recorded for ADRs 0001 and 0002): the default view is pictures,
-//! with the sentence one switch away and always available to assistive
-//! technology. No clue is arrow-only: every card carries a text tag for its
-//! kind, and the arrows are never the sole carrier of meaning.
+//! with the sentence one setting away and always available to assistive
+//! technology. No clue is arrow-only: the group heading names the kind, the
+//! sentence names the clue, and the arrows are never the sole carrier of
+//! meaning.
 
 use leptos::prelude::*;
 use zebra_core::clue::Clue;
 use zebra_core::grid::Tile;
 
+use crate::dom::focus_soon;
 use crate::i18n::I18n;
 use crate::teach::Topic;
 use crate::teach_view::HelpButton;
@@ -212,7 +215,7 @@ pub fn picture(clue: &Clue, art: impl Fn(Tile) -> AnyView) -> AnyView {
     }
 }
 
-/// The groups, tools and cards.
+/// The groups and cards.
 ///
 /// `say` looks up an interface message. `used` and `broken` are shared with
 /// the board so a warning can point at its clue.
@@ -224,14 +227,16 @@ pub fn picture(clue: &Clue, art: impl Fn(Tile) -> AnyView) -> AnyView {
 pub fn Panel<S>(
     /// The clues, ready to show.
     items: Vec<Item>,
-    /// Pictures or words.
-    mode: RwSignal<Mode>,
-    /// Which clues the player has marked as used.
+    /// Pictures or words, from the settings.
+    mode: Signal<Mode>,
+    /// Which clues the player has crossed out.
     used: RwSignal<Vec<bool>>,
     /// The clue a warning or loss points at.
     broken: RwSignal<Option<usize>>,
     /// The clue whose tiles are lit on the board.
     highlight: RwSignal<Option<usize>>,
+    /// The clue whose popup is open, shared so the board can close it.
+    popup: RwSignal<Option<usize>>,
     /// Looks up an interface message.
     say: S,
     /// The open explanation, shared across the page.
@@ -250,12 +255,12 @@ where
         }
     }
     by_kind.sort_by_key(|(kind, _)| ORDER.iter().position(|k| k == kind));
-    let groups = by_kind
+    by_kind
         .into_iter()
         .map(|(kind, group)| {
             let cards = group
                 .into_iter()
-                .map(|item| card(item, mode, used, broken, highlight, say))
+                .map(|item| card(item, mode, used, broken, highlight, popup, say))
                 .collect_view();
             view! {
                 <section class="clue-group">
@@ -264,24 +269,21 @@ where
                 </section>
             }
         })
-        .collect_view();
-    view! {
-        <div class="clue-tools" role="group" aria-label=move || say("clue-view-label")>
-            <button type="button" aria-pressed=move || if mode.get() == Mode::Pictures { "true" } else { "false" }
-                on:click=move |_| mode.set(Mode::Pictures)>{move || say("clue-view-pictures")}</button>
-            <button type="button" aria-pressed=move || if mode.get() == Mode::Words { "true" } else { "false" }
-                on:click=move |_| mode.set(Mode::Words)>{move || say("clue-view-words")}</button>
-        </div>
-        {groups}
-    }
+        .collect_view()
+}
+
+/// The element id of the button that opens a clue's popup.
+fn button_id(index: usize) -> String {
+    format!("clue-btn-{index}")
 }
 
 fn card<S>(
     item: Item,
-    mode: RwSignal<Mode>,
+    mode: Signal<Mode>,
     used: RwSignal<Vec<bool>>,
     broken: RwSignal<Option<usize>>,
     highlight: RwSignal<Option<usize>>,
+    popup: RwSignal<Option<usize>>,
     say: S,
 ) -> impl IntoView
 where
@@ -296,6 +298,23 @@ where
     let is_used = move || used.with(|u| u.get(index).copied().unwrap_or(false));
     let is_broken = move || broken.get() == Some(index);
     let is_lit = move || highlight.get() == Some(index);
+    let is_open = move || popup.get() == Some(index);
+    let close = move || {
+        popup.set(None);
+        focus_soon(button_id(index));
+    };
+    let cross_out = move |_| {
+        used.update(|u| {
+            if let Some(flag) = u.get_mut(index) {
+                *flag = !*flag;
+            }
+        });
+        close();
+    };
+    let light = move |_| {
+        highlight.update(|h| *h = if *h == Some(index) { None } else { Some(index) });
+        close();
+    };
     view! {
         <li
             class="clue"
@@ -304,34 +323,51 @@ where
             data-used=move || if is_used() { "true" } else { "false" }
             data-broken=move || if is_broken() { "true" } else { "false" }
             data-lit=move || if is_lit() { "true" } else { "false" }
+            // Escape closes the popup from the card or from inside the popup.
+            on:keydown=move |ev: web_sys::KeyboardEvent| {
+                if ev.key() == "Escape" && is_open() {
+                    ev.stop_propagation();
+                    close();
+                }
+            }
         >
-            <span class="num">{index + 1}</span>
             <button
                 type="button"
-                class="light"
-                aria-pressed=move || if is_lit() { "true" } else { "false" }
-                on:click=move |_| highlight.update(|h| *h = if *h == Some(index) { None } else { Some(index) })
+                class="clue-btn"
+                id=button_id(index)
+                aria-haspopup="dialog"
+                aria-expanded=move || if is_open() { "true" } else { "false" }
+                on:click=move |_| {
+                    if is_open() {
+                        popup.set(None);
+                    } else {
+                        popup.set(Some(index));
+                        focus_soon("clue-pop-primary".to_string());
+                    }
+                }
             >
                 <span class="picture-wrap" hidden=move || mode.get() != Mode::Pictures>
                     <span role="img" aria-label=move || sentence.get()>{picture}</span>
-                    <span class="tag">{move || say(kind.message())}</span>
                 </span>
                 <span class="words" hidden=move || mode.get() != Mode::Words>{move || sentence.get()}</span>
             </button>
             <span class="flag" hidden=move || !is_broken()>{move || say("clue-broken")}</span>
             <span class="flag" hidden=move || !is_used()>{move || say("clue-used")}</span>
-            <button
-                type="button"
-                class="used"
-                aria-pressed=move || if is_used() { "true" } else { "false" }
-                on:click=move |_| used.update(|u| {
-                    if let Some(flag) = u.get_mut(index) {
-                        *flag = !*flag;
-                    }
-                })
-            >
-                {move || say(if is_used() { "clue-unmark-used" } else { "clue-mark-used" })}
-            </button>
+            <Show when=is_open>
+                <div
+                    role="dialog"
+                    class="popover"
+                    aria-label=move || sentence.get()
+                >
+                    <button type="button" id="clue-pop-primary" on:click=cross_out>
+                        {move || say(if is_used() { "clue-uncross" } else { "clue-cross-out" })}
+                    </button>
+                    <button type="button" on:click=light>
+                        {move || say(if is_lit() { "clue-unhighlight" } else { "clue-highlight" })}
+                    </button>
+                    <button type="button" on:click=move |_| close()>{move || say("action-close")}</button>
+                </div>
+            </Show>
         </li>
     }
 }

@@ -16,6 +16,7 @@ use crate::dom::{focus_id, focus_soon};
 use crate::i18n::I18n;
 use crate::storage::{commit, Notice};
 use crate::teach::{tip_visible, Topic, ALL, STRIP_POSITIONS, STRIP_ROWS};
+use crate::toolbar::Screen;
 
 /// The animals, fruit and food families the examples draw from.
 fn example_families() -> Vec<Family> {
@@ -217,6 +218,8 @@ pub fn Explainer(
 pub fn HelpPage(
     /// The language in force.
     i18n: I18n,
+    /// The screen being shown, so Back can return to the puzzle.
+    screen: RwSignal<Screen>,
 ) -> impl IntoView {
     let topics = ALL
         .iter()
@@ -225,7 +228,12 @@ pub fn HelpPage(
     view! {
         <main>
             <h1>{move || i18n.say("help-page-title", &[])}</h1>
-            <p><a id="help-back" href=".">{move || i18n.say("help-back", &[])}</a></p>
+            <p>
+                <button type="button" id="screen-back" on:click=move |_| {
+                    screen.set(Screen::Play);
+                    focus_soon("menu-button".to_string());
+                }>{move || i18n.say("back-to-puzzle", &[])}</button>
+            </p>
             {topics}
         </main>
     }

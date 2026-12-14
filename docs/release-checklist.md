@@ -1,7 +1,7 @@
 # Release checklist
 
 A release needs two things: CI green, and every item below ticked by a person.
-The automated gate cannot run a screen reader, hear a sound or read Spanish, so
+The automated gate cannot run a screen reader, hear a sound or read the other languages, so
 those items are here.
 
 ## 1. The automated gate (CI and the nightly job)
@@ -25,7 +25,11 @@ each one, on what, and the date, in the release pull request.
 - [ ] **Phones.** A real phone in portrait and landscape: the 4x5 and 6x6 boards, tapping a candidate, the bottom-sheet popover, pinch zoom, rotating mid-puzzle.
 - [ ] **Colour.** View each tile set through a colour-blindness simulation and confirm every tile can still be told apart by shape or name.
 - [ ] **Sound.** Listen to the four cues: they are distinguishable by pitch direction alone, not loud, and the switch and volume work.
-- [ ] **Spanish.** A fluent reader signs off every clue sentence (all five kinds, every gender pairing), the interface text, the teaching text and the golden sentences, for meaning as well as words.
+- [ ] **Each language, by a fluent reader.** They sign off every clue sentence (all five kinds, every gender pairing), the interface text, the teaching text and the golden sentences, for meaning as well as words. The French, German, Portuguese and Russian text is a first draft that no fluent reader has seen yet.
+- [ ] **French.** Elision of the article (l'ours, de l'orange), the choice of "tuile" for tile and "indice" for clue, and that the spaces before colons are acceptable without a non-breaking space.
+- [ ] **German.** The dative after neben, von and zwischen for all three genders, the weak noun Bär (neben dem Bären), the adjective endings of every colored shape (roter Kreis, der rote Kreis, dem roten Kreis), and "orangefarben" and "violett" as the colors.
+- [ ] **Portuguese.** Read by one reader from Brazil and one from Portugal. Words were chosen to be shared where they differ (cão, trem, ônibus, calça, tênis, abacaxi, presente, rosquinha); say which a reader would change.
+- [ ] **Russian.** The genitive and instrumental of every tile name and every shape (слева от кошки, рядом с кошкой, красной звездой), the agreement of each color with its noun, and the impersonal wording of moves (Выбрано …, Скрыто …), which avoids agreeing with the tile's gender.
 - [ ] **State inventory.** Read `docs/state-inventory.md` against the finished game; every state has at least two channels, one of them text.
 
 ## 3. Owner decisions

@@ -1,0 +1,198 @@
+# Français. Chaque phrase du jeu est construite à partir de ce fichier.
+# Un nom qui commence par une voyelle ou un h muet (l'ours) a le genre « e » :
+# l'article s'élide, quel que soit le genre.
+
+title = Puzzle du zèbre
+
+tile-subject =
+    { $g ->
+        [e] L'{ $name }
+        [f] La { $name }
+       *[m] Le { $name }
+    }
+tile-def =
+    { $g ->
+        [e] l'{ $name }
+        [f] la { $name }
+       *[m] le { $name }
+    }
+tile-of =
+    { $g ->
+        [e] de l'{ $name }
+        [f] de la { $name }
+       *[m] du { $name }
+    }
+
+clue-near = { $a } est à côté { $b_of }.
+clue-directional = { $a } est quelque part à gauche { $b_of }.
+clue-directional-turned = { $a } est quelque part au-dessus { $b_of }.
+clue-vertical = { $a } est dans la même position que { $b }.
+clue-between = { $a } est juste entre { $b } et { $c }.
+clue-open = { $a } est en position { $position }.
+
+warning-broken = Ce coup enfreint cet indice : { $clue }
+warning-unknown = Ce coup n'est pas correct.
+won = Vous avez résolu le puzzle.
+lost = Le puzzle est perdu. La solution est affichée.
+lost-stuck = Une case n'a plus aucun candidat, le puzzle ne peut donc plus être terminé.
+failure-warning-only = M'avertir des coups incorrects
+failure-loss-on-fail = Un coup incorrect fait perdre le puzzle
+failure-quiet = Vérifier seulement quand le plateau est plein
+
+family-animals = Animaux
+family-fruit = Fruits
+family-food = Nourriture
+family-vehicles = Véhicules
+family-nature = Nature
+family-objects = Objets
+family-sea = Vie marine
+family-clothes = Vêtements
+family-red = Formes rouges
+family-blue = Formes bleues
+family-green = Formes vertes
+family-orange = Formes orange
+family-purple = Formes violettes
+family-yellow = Formes jaunes
+
+board-label = Plateau
+cell-answered = { $family }, position { $position } : { $tile }.
+cell-given = { $family }, position { $position } : { $tile }, indice ouvert.
+cell-open = { $family }, position { $position } : { $count } candidats.
+cell-detail = Candidats : { $tiles }. Indices qui s'appliquent : { $clues }.
+cell-detail-none = Il ne reste aucun candidat.
+candidate-open = { $tile }, candidat
+candidate-hidden = { $tile }, masqué
+candidate-ruled-out = { $tile }, utilisé ailleurs dans cette catégorie
+announce-chosen = { $tile } choisi pour { $family }, position { $position }.
+announce-hidden = { $tile } masqué.
+announce-restored = { $tile } rétabli.
+announce-cleared = Position { $position } de { $family } vidée.
+announce-refused = Rien n'a changé.
+action-choose = Choisir
+action-hide = Masquer
+action-restore = Rétablir
+action-clear = Vider
+action-close = Fermer
+new-puzzle = Nouveau puzzle
+clues-heading = Indices
+solution-heading = Solution
+puzzle-code = Code du puzzle
+
+clue-kind-near = À côté de
+clue-kind-directional = À gauche de
+clue-kind-directional-turned = Au-dessus de
+clue-kind-vertical = Même position
+clue-kind-between = Entre
+clue-kind-open = Indice ouvert
+clue-view-label = Affichage des indices
+clue-view-pictures = Images
+clue-view-words = Mots
+clue-cross-out = Barrer
+clue-uncross = Ne plus barrer
+clue-highlight = Surligner
+clue-unhighlight = Retirer le surlignage
+clue-used = barré
+clue-broken = enfreint
+
+setup-heading = Nouveau puzzle
+setup-size = Taille du plateau
+setup-categories = Catégories
+setup-positions = Positions
+setup-open = Indices ouverts
+setup-open-help = Des indices qui révèlent dès le départ où va une tuile. Moins d'indices ouverts rendent le puzzle plus difficile. Au plus { $max } pour cette taille de plateau.
+setup-preset-label = Remplir le nombre d'indices ouverts
+setup-preset-many = Beaucoup
+setup-preset-some = Quelques-uns
+setup-preset-none = Aucun
+setup-failure = Quand vous faites un coup incorrect
+setup-failure-note = Ce choix ne change plus une fois le puzzle commencé.
+failure-warning-only-help = Le coup est refusé et un avertissement nomme l'indice qu'il enfreint. Vous pouvez continuer à jouer.
+failure-loss-on-fail-help = Le premier coup incorrect termine le puzzle par une défaite, et la solution est affichée.
+failure-quiet-help = Rien n'est vérifié tant que le plateau n'est pas plein. Ensuite, c'est une victoire ou une défaite.
+setup-start = Commencer
+setup-error-number = Saisissez des nombres entiers pour la taille et les indices ouverts.
+setup-error-too-few-categories = Un plateau a besoin d'au moins { $min } catégories.
+setup-error-too-few-positions = Un plateau a besoin d'au moins { $min } positions.
+setup-error-too-large = Un plateau peut avoir au plus { $max } catégories et { $max } positions.
+setup-error-too-many-open = Au plus { $max } indices ouverts tiennent dans cette taille de plateau.
+setup-error-no-puzzle = Aucun puzzle n'a été trouvé avec ces réglages. Essayez moins d'indices ouverts.
+setup-error-internal = Un problème est survenu lors de la création du puzzle. Essayez d'autres réglages.
+
+data-heading = Vos données
+data-local-only = Vos données sont stockées uniquement sur cet appareil, dans votre navigateur. Rien n'est envoyé nulle part. Effacer les données du navigateur les supprime.
+data-totals = Totaux
+data-totals-empty = Aucun puzzle terminé pour l'instant. Les puzzles abandonnés ne sont pas comptés.
+data-totals-row = { $kind } : { $wins } gagnés, { $losses } perdus
+data-difficulty = Difficulté de départ
+data-frozen = Garder tel quel mon nombre de départ d'indices ouverts
+data-tilesets = Jeux de tuiles
+tileset-emoji = Émojis
+tileset-shapes = Formes colorées
+data-export = Exporter
+data-export-download = Télécharger vos données
+data-export-note = Un fichier avec chaque section et sa version.
+data-import = Importer
+data-import-label = Collez ici un fichier exporté
+data-import-preview = Aperçu
+data-import-apply = Remplacer mes données par ce fichier
+data-import-summary = Ce fichier contient { $wins } victoires, { $losses } défaites, { $sizes } tailles de plateau mémorisées, { $sets } jeux de tuiles et { $tips } conseils masqués. L'appliquer remplace vos données actuelles.
+data-import-done = Vos données ont été remplacées.
+data-error-malformed = Ce n'est pas un fichier de données valide : { $detail }
+data-error-format = Ce fichier n'est pas un fichier de données du Puzzle du zèbre.
+data-error-version = Ce fichier contient une version plus récente ou inconnue de la section { $section }.
+data-error-invalid = Ce fichier contient une valeur non autorisée : { $detail }
+data-erase = Effacer toutes mes données
+data-erased = Vos données ont été effacées de cet appareil. Les fichiers que vous avez exportés et les copies détenues par d'autres personnes ne sont pas concernés.
+data-notice-unavailable = Votre navigateur ne permet pas à cette page de stocker des données, vos réglages et vos totaux ne seront donc pas conservés.
+data-notice-unreadable = Les données enregistrées sont illisibles, les valeurs par défaut sont donc utilisées. Importer un fichier ou terminer un puzzle les remplacera.
+data-notice-save-failed = Vos données n'ont pas pu être enregistrées sur cet appareil.
+setup-error-tiles = Activez plus de jeux de tuiles : ce plateau a besoin de { $needed } familles et { $available } sont activées.
+
+menu-label = Menu
+menu-settings = Réglages
+settings-title = Réglages
+theme-label = Thème
+theme-system = Comme mon appareil
+theme-light = Clair
+theme-dark = Sombre
+language-label = Langue
+
+sound-label = Son
+volume-label = Volume
+
+help-open = Comment jouer
+help-label = Aide : { $topic }
+help-close = Fermer
+help-example = Exemple
+help-for-example = Par exemple :
+help-position-line = { $tile } : position { $position }
+help-page-title = Comment jouer
+back-to-puzzle = Retour au puzzle
+teach-goal-title = Le but
+teach-goal-text = Placez chaque tuile de sorte que chaque catégorie contienne chaque tuile exactement une fois, en vous servant des indices pour trouver où va chacune.
+teach-goal-example = Un plateau résolu contient chaque tuile exactement une fois dans chaque catégorie, et tous les indices sont vrais.
+teach-board-title = Utiliser le plateau
+teach-board-text = Touchez une tuile dans une case pour la choisir pour cette case ou pour la masquer ; touchez-la de nouveau pour annuler.
+teach-board-example = Ici une tuile est choisie dans une case et le reste de sa catégorie n'est pas encore décidé.
+teach-near-title = À côté de
+teach-near-text = Deux tuiles sont à des positions voisines, dans un ordre ou dans l'autre.
+teach-directional-title = À gauche de
+teach-directional-text = Une tuile est quelque part à gauche de l'autre, pas forcément juste à côté.
+teach-directional-title-turned = Au-dessus de
+teach-directional-text-turned = Une tuile est quelque part au-dessus de l'autre, pas forcément juste à côté.
+teach-vertical-title = Même position
+teach-vertical-text = Deux tuiles de catégories différentes sont à la même position, l'une au-dessus de l'autre.
+teach-vertical-text-turned = Deux tuiles de catégories différentes sont à la même position, côte à côte.
+teach-between-title = Entre
+teach-between-text = Une tuile est exactement entre deux autres, à une position de chacune.
+teach-open-title = Indice ouvert
+teach-open-text = Un indice qui montre dès le départ où va une tuile.
+teach-failure-title = Coups incorrects
+teach-failure-text = Vous choisissez ce qui se passe après un coup incorrect au début d'un puzzle, et cela ne change pas avant la fin du puzzle.
+teach-failure-example = Un avertissement refuse le coup et désigne l'indice qu'il enfreint ; une défaite termine le puzzle au premier coup incorrect ; en mode silencieux, on ne vérifie que lorsque le plateau est plein.
+note-first-board = Astuce : touchez une tuile pour la choisir ou la masquer. Les boutons ? expliquent chaque partie.
+note-first-warning = Un avertissement signifie que ce coup enfreindrait un indice, et l'indice est marqué plus bas. Rien n'a été modifié.
+note-dismiss = Compris
+data-tips-reset = Afficher de nouveau les astuces
+data-tips-reset-done = Les astuces s'afficheront de nouveau.
+data-erase-note = Cela supprime tout ce qui est stocké dans ce navigateur. Les fichiers que vous avez exportés et les copies conservées ailleurs ne sont pas touchés.

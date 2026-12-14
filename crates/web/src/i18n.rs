@@ -1,6 +1,6 @@
 //! The language in force, and every sentence in it.
 //!
-//! Both languages are loaded once. `say` reads the language signal, so any
+//! Every language is loaded once. `say` reads the language signal, so any
 //! closure that calls it re-runs when the language changes.
 
 use leptos::prelude::*;
@@ -11,14 +11,18 @@ use zebra_core::tiles::Name;
 use zebra_data::{Lang, PlayerData};
 use zebra_text::Text;
 
-/// Both languages' text.
+/// Every language's text.
 pub struct Texts {
     english: Text,
     spanish: Text,
+    french: Text,
+    german: Text,
+    portuguese: Text,
+    russian: Text,
 }
 
 impl Texts {
-    /// Loads both languages.
+    /// Loads every language.
     ///
     /// # Errors
     /// Returns a description if a compiled-in message file is unusable.
@@ -27,6 +31,10 @@ impl Texts {
         Ok(Self {
             english: load(Language::English)?,
             spanish: load(Language::Spanish)?,
+            french: load(Language::French)?,
+            german: load(Language::German)?,
+            portuguese: load(Language::Portuguese)?,
+            russian: load(Language::Russian)?,
         })
     }
 
@@ -34,6 +42,10 @@ impl Texts {
         match language {
             Language::English => &self.english,
             Language::Spanish => &self.spanish,
+            Language::French => &self.french,
+            Language::German => &self.german,
+            Language::Portuguese => &self.portuguese,
+            Language::Russian => &self.russian,
         }
     }
 }
@@ -105,17 +117,29 @@ impl I18n {
     }
 }
 
-/// The language to start in: the player's choice, else the browser's, else
-/// English.
+/// The language to start in: the player's choice, else the first of the
+/// browser's preferred languages the game speaks, else English.
 #[must_use]
-pub fn initial_language(data: &PlayerData, browser: Option<&str>) -> Language {
+pub fn initial_language(data: &PlayerData, browser: &[String]) -> Language {
     match data.settings.language {
-        Some(Lang::English) => Language::English,
-        Some(Lang::Spanish) => Language::Spanish,
-        None => match browser {
-            Some(tag) if tag.to_ascii_lowercase().starts_with("es") => Language::Spanish,
-            _ => Language::English,
-        },
+        Some(chosen) => language_of_setting(chosen),
+        None => browser
+            .iter()
+            .find_map(|tag| Language::from_tag(tag))
+            .unwrap_or(Language::English),
+    }
+}
+
+/// The language a saved setting names.
+#[must_use]
+pub const fn language_of_setting(setting: Lang) -> Language {
+    match setting {
+        Lang::English => Language::English,
+        Lang::Spanish => Language::Spanish,
+        Lang::French => Language::French,
+        Lang::German => Language::German,
+        Lang::Portuguese => Language::Portuguese,
+        Lang::Russian => Language::Russian,
     }
 }
 
@@ -125,45 +149,100 @@ pub const fn lang_setting(language: Language) -> Lang {
     match language {
         Language::English => Lang::English,
         Language::Spanish => Lang::Spanish,
+        Language::French => Lang::French,
+        Language::German => Lang::German,
+        Language::Portuguese => Lang::Portuguese,
+        Language::Russian => Lang::Russian,
     }
 }
 
 /// The `lang` attribute value for a language.
 #[must_use]
 pub const fn html_lang(language: Language) -> &'static str {
-    match language {
-        Language::English => "en",
-        Language::Spanish => "es",
-    }
+    language.tag()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{html_lang, initial_language};
+    use super::{html_lang, initial_language, lang_setting, language_of_setting};
     use zebra_core::language::Language;
     use zebra_data::{Lang, PlayerData};
+
+    fn tags(list: &[&str]) -> Vec<String> {
+        list.iter().map(|t| (*t).to_owned()).collect()
+    }
 
     #[test]
     fn a_stored_choice_wins_over_the_browser() {
         let mut data = PlayerData::default();
         data.settings.language = Some(Lang::English);
-        assert_eq!(initial_language(&data, Some("es-MX")), Language::English);
-        data.settings.language = Some(Lang::Spanish);
-        assert_eq!(initial_language(&data, Some("en-US")), Language::Spanish);
+        assert_eq!(
+            initial_language(&data, &tags(&["es-MX"])),
+            Language::English
+        );
+        data.settings.language = Some(Lang::Russian);
+        assert_eq!(
+            initial_language(&data, &tags(&["en-US"])),
+            Language::Russian
+        );
     }
 
     #[test]
     fn without_a_choice_the_browser_decides_and_english_is_the_fallback() {
         let data = PlayerData::default();
-        assert_eq!(initial_language(&data, Some("es-ES")), Language::Spanish);
-        assert_eq!(initial_language(&data, Some("ES")), Language::Spanish);
-        assert_eq!(initial_language(&data, Some("fr")), Language::English);
-        assert_eq!(initial_language(&data, None), Language::English);
+        for (tag, expected) in [
+            ("es-ES", Language::Spanish),
+            ("ES", Language::Spanish),
+            ("fr-FR", Language::French),
+            ("de-AT", Language::German),
+            ("pt-BR", Language::Portuguese),
+            ("pt-PT", Language::Portuguese),
+            ("ru-RU", Language::Russian),
+            ("ja-JP", Language::English),
+        ] {
+            assert_eq!(initial_language(&data, &tags(&[tag])), expected, "{tag}");
+        }
+        assert_eq!(initial_language(&data, &[]), Language::English);
     }
 
     #[test]
-    fn html_lang_matches_the_language() {
-        assert_eq!(html_lang(Language::English), "en");
-        assert_eq!(html_lang(Language::Spanish), "es");
+    fn the_first_supported_preference_wins() {
+        let data = PlayerData::default();
+        assert_eq!(
+            initial_language(&data, &tags(&["ja", "fr-CA", "en"])),
+            Language::French
+        );
+        assert_eq!(
+            initial_language(&data, &tags(&["zh-CN", "pt-BR", "es", "en"])),
+            Language::Portuguese
+        );
+    }
+
+    #[test]
+    fn only_the_primary_subtag_counts() {
+        let data = PlayerData::default();
+        for tag in ["es", "es-MX", "es-419", "es_AR", "ES-es"] {
+            assert_eq!(
+                initial_language(&data, &tags(&[tag])),
+                Language::Spanish,
+                "{tag}"
+            );
+        }
+        // Other languages that merely start with the same letters.
+        for tag in ["est", "et", "deu", "pl", ""] {
+            assert_eq!(
+                initial_language(&data, &tags(&[tag])),
+                Language::English,
+                "{tag}"
+            );
+        }
+    }
+
+    #[test]
+    fn every_language_survives_being_saved_and_read_back() {
+        for language in Language::ALL {
+            assert_eq!(language_of_setting(lang_setting(language)), language);
+            assert_eq!(html_lang(language), language.tag());
+        }
     }
 }

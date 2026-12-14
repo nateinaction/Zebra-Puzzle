@@ -49,9 +49,6 @@ h1, h2 { margin: 0 0 8px; }
 table.solution { border-collapse: collapse; } table.solution td, table.solution th { border: 1px solid var(--line); padding: 4px 8px; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 
-.clue-tools { display: flex; gap: 8px; align-items: center; margin: 8px 0; }
-.clue-tools button { font: inherit; padding: 4px 12px; min-height: 2.25rem; background: var(--cell); color: var(--fg); border: 2px solid var(--fg); cursor: pointer; }
-.clue-tools button[aria-pressed="true"] { background: var(--fg); color: var(--bg); }
 .clue-group h3 { margin: 12px 0 4px; font-size: 1rem; }
 .clue-group ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
 .clue { display: inline-flex; align-items: center; gap: 8px; padding: 6px 8px; border: 2px solid var(--fg); background: var(--tint, var(--cell)); }
@@ -72,19 +69,15 @@ table.solution { border-collapse: collapse; } table.solution td, table.solution 
 :root[data-theme="dark"] .clue[data-kind="vertical"] { --tint: #213b2e; }
 :root[data-theme="dark"] .clue[data-kind="between"] { --tint: #3b2c21; }
 :root[data-theme="dark"] .clue[data-kind="open"] { --tint: #3b3421; }
-.clue .num { font-weight: 700; min-width: 1.5rem; }
 .clue .picture, .example .picture { display: inline-flex; align-items: center; gap: 4px; }
 .clue .picture.stack, .example .picture.stack { flex-direction: column; }
 .clue .tile, .example .tile { display: inline-flex; width: 2rem; height: 2rem; align-items: center; justify-content: center; background: var(--cell); border: 1px solid var(--line); }
 .clue .tile.mid, .example .tile.mid { border: 3px solid var(--fg); }
 .clue .arrow, .example .arrow { width: 2.25rem; height: 1rem; stroke: var(--fg); fill: var(--fg); stroke-width: 2; }
 .clue .tag { font-size: 0.75rem; color: var(--muted); }
-.clue .used { font: inherit; font-size: 0.8rem; padding: 2px 8px; min-height: 2rem; background: var(--cell); color: var(--fg); border: 1px solid var(--fg); cursor: pointer; }
 .clue[data-used="true"] { opacity: 0.6; }
 .clue[data-used="true"] .words { text-decoration: line-through; }
-.clue[data-used="true"] .num::after { content: " ✓"; }
 .clue[data-broken="true"] { border-style: dashed; border-width: 4px; outline: 3px solid var(--bad); }
-.clue[data-broken="true"] .num::after { content: " ⚠"; }
 .clue .flag { font-weight: 700; color: var(--bad); }
 
 fieldset { margin: 0 0 16px; padding: 8px 12px; border: 2px solid var(--fg); max-width: 36rem; }
@@ -102,10 +95,6 @@ input:focus, form button:focus { outline: 3px solid var(--focus); outline-offset
 
 .notice { color: var(--bad); font-weight: 600; }
 
-.toolbar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 12px; }
-.toolbar button, .toolbar select { font: inherit; padding: 4px 10px; min-height: 2.25rem; background: var(--cell); color: var(--fg); border: 2px solid var(--fg); cursor: pointer; }
-.toolbar button[aria-pressed="true"] { background: var(--fg); color: var(--bg); }
-.toolbar button:focus, .toolbar select:focus { outline: 3px solid var(--focus); outline-offset: 1px; }
 
 /* Touch targets. The candidate is the thing tapped. WCAG 2.2 asks for 24 CSS px
    as a floor and 44 as the comfortable size; the size steps down only as the
@@ -139,7 +128,7 @@ input:focus, form button:focus { outline: 3px solid var(--focus); outline-offset
 }
 
 button.help { font: inherit; font-weight: 700; width: 2rem; height: 2rem; min-width: 2rem; margin-left: 6px; padding: 0; border-radius: 50%; background: var(--cell); color: var(--fg); border: 2px solid var(--fg); cursor: pointer; vertical-align: middle; }
-button.help:focus, #explain-close:focus, .note button:focus, #help-link:focus, #help-back:focus { outline: 3px solid var(--focus); outline-offset: 1px; }
+button.help:focus, #explain-close:focus, .note button:focus, #menu-button:focus, .menu button:focus, #screen-back:focus { outline: 3px solid var(--focus); outline-offset: 1px; }
 /* The help dialog is a modal: a dimmed backdrop, a centred card, and a large
    close button in its top right corner that stays put while the text scrolls. */
 .scrim { position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgb(0 0 0 / 0.55); }
@@ -160,7 +149,6 @@ button.help:focus, #explain-close:focus, .note button:focus, #help-link:focus, #
 .topic { margin: 0 0 16px; max-width: 40rem; }
 .note { display: flex; gap: 12px; align-items: center; max-width: 40rem; margin: 8px 0; padding: 8px 12px; background: var(--answer); border: 2px solid var(--fg); }
 .note button { font: inherit; padding: 4px 12px; min-height: 2.25rem; background: var(--cell); color: var(--fg); border: 2px solid var(--fg); cursor: pointer; }
-.toolbar a { color: var(--fg); font-weight: 600; }
 
 /* Candidate columns by count (no inline styles, so a strict CSP can forbid them). */
 .candidates[data-cols="1"] { --cols: 1; }
@@ -188,8 +176,8 @@ a:focus { outline: 3px solid var(--focus); outline-offset: 1px; }
    change here; roles, focus order and the text every state also carries stay.
    --------------------------------------------------------------------------- */
 button { border-radius: 8px; }
-.toolbar button, .toolbar select, .clue-tools button, .actions button, form button { border: 1px solid var(--line); border-radius: 8px; }
-.toolbar button[aria-pressed="true"], .clue-tools button[aria-pressed="true"] { background: var(--cellbg); color: var(--fg); border-color: var(--acc); font-weight: 600; }
+.settings button, .settings select, .actions button, form button { border: 1px solid var(--line); border-radius: 8px; }
+.settings button[aria-pressed="true"] { background: var(--cellbg); color: var(--fg); border-color: var(--acc); font-weight: 600; }
 form button.primary { background: var(--acc); color: var(--bg); border-color: var(--acc); }
 
 /* Board: touching cells, a filled backdrop, borderless filled candidates. */
@@ -210,13 +198,11 @@ form button.primary { background: var(--acc); color: var(--bg); border-color: va
 .clue-group h3 { font-size: 0.8rem; font-weight: 600; color: var(--muted); margin: 10px 0 4px; }
 .clue-group ul { gap: 8px; }
 .clue { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 4px; border: 2px solid transparent; border-radius: 0; background: var(--tint, var(--cell)); }
-.clue .num { min-width: 0; font-size: 0.75rem; color: var(--muted); font-weight: 600; }
 .clue .picture-wrap { position: relative; display: flex; flex-direction: column; align-items: center; }
 .clue .tile, .example .tile { width: 2.9rem; height: 2.9rem; border: 0; border-radius: 0; background: var(--tilebg); font-size: 1.9rem; line-height: 1; }
 .clue .tile.mid, .example .tile.mid { border: 0; box-shadow: inset 0 0 0 3px var(--acc); }
 .clue .arrow, .example .arrow { width: 2.25rem; height: 1.4rem; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 .clue .words { font-size: 0.9rem; padding: 2px 4px; max-width: 18rem; }
-.clue .used { border-radius: 0; border: 1px solid var(--line); background: var(--bg); min-height: 2.75rem; min-width: 2.75rem; width: 100%; }
 .clue[data-used="true"] { opacity: 0.55; }
 .clue[data-used="true"] .picture-wrap::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(to top right, transparent calc(50% - 1.5px), var(--fg) calc(50% - 1.5px), var(--fg) calc(50% + 1.5px), transparent calc(50% + 1.5px)); }
 .clue[data-broken="true"] { border: 2px dashed var(--bad); outline: 3px solid var(--bad); }
@@ -226,12 +212,12 @@ form button.primary { background: var(--acc); color: var(--bg); border-color: va
 .popover button { border: 1px solid var(--line); border-radius: 0; }
 
 /* Hover glow on mouse only; it fades out slowly and nothing flashes. */
-.cand, .cell, .clue, .clue .used, .popover button { transition: box-shadow 0.9s ease-out; }
+.cand, .cell, .clue, .popover button { transition: box-shadow 0.9s ease-out; }
 @media (hover: hover) {
-  .cand:hover, .clue:hover, .clue .used:hover, .popover button:hover { transition-duration: 0.05s; position: relative; z-index: 2; box-shadow: 0 0 12px 4px rgb(var(--glow) / 0.95), inset 0 0 0 999px rgb(var(--glow) / 0.3); }
+  .cand:hover, .clue:hover, .popover button:hover { transition-duration: 0.05s; position: relative; z-index: 2; box-shadow: 0 0 12px 4px rgb(var(--glow) / 0.95), inset 0 0 0 999px rgb(var(--glow) / 0.3); }
   .cell:hover { transition-duration: 0.05s; box-shadow: inset 0 0 16px 3px rgb(var(--glow) / 0.8), inset 0 0 0 999px rgb(var(--glow) / 0.18); }
 }
-@media (prefers-reduced-motion: reduce) { .cand, .cell, .cell::before, .clue, .clue .used, .popover button { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { .cand, .cell, .cell::before, .clue, .popover button { transition: none !important; } }
 
 /* A component's display must never beat the hidden attribute. */
 [hidden] { display: none !important; }
@@ -261,9 +247,6 @@ form button.primary { background: var(--acc); color: var(--bg); border-color: va
 /* Clue cards hug their picture. The tag and the used toggle are small and do
    not widen the card; in portrait the pictures turn on end, like the board. */
 .clue .tag { contain: inline-size; align-self: stretch; text-align: center; font-size: 0.65rem; overflow-wrap: anywhere; }
-.clue .used { font-size: 0; width: auto; align-self: stretch; padding: 0; }
-.clue .used::before { content: "\2610"; font-size: 1.4rem; line-height: 1; }
-.clue .used[aria-pressed="true"]::before { content: "\2611"; }
 .clue .flag { font-size: 0.65rem; contain: inline-size; align-self: stretch; text-align: center; }
 @media (orientation: portrait) {
   .clue .picture, .example .picture { flex-direction: column; }
@@ -274,8 +257,8 @@ form button.primary { background: var(--acc); color: var(--bg); border-color: va
 
 /* Tapping a clue lights the tiles it names on the board: a fill and a ring,
    never colour alone. */
-.clue .light { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 0; min-width: 0; min-height: 0; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
-.clue .light:focus { outline: 3px solid var(--focus); outline-offset: 2px; }
+.clue .clue-btn { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 0; min-width: 0; min-height: 0; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.clue .clue-btn:focus { outline: 3px solid var(--focus); outline-offset: 2px; }
 .clue[data-lit="true"] { border-color: var(--lit); box-shadow: 0 0 0 2px var(--lit); }
 .cand[data-lit="true"] { background: var(--hi); box-shadow: inset 0 0 0 3px var(--lit); color: var(--fg); }
 .cell[data-lit="true"] { outline: 3px solid var(--lit); outline-offset: -3px; }
@@ -285,8 +268,6 @@ form button.primary { background: var(--acc); color: var(--bg); border-color: va
    picture is kept from widening its card; the "#3" beside an open clue's tile
    and the "=" of a same-position clue keep their natural size. */
 .clue .picture .tag { contain: none; align-self: auto; }
-.clue .picture-wrap > .tag { contain: inline-size; align-self: stretch; }
-.clue .used { align-self: center; min-width: 2.75rem; }
 .cand[data-status="ruled-out"][data-lit="true"] { background: var(--box); box-shadow: none; }
 
 /* Out of play means crossed out and grey: a candidate that is hidden or ruled
@@ -338,3 +319,50 @@ form button.primary { background: var(--acc); color: var(--bg); border-color: va
   }
 }
 .cell[data-state="given"]::after { content: "\1F512" / ""; position: absolute; top: 3px; right: 5px; font-size: 0.9rem; line-height: 1; }
+
+/* ---------------------------------------------------------------------------
+   Top bar and menu: a hamburger at the top left opens Settings and How to play.
+   --------------------------------------------------------------------------- */
+.topbar { position: relative; margin: 0 0 8px; }
+#menu-button { position: relative; width: 3rem; height: 3rem; min-width: 3rem; padding: 0; font-size: 0; background: var(--cell); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+#menu-button::before { content: "\2630"; font-size: 1.6rem; line-height: 1; }
+#menu-button[aria-expanded="true"] { background: var(--cellbg); border-color: var(--acc); }
+.menu-scrim { position: fixed; inset: 0; z-index: 14; }
+.menu { position: absolute; top: 100%; left: 0; z-index: 15; display: flex; flex-direction: column; min-width: 12rem; margin-top: 4px; background: var(--bg); border: 2px solid var(--acc); border-radius: 8px; box-shadow: 0 6px 20px #0006; overflow: hidden; }
+.menu button { font: inherit; text-align: left; min-height: 3rem; padding: 8px 16px; background: var(--bg); color: var(--fg); border: 0; border-radius: 0; cursor: pointer; }
+.menu button + button { border-top: 1px solid var(--line); }
+.menu button:focus, #menu-button:focus { outline: 3px solid var(--focus); outline-offset: -3px; }
+
+/* The settings page. */
+.settings button, .settings select { font: inherit; padding: 4px 12px; min-height: 2.75rem; background: var(--cell); color: var(--fg); cursor: pointer; }
+.settings select { border: 1px solid var(--line); border-radius: 8px; }
+.settings fieldset { max-width: 36rem; }
+.settings fieldset button { margin-right: 8px; }
+.settings p { margin: 4px 0; }
+.settings button:focus, .settings select:focus { outline: 3px solid var(--focus); outline-offset: 1px; }
+.settings input[type="checkbox"] { width: 1.25rem; height: 1.25rem; margin-right: 6px; vertical-align: middle; }
+
+/* Clue cards open a popup, anchored under the card. */
+.clue { position: relative; }
+.clue .clue-btn[aria-expanded="true"] { outline: 2px solid var(--acc); outline-offset: 2px; }
+
+/* A popup also shows the tile it acts on. */
+.pop-art { display: inline-flex; align-items: center; justify-content: center; width: 3rem; min-height: 3rem; flex: 0 0 auto; }
+.pop-art .emoji { font-size: 2rem; line-height: 1; }
+.pop-art .shape { width: 2.25rem; height: 2.25rem; }
+
+/* The play-by-play notification drops in from the top, and is swiped away or
+   goes by itself. A warning also carries a mark, so colour is never the only cue. */
+.toast { position: fixed; z-index: 20; top: 8px; left: 50%; max-width: min(32rem, calc(100% - 16px)); padding: 10px 16px; transform: translate(-50%, -150%); opacity: 0; background: var(--fg); color: var(--bg); font-weight: 600; border-radius: 8px; box-shadow: 0 6px 20px #0006; touch-action: none; user-select: none; }
+/* It starts above the screen and a moment later is marked as entered, so it drops
+   down by a transition. Reduced motion switches every transition off, and it then
+   simply appears. */
+.toast[data-entered="true"] { transform: translate(-50%, 0); opacity: 1; transition: transform 0.25s ease-out, opacity 0.25s ease-out; }
+.toast.warn { background: var(--bad); color: var(--bg); }
+.toast.warn::before { content: "\26A0\FE0F\00A0"; }
+
+/* The tile the popup acts on sits beside its buttons, even in the bottom sheet. */
+@media (max-width: 600px) {
+  .popover { align-items: center; }
+  .pop-art { width: 3.5rem; }
+}
