@@ -94,6 +94,29 @@ pub struct TileSets {
     pub enabled: Vec<String>,
 }
 
+/// The identifiers of every built-in tile set: what a new player has enabled.
+#[must_use]
+pub fn all_tile_sets() -> Vec<String> {
+    zebra_core::tiles::builtin()
+        .into_iter()
+        .map(|s| s.id)
+        .collect()
+}
+
+/// Older data enabled the whole emoji group as one `emoji` set, which is now a
+/// set per theme. It stands for all of them, so a player keeps what they had.
+fn migrate_tile_sets(enabled: Vec<String>) -> Vec<String> {
+    if !enabled.iter().any(|id| id == "emoji") {
+        return enabled;
+    }
+    let mut next: Vec<String> = enabled.into_iter().filter(|id| id != "emoji").collect();
+    for id in all_tile_sets() {
+        if id != "shapes" && !next.contains(&id) {
+            next.push(id);
+        }
+    }
+    next
+}
 /// Wins and losses for one board size and failure setting.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -150,7 +173,7 @@ impl Default for PlayerData {
                 frozen: false,
             },
             tile_sets: TileSets {
-                enabled: vec!["emoji".to_string(), "shapes".to_string()],
+                enabled: all_tile_sets(),
             },
             totals: Totals::default(),
             tips: Tips::default(),
@@ -294,7 +317,9 @@ pub fn from_json(text: &str) -> Result<PlayerData, DataError> {
     let data = PlayerData {
         settings: s.settings.data,
         difficulty: s.difficulty.data,
-        tile_sets: s.tile_sets.data,
+        tile_sets: TileSets {
+            enabled: migrate_tile_sets(s.tile_sets.data.enabled),
+        },
         totals: s.totals.data,
         tips: s.tips.data,
     };
@@ -566,5 +591,24 @@ mod tests {
         assert!(!text.contains("seed"));
         assert!(!text.contains("progress"));
         assert!(!text.contains("clue\""));
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn a_new_player_has_every_set_and_old_emoji_data_keeps_its_choice() {
+        let fresh = PlayerData::default();
+        assert!(fresh.tile_sets.enabled.len() > 30);
+        assert!(fresh.tile_sets.enabled.iter().any(|s| s == "shapes"));
+        // Data saved before the split: "emoji" and "shapes" enabled.
+        let mut old = PlayerData::default();
+        old.tile_sets.enabled = vec!["emoji".to_string()];
+        let loaded = from_json(&to_json(&old).expect("json")).expect("loads");
+        assert!(!loaded.tile_sets.enabled.iter().any(|s| s == "emoji"));
+        assert!(loaded.tile_sets.enabled.iter().any(|s| s == "animals"));
+        assert!(!loaded.tile_sets.enabled.iter().any(|s| s == "shapes"));
+        // A choice made after the split is left alone.
+        old.tile_sets.enabled = vec!["music".to_string()];
+        let kept = from_json(&to_json(&old).expect("json")).expect("loads");
+        assert_eq!(kept.tile_sets.enabled, vec!["music".to_string()]);
     }
 }

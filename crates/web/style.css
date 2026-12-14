@@ -379,3 +379,8 @@ form button.primary { background: var(--acc); color: var(--bg); border-color: va
 .feedback-body h3 { margin: 0 0 8px; }
 .feedback-body p { margin: 0 0 8px; }
 #feedback-notes { display: block; box-sizing: border-box; width: 100%; font: inherit; padding: 8px; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; resize: vertical; }
+
+/* The tile set choices: one box each, in columns where there is room. */
+.tilesets { columns: 14rem auto; column-gap: 16px; }
+.tilesets p { margin: 0 0 6px; break-inside: avoid; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; }

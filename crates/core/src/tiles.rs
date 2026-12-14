@@ -260,22 +260,76 @@ pub struct FamilyRef<'a> {
 /// Why families could not be drawn for a board.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DrawError {
-    /// The enabled sets hold fewer families than the board has categories.
+    /// The enabled sets do not hold enough families that can share a board.
+    /// Two families cannot share a board when they hold the same emoji.
     NotEnoughFamilies {
         /// How many were needed.
         needed: usize,
-        /// How many the enabled sets hold.
+        /// The most the enabled sets can put on one board together.
         available: usize,
     },
 }
 
-/// Draws one distinct family per category from the enabled sets.
+/// The most search steps a draw may take before it gives up. The pool is a few
+/// dozen families, so a board is found in a handful of steps; the ceiling only
+/// matters for settings that cannot be met, where it ends the search.
+const SEARCH_BUDGET: u32 = 200_000;
+
+/// True if two families hold an emoji in common, so they cannot be on one board.
+fn overlaps(a: &Family, b: &Family) -> bool {
+    a.tiles
+        .iter()
+        .any(|t| matches!(&t.art, Art::Emoji(_)) && b.tiles.iter().any(|u| u.art == t.art))
+}
+
+/// Chooses `needed` families that pairwise do not overlap, trying them in the
+/// order given. `best` tracks the largest board reached, for the error.
+fn pick(
+    pool: &[FamilyRef<'_>],
+    clash: &[Vec<bool>],
+    chosen: &mut Vec<usize>,
+    from: usize,
+    needed: usize,
+    budget: &mut u32,
+    best: &mut usize,
+) -> bool {
+    *best = (*best).max(chosen.len());
+    if chosen.len() == needed {
+        return true;
+    }
+    for i in from..pool.len() {
+        if *budget == 0 {
+            return false;
+        }
+        *budget -= 1;
+        if chosen.iter().any(|&c| {
+            clash
+                .get(c)
+                .and_then(|row| row.get(i))
+                .copied()
+                .unwrap_or(true)
+        }) {
+            continue;
+        }
+        chosen.push(i);
+        if pick(pool, clash, chosen, i + 1, needed, budget, best) {
+            return true;
+        }
+        chosen.pop();
+    }
+    false
+}
+
+/// Draws one distinct family per category from the enabled sets, none of which
+/// shares an emoji with another.
 ///
 /// The choice is presentational: it is a function of `key` only, so a front
-/// end can vary it without touching the puzzle.
+/// end can vary it without touching the puzzle. Whether a board can be drawn
+/// does not depend on `key`.
 ///
 /// # Errors
-/// Returns [`DrawError::NotEnoughFamilies`] when too few families are enabled.
+/// Returns [`DrawError::NotEnoughFamilies`] when the enabled sets cannot fill
+/// the board.
 pub fn draw_families<'a>(
     sets: &'a [TileSet],
     enabled: &[&str],
@@ -292,19 +346,37 @@ pub fn draw_families<'a>(
         })
         .collect();
     let needed = usize::from(categories);
-    if pool.len() < needed {
-        return Err(DrawError::NotEnoughFamilies {
-            needed,
-            available: pool.len(),
-        });
-    }
     let mut state = key;
     for i in (1..pool.len()).rev() {
         let j = usize::try_from(splitmix(&mut state) % (i as u64 + 1)).unwrap_or_default();
         pool.swap(i, j);
     }
-    pool.truncate(needed);
-    Ok(pool)
+    let clash: Vec<Vec<bool>> = pool
+        .iter()
+        .map(|a| pool.iter().map(|b| overlaps(a.family, b.family)).collect())
+        .collect();
+    let mut chosen = Vec::with_capacity(needed);
+    let mut best = 0;
+    let mut budget = SEARCH_BUDGET;
+    if pick(
+        &pool,
+        &clash,
+        &mut chosen,
+        0,
+        needed,
+        &mut budget,
+        &mut best,
+    ) {
+        Ok(chosen
+            .into_iter()
+            .filter_map(|i| pool.get(i).copied())
+            .collect())
+    } else {
+        Err(DrawError::NotEnoughFamilies {
+            needed,
+            available: best,
+        })
+    }
 }
 
 /// `SplitMix64`: integer-only, so every target agrees.
@@ -319,7 +391,9 @@ fn splitmix(state: &mut u64) -> u64 {
 /// The built-in tile sets.
 #[must_use]
 pub fn builtin() -> Vec<TileSet> {
-    vec![tile_data::emoji_set(), tile_data::shape_set()]
+    let mut sets = tile_data::emoji_sets();
+    sets.push(tile_data::shape_set());
+    sets
 }
 
 #[cfg(test)]
@@ -330,8 +404,16 @@ mod tests {
     };
     use crate::language::Language;
 
+    fn all_ids(sets: &[TileSet]) -> Vec<&str> {
+        sets.iter().map(|s| s.id.as_str()).collect()
+    }
+
+    fn shapes() -> TileSet {
+        builtin().pop().expect("the shapes set comes last")
+    }
+
     fn shape_family() -> Family {
-        builtin()[1].families[0].clone()
+        shapes().families[0].clone()
     }
 
     #[test]
@@ -360,7 +442,7 @@ mod tests {
     #[test]
     #[wasm_bindgen_test::wasm_bindgen_test]
     fn spanish_adjectives_agree_with_the_noun() {
-        let set = &builtin()[1];
+        let set = &shapes();
         let names: Vec<(String, Gender)> = set.families[0]
             .tiles
             .iter()
@@ -394,8 +476,7 @@ mod tests {
     #[test]
     #[wasm_bindgen_test::wasm_bindgen_test]
     fn shape_names_agree_in_every_language_that_has_agreement() {
-        let sets = builtin();
-        let shapes = &sets[1].families;
+        let shapes = &shapes().families;
         let (red, blue) = (&shapes[0].tiles, &shapes[1].tiles);
         let (circle, diamond, star) = (&red[0].names, &red[3].names, &red[6].names);
         // German: strong by itself, weak after the article (-e), weak in the dative (-en).
@@ -479,7 +560,7 @@ mod tests {
             Err(TileSetError::DuplicateEmoji("animals".into()))
         );
 
-        let mut twin = builtin().remove(1);
+        let mut twin = shapes();
         twin.families[1].id = twin.families[0].id.clone();
         assert!(matches!(
             twin.validate(),
@@ -542,8 +623,9 @@ mod tests {
     #[wasm_bindgen_test::wasm_bindgen_test]
     fn a_board_never_draws_one_family_twice() {
         let sets = builtin();
+        let all = all_ids(&sets);
         for key in 0..200 {
-            let drawn = draw_families(&sets, &["emoji", "shapes"], 8, key).expect("enough");
+            let drawn = draw_families(&sets, &all, 8, key).expect("enough");
             let mut ids: Vec<(&str, &str)> = drawn
                 .iter()
                 .map(|f| (f.set, f.family.id.as_str()))
@@ -575,5 +657,130 @@ mod tests {
                 available: 0
             })
         );
+    }
+
+    fn emoji_of(f: &Family) -> Vec<&Art> {
+        f.tiles.iter().map(|t| &t.art).collect()
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn every_themed_set_is_one_family_of_distinct_emoji() {
+        let sets = builtin();
+        for set in sets.iter().filter(|s| s.id != "shapes") {
+            assert_eq!(set.families.len(), 1, "{}", set.id);
+            assert_eq!(set.families[0].id, set.id);
+            assert_eq!(set.families[0].tiles.len(), MIN_FAMILY_SIZE, "{}", set.id);
+        }
+        assert!(sets.len() > 30);
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn the_requested_themes_exist_and_split_nature_in_two() {
+        let ids: Vec<String> = builtin().into_iter().map(|s| s.id).collect();
+        for want in [
+            "plants",
+            "weather",
+            "weapons",
+            "birds",
+            "occupations",
+            "flags",
+            "bugs",
+            "farm",
+            "wildlife",
+            "ungulates",
+            "herbivores",
+            "carnivores",
+            "mythical",
+            "halloween",
+            "christmas",
+            "winter",
+            "astronomy",
+            "moon-phases",
+            "fruit",
+            "vegetables",
+            "drinks",
+            "desserts",
+            "breakfast",
+            "handheld",
+            "sports",
+            "music",
+            "technology",
+            "health",
+            "sea",
+        ] {
+            assert!(ids.iter().any(|i| i == want), "missing {want}");
+        }
+        assert!(!ids.iter().any(|i| i == "nature"));
+        let sets = builtin();
+        let plants = emoji_of(
+            &sets
+                .iter()
+                .find(|s| s.id == "plants")
+                .expect("plants")
+                .families[0],
+        );
+        assert!(
+            plants.contains(&&Art::Emoji("🌻".into()))
+                && plants.contains(&&Art::Emoji("🍀".into()))
+        );
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn jellyfish_is_among_the_first_sea_tiles_so_small_boards_have_it() {
+        let sets = builtin();
+        let sea = &sets.iter().find(|s| s.id == "sea").expect("sea").families[0];
+        let at = sea
+            .tiles
+            .iter()
+            .position(|t| t.names.english.text == "jellyfish")
+            .expect("jellyfish");
+        assert!(at < usize::from(crate::params::MIN_POSITIONS));
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn sets_that_share_an_emoji_are_never_on_one_board() {
+        let sets = builtin();
+        let all = all_ids(&sets);
+        for key in 0..100 {
+            let drawn = draw_families(&sets, &all, 8, key).expect("enough");
+            for (i, a) in drawn.iter().enumerate() {
+                for b in &drawn[i + 1..] {
+                    let (x, y) = (emoji_of(a.family), emoji_of(b.family));
+                    assert!(
+                        x.iter().all(|art| !y.contains(art)),
+                        "{} and {} share an emoji",
+                        a.family.id,
+                        b.family.id
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn overlapping_sets_alone_cannot_fill_a_board_and_the_answer_ignores_the_key() {
+        let sets = builtin();
+        // Farm animals, ungulates and herbivores all share emoji, so only one fits.
+        let three = ["farm", "ungulates", "herbivores"];
+        assert!(draw_families(&sets, &three, 1, 5).is_ok());
+        for key in 0..20 {
+            assert_eq!(
+                draw_families(&sets, &three, 2, key),
+                Err(DrawError::NotEnoughFamilies {
+                    needed: 2,
+                    available: 1
+                })
+            );
+        }
+        // Overlap does not make a board impossible when others fill it.
+        let mixed = ["farm", "ungulates", "herbivores", "music", "sports"];
+        for key in 0..20 {
+            assert!(draw_families(&sets, &mixed, 3, key).is_ok());
+        }
     }
 }

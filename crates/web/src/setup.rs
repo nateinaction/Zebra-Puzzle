@@ -119,7 +119,7 @@ mod tests {
     use zebra_core::play::Failure;
 
     fn both() -> Vec<String> {
-        vec!["emoji".to_string(), "shapes".to_string()]
+        zebra_data::all_tile_sets()
     }
 
     #[test]

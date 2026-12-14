@@ -2,8 +2,8 @@
 //! export, import and erase. Written plainly: the data is only on this device.
 
 use leptos::prelude::*;
-use zebra_core::tiles::builtin;
-use zebra_data::{from_json, preview, to_json, DataError, PlayerData, Preview};
+use zebra_core::tiles::{builtin, Art};
+use zebra_data::{all_tile_sets, from_json, preview, to_json, DataError, PlayerData, Preview};
 
 use crate::i18n::I18n;
 use crate::storage::{commit, erase, Notice};
@@ -25,6 +25,13 @@ pub fn data_url(json: &str) -> String {
         }
     }
     out
+}
+
+/// Turns every tile set on, or every one off.
+fn set_all_tile_sets(data: RwSignal<PlayerData>, notice: RwSignal<Option<Notice>>, on: bool) {
+    let mut next = data.get_untracked();
+    next.tile_sets.enabled = if on { all_tile_sets() } else { Vec::new() };
+    commit(data, notice, next);
 }
 
 fn error_message(error: &DataError) -> (&'static str, Vec<(&'static str, String)>) {
@@ -89,7 +96,14 @@ pub fn DataPanel(
         .map(|set| {
             let id = set.id.clone();
             let checked_id = id.clone();
-            let label = say(&format!("tileset-{id}"), &[]);
+            let key = if id == "shapes" { "tileset-shapes".to_string() } else { format!("family-{id}") };
+            let label = say(&key, &[]);
+            let preview: String = set
+                .families
+                .iter()
+                .flat_map(|f| f.tiles.iter().take(3))
+                .filter_map(|t| if let Art::Emoji(e) = &t.art { Some(e.as_str()) } else { None })
+                .collect();
             view! {
                 <p>
                     <input type="checkbox" id=format!("ts-{id}")
@@ -103,7 +117,7 @@ pub fn DataPanel(
                             }
                             commit(data, notice, next);
                         } />
-                    <label for=format!("ts-{}", set.id)>{label}</label>
+                    <label for=format!("ts-{}", set.id)><span aria-hidden="true">{preview}</span>" "{label}</label>
                 </p>
             }
         })
@@ -173,7 +187,11 @@ pub fn DataPanel(
                 <label for="frozen">{move || say("data-frozen", &[])}</label>
             </p>
             <h3>{move || say("data-tilesets", &[])}</h3>
-            {tile_set_boxes}
+            <p class="row">
+                <button type="button" id="ts-all" on:click=move |_| set_all_tile_sets(data, notice, true)>{move || say("data-tilesets-all", &[])}</button>
+                <button type="button" id="ts-none" on:click=move |_| set_all_tile_sets(data, notice, false)>{move || say("data-tilesets-none", &[])}</button>
+            </p>
+            <div class="tilesets">{tile_set_boxes}</div>
             <h3>{move || say("data-export", &[])}</h3>
             <p class="help">{move || say("data-export-note", &[])}</p>
             <p><a id="download" download="zebra-puzzle-data.json" href=move || data_url(&export())>{move || say("data-export-download", &[])}</a></p>
