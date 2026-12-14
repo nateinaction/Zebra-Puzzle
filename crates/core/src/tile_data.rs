@@ -187,7 +187,7 @@ const EMOJI: &[EmojiRow] = &[
     ("💣", ["bomb", "bomba|f", "bombe|f", "Bombe|f", "bomba|f", "бомба|f||бомбы||бомбой"]),
     ("🔱", ["trident", "tridente|m", "trident|m", "Dreizack|m", "tridente|m", "трезубец|m||трезубца||трезубцем"]),
     ("🪃", ["boomerang", "bumerán|m", "boomerang|m", "Bumerang|m", "bumerangue|m", "бумеранг|m||бумеранга||бумерангом"]),
-    ("🔨", ["hammer", "martillo|m", "marteau|m", "Hammer|m", "martelo|m", "молот|m||молота||молотом"]),
+    ("🔫", ["water gun", "pistola de agua|f", "pistolet à eau|m", "Wasserpistole|f", "pistola de água|f", "водяной пистолет|m||водяного пистолета||водяным пистолетом"]),
     // Birds
     ("🦆", ["duck", "pato|m", "canard|m", "Ente|f", "pato|m", "утка|f||утки||уткой"]),
     ("🦉", ["owl", "búho|m", "hibou|m", "Eule|f", "coruja|f", "сова|f||совы||совой"]),
@@ -398,7 +398,7 @@ const THEMES: &[(&str, [&str; 8])] = &[
     ("objects", ["📚", "🔑", "🎈", "🏆", "💡", "✏️", "⏰", "🧸"]),
     ("sea", ["🪼", "🐟", "🐙", "🐢", "🐬", "🦀", "🦈", "🐳"]),
     ("clothes", ["👕", "👖", "🧢", "👟", "🧦", "🧤", "👒", "🧣"]),
-    ("weapons", ["🗡️", "🏹", "⚔️", "🛡️", "💣", "🔱", "🪃", "🔨"]),
+    ("weapons", ["🗡️", "🏹", "⚔️", "🛡️", "💣", "🔱", "🪃", "🔫"]),
     ("birds", ["🦆", "🦉", "🦜", "🦩", "🐧", "🦚", "🦢", "🕊️"]),
     ("occupations", [FIREFIGHTER, COOK, ASTRONAUT, DOCTOR, FARMER, TEACHER, MECHANIC, ARTIST]),
     ("flags", [FLAG_JAPAN, FLAG_BRAZIL, FLAG_FRANCE, FLAG_GERMANY, FLAG_CANADA, FLAG_ITALY, FLAG_MEXICO, FLAG_INDIA]),
