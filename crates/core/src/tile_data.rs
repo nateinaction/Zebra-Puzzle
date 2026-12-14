@@ -74,8 +74,31 @@ fn family(id: &str, tiles: Vec<TileDef>) -> Family {
     }
 }
 
+// Emoji made of several code points are written out, so the file is never at
+// the mercy of an editor that drops an invisible joiner.
+const FIREFIGHTER: &str = "\u{1F9D1}\u{200D}\u{1F692}";
+const COOK: &str = "\u{1F9D1}\u{200D}\u{1F373}";
+const ASTRONAUT: &str = "\u{1F9D1}\u{200D}\u{1F680}";
+const DOCTOR: &str = "\u{1F9D1}\u{200D}\u{2695}\u{FE0F}";
+const FARMER: &str = "\u{1F9D1}\u{200D}\u{1F33E}";
+const TEACHER: &str = "\u{1F9D1}\u{200D}\u{1F3EB}";
+const MECHANIC: &str = "\u{1F9D1}\u{200D}\u{1F527}";
+const ARTIST: &str = "\u{1F9D1}\u{200D}\u{1F3A8}";
+const PHOENIX: &str = "\u{1F426}\u{200D}\u{1F525}";
+const FLAG_JAPAN: &str = "\u{1F1EF}\u{1F1F5}";
+const FLAG_BRAZIL: &str = "\u{1F1E7}\u{1F1F7}";
+const FLAG_FRANCE: &str = "\u{1F1EB}\u{1F1F7}";
+const FLAG_GERMANY: &str = "\u{1F1E9}\u{1F1EA}";
+const FLAG_CANADA: &str = "\u{1F1E8}\u{1F1E6}";
+const FLAG_ITALY: &str = "\u{1F1EE}\u{1F1F9}";
+const FLAG_MEXICO: &str = "\u{1F1F2}\u{1F1FD}";
+const FLAG_INDIA: &str = "\u{1F1EE}\u{1F1F3}";
+
+/// Every emoji tile, once. A family lists the emoji it holds, so a tile that
+/// belongs to several families is named in one place only.
 #[rustfmt::skip]
-const ANIMALS: [EmojiRow; 8] = [
+const EMOJI: &[EmojiRow] = &[
+    // Animals
     ("🐶", ["dog", "perro|m", "chien|m", "Hund|m", "cão|m", "собака|f||собаки||собакой"]),
     ("🐱", ["cat", "gato|m", "chat|m", "Katze|f", "gato|m", "кошка|f||кошки||кошкой"]),
     ("🐭", ["mouse", "ratón|m", "souris|f", "Maus|f", "rato|m", "мышь|f||мыши||мышью"]),
@@ -84,10 +107,7 @@ const ANIMALS: [EmojiRow; 8] = [
     ("🐻", ["bear", "oso|m", "ours|m'", "Bär|m|||Bären", "urso|m", "медведь|m||медведя||медведем"]),
     ("🐼", ["panda", "panda|m", "panda|m", "Panda|m", "panda|m", "панда|f||панды||пандой"]),
     ("🐸", ["frog", "rana|f", "grenouille|f", "Frosch|m", "rã|f", "лягушка|f||лягушки||лягушкой"]),
-];
-
-#[rustfmt::skip]
-const FRUIT: [EmojiRow; 8] = [
+    // Fruit
     ("🍎", ["apple", "manzana|f", "pomme|f", "Apfel|m", "maçã|f", "яблоко|n||яблока||яблоком"]),
     ("🍌", ["banana", "plátano|m", "banane|f", "Banane|f", "banana|f", "банан|m||банана||бананом"]),
     ("🍇", ["grape", "uva|f", "raisin|m", "Traube|f", "uva|f", "виноград|m||винограда||виноградом"]),
@@ -96,22 +116,16 @@ const FRUIT: [EmojiRow; 8] = [
     ("🍐", ["pear", "pera|f", "poire|f", "Birne|f", "pera|f", "груша|f||груши||грушей"]),
     ("🍒", ["cherry", "cereza|f", "cerise|f", "Kirsche|f", "cereja|f", "вишня|f||вишни||вишней"]),
     ("🍍", ["pineapple", "piña|f", "ananas|m'", "Ananas|f", "abacaxi|m", "ананас|m||ананаса||ананасом"]),
-];
-
-#[rustfmt::skip]
-const FOOD: [EmojiRow; 8] = [
+    // Food
     ("🍕", ["pizza", "pizza|f", "pizza|f", "Pizza|f", "pizza|f", "пицца|f||пиццы||пиццей"]),
     ("🍔", ["burger", "hamburguesa|f", "hamburger|m", "Burger|m", "hambúrguer|m", "бургер|m||бургера||бургером"]),
     ("🍞", ["bread", "pan|m", "pain|m", "Brot|n", "pão|m", "хлеб|m||хлеба||хлебом"]),
     ("🧀", ["cheese", "queso|m", "fromage|m", "Käse|m", "queijo|m", "сыр|m||сыра||сыром"]),
-    ("🍩", ["donut", "rosquilla|f", "beignet|m", "Donut|m", "rosquinha|f", "пончик|m||пончика||пончиком"]),
-    ("🍪", ["cookie", "galleta|f", "biscuit|m", "Keks|m", "biscoito|m", "печенье|n||печенья||печеньем"]),
-    ("🥕", ["carrot", "zanahoria|f", "carotte|f", "Karotte|f", "cenoura|f", "морковь|f||моркови||морковью"]),
-    ("🌽", ["corn", "maíz|m", "maïs|m", "Mais|m", "milho|m", "кукуруза|f||кукурузы||кукурузой"]),
-];
-
-#[rustfmt::skip]
-const VEHICLES: [EmojiRow; 8] = [
+    ("🍝", ["pasta", "pasta|f", "plat de pâtes|m", "Pasta|f", "massa|f", "паста|f||пасты||пастой"]),
+    ("🥗", ["salad", "ensalada|f", "salade|f", "Salat|m", "salada|f", "салат|m||салата||салатом"]),
+    ("🍣", ["sushi", "sushi|m", "sushi|m", "Sushi|n", "sushi|m", "суши|n"]),
+    ("🍲", ["stew", "guiso|m", "ragoût|m", "Eintopf|m", "ensopado|m", "рагу|n"]),
+    // Vehicles
     ("🚗", ["car", "coche|m", "voiture|f", "Auto|n", "carro|m", "машина|f||машины||машиной"]),
     ("🚲", ["bicycle", "bicicleta|f", "vélo|m", "Fahrrad|n", "bicicleta|f", "велосипед|m||велосипеда||велосипедом"]),
     ("✈️", ["airplane", "avión|m", "avion|m'", "Flugzeug|n", "avião|m", "самолёт|m||самолёта||самолётом"]),
@@ -120,46 +134,43 @@ const VEHICLES: [EmojiRow; 8] = [
     ("🚀", ["rocket", "cohete|m", "fusée|f", "Rakete|f", "foguete|m", "ракета|f||ракеты||ракетой"]),
     ("🚌", ["bus", "autobús|m", "bus|m", "Bus|m", "ônibus|m", "автобус|m||автобуса||автобусом"]),
     ("🛵", ["scooter", "moto|f", "scooter|m", "Roller|m", "moto|f", "скутер|m||скутера||скутером"]),
-];
-
-#[rustfmt::skip]
-const NATURE: [EmojiRow; 8] = [
+    // Plants
     ("🌳", ["tree", "árbol|m", "arbre|m'", "Baum|m", "árvore|f", "дерево|n||дерева||деревом"]),
-    ("🌸", ["flower", "flor|f", "fleur|f", "Blume|f", "flor|f", "цветок|m||цветка||цветком"]),
+    ("🌸", ["cherry blossom", "flor de cerezo|f", "fleur de cerisier|f", "Kirschblüte|f", "flor de cerejeira|f", "цветок сакуры|m||цветка сакуры||цветком сакуры"]),
     ("🍄", ["mushroom", "seta|f", "champignon|m", "Pilz|m", "cogumelo|m", "гриб|m||гриба||грибом"]),
     ("🌵", ["cactus", "cactus|m", "cactus|m", "Kaktus|m", "cacto|m", "кактус|m||кактуса||кактусом"]),
-    ("⭐", ["star", "estrella|f", "étoile|f'", "Stern|m", "estrela|f", "звезда|f||звезды||звездой"]),
-    ("🌙", ["moon", "luna|f", "lune|f", "Mond|m", "lua|f", "луна|f||луны||луной"]),
+    ("🌻", ["sunflower", "girasol|m", "tournesol|m", "Sonnenblume|f", "girassol|m", "подсолнух|m||подсолнуха||подсолнухом"]),
+    ("🍀", ["clover", "trébol|m", "trèfle|m", "Kleeblatt|n", "trevo|m", "клевер|m||клевера||клевером"]),
+    ("🌴", ["palm tree", "palmera|f", "palmier|m", "Palme|f", "palmeira|f", "пальма|f||пальмы||пальмой"]),
+    ("🌷", ["tulip", "tulipán|m", "tulipe|f", "Tulpe|f", "tulipa|f", "тюльпан|m||тюльпана||тюльпаном"]),
+    // Weather
     ("☀️", ["sun", "sol|m", "soleil|m", "Sonne|f", "sol|m", "солнце|n||солнца||солнцем"]),
+    ("☁️", ["cloud", "nube|f", "nuage|m", "Wolke|f", "nuvem|f", "облако|n||облака||облаком"]),
+    ("🌧️", ["rain", "lluvia|f", "pluie|f", "Regen|m", "chuva|f", "дождь|m||дождя||дождём"]),
+    ("⛈️", ["thunderstorm", "tormenta|f", "orage|m'", "Gewitter|n", "tempestade|f", "гроза|f||грозы||грозой"]),
     ("❄️", ["snowflake", "copo de nieve|m", "flocon de neige|m", "Schneeflocke|f", "floco de neve|m", "снежинка|f||снежинки||снежинкой"]),
-];
-
-#[rustfmt::skip]
-const OBJECTS: [EmojiRow; 8] = [
-    ("⚽", ["ball", "balón|m", "ballon de football|m", "Ball|m", "bola|f", "мяч|m||мяча||мячом"]),
-    ("🎸", ["guitar", "guitarra|f", "guitare|f", "Gitarre|f", "guitarra|f", "гитара|f||гитары||гитарой"]),
+    ("🌈", ["rainbow", "arcoíris|m", "arc-en-ciel|m'", "Regenbogen|m", "arco-íris|m", "радуга|f||радуги||радугой"]),
+    ("🌪️", ["tornado", "tornado|m", "tornade|f", "Tornado|m", "tornado|m", "торнадо|n"]),
+    ("💨", ["wind", "viento|m", "vent|m", "Wind|m", "vento|m", "ветер|m||ветра||ветром"]),
+    // Objects
     ("📚", ["book", "libro|m", "livre|m", "Buch|n", "livro|m", "книга|f||книги||книгой"]),
     ("🔑", ["key", "llave|f", "clé|f", "Schlüssel|m", "chave|f", "ключ|m||ключа||ключом"]),
     ("🎈", ["balloon", "globo|m", "ballon|m", "Luftballon|m", "balão|m", "воздушный шар|m||воздушного шара||воздушным шаром"]),
-    ("🎁", ["gift", "regalo|m", "cadeau|m", "Geschenk|n", "presente|m", "подарок|m||подарка||подарком"]),
-    ("🔔", ["bell", "campana|f", "cloche|f", "Glocke|f", "sino|m", "колокольчик|m||колокольчика||колокольчиком"]),
     ("🏆", ["trophy", "trofeo|m", "trophée|m", "Pokal|m", "troféu|m", "кубок|m||кубка||кубком"]),
-];
-
-#[rustfmt::skip]
-const SEA: [EmojiRow; 8] = [
+    ("💡", ["light bulb", "bombilla|f", "ampoule|f'", "Glühbirne|f", "lâmpada|f", "лампочка|f||лампочки||лампочкой"]),
+    ("✏️", ["pencil", "lápiz|m", "crayon|m", "Bleistift|m", "lápis|m", "карандаш|m||карандаша||карандашом"]),
+    ("⏰", ["alarm clock", "despertador|m", "réveil|m", "Wecker|m", "despertador|m", "будильник|m||будильника||будильником"]),
+    ("🧸", ["teddy bear", "osito de peluche|m", "ours en peluche|m'", "Teddybär|m|||Teddybären", "ursinho de pelúcia|m", "плюшевый мишка|m||плюшевого мишки||плюшевым мишкой"]),
+    // Sea life
+    ("🪼", ["jellyfish", "medusa|f", "méduse|f", "Qualle|f", "água-viva|f", "медуза|f||медузы||медузой"]),
     ("🐟", ["fish", "pez|m", "poisson|m", "Fisch|m", "peixe|m", "рыба|f||рыбы||рыбой"]),
     ("🐙", ["octopus", "pulpo|m", "pieuvre|f", "Oktopus|m", "polvo|m", "осьминог|m||осьминога||осьминогом"]),
     ("🐢", ["turtle", "tortuga|f", "tortue|f", "Schildkröte|f", "tartaruga|f", "черепаха|f||черепахи||черепахой"]),
     ("🐬", ["dolphin", "delfín|m", "dauphin|m", "Delfin|m", "golfinho|m", "дельфин|m||дельфина||дельфином"]),
     ("🦀", ["crab", "cangrejo|m", "crabe|m", "Krabbe|f", "caranguejo|m", "краб|m||краба||крабом"]),
-    ("🐚", ["shell", "concha|f", "coquillage|m", "Muschel|f", "concha|f", "ракушка|f||ракушки||ракушкой"]),
     ("🦈", ["shark", "tiburón|m", "requin|m", "Hai|m", "tubarão|m", "акула|f||акулы||акулой"]),
     ("🐳", ["whale", "ballena|f", "baleine|f", "Wal|m", "baleia|f", "кит|m||кита||китом"]),
-];
-
-#[rustfmt::skip]
-const CLOTHES: [EmojiRow; 8] = [
+    // Clothes
     ("👕", ["shirt", "camiseta|f", "t-shirt|m", "T-Shirt|n", "camiseta|f", "футболка|f||футболки||футболкой"]),
     ("👖", ["trousers", "pantalón|m", "pantalon|m", "Hose|f", "calça|f", "джинсы|n||джинсов||джинсами"]),
     ("🧢", ["cap", "gorra|f", "casquette|f", "Kappe|f", "boné|m", "кепка|f||кепки||кепкой"]),
@@ -168,36 +179,275 @@ const CLOTHES: [EmojiRow; 8] = [
     ("🧤", ["glove", "guante|m", "gant|m", "Handschuh|m", "luva|f", "перчатка|f||перчатки||перчаткой"]),
     ("👒", ["hat", "sombrero|m", "chapeau|m", "Hut|m", "chapéu|m", "шляпа|f||шляпы||шляпой"]),
     ("🧣", ["scarf", "bufanda|f", "écharpe|f'", "Schal|m", "cachecol|m", "шарф|m||шарфа||шарфом"]),
+    // Weapons
+    ("🗡️", ["dagger", "daga|f", "dague|f", "Dolch|m", "adaga|f", "кинжал|m||кинжала||кинжалом"]),
+    ("🏹", ["bow", "arco|m", "arc|m'", "Bogen|m", "arco|m", "лук|m||лука||луком"]),
+    ("⚔️", ["sword", "espada|f", "épée|f'", "Schwert|n", "espada|f", "меч|m||меча||мечом"]),
+    ("🛡️", ["shield", "escudo|m", "bouclier|m", "Schild|m", "escudo|m", "щит|m||щита||щитом"]),
+    ("💣", ["bomb", "bomba|f", "bombe|f", "Bombe|f", "bomba|f", "бомба|f||бомбы||бомбой"]),
+    ("🔱", ["trident", "tridente|m", "trident|m", "Dreizack|m", "tridente|m", "трезубец|m||трезубца||трезубцем"]),
+    ("🪃", ["boomerang", "bumerán|m", "boomerang|m", "Bumerang|m", "bumerangue|m", "бумеранг|m||бумеранга||бумерангом"]),
+    ("🔫", ["water gun", "pistola de agua|f", "pistolet à eau|m", "Wasserpistole|f", "pistola de água|f", "водяной пистолет|m||водяного пистолета||водяным пистолетом"]),
+    // Birds
+    ("🦆", ["duck", "pato|m", "canard|m", "Ente|f", "pato|m", "утка|f||утки||уткой"]),
+    ("🦉", ["owl", "búho|m", "hibou|m", "Eule|f", "coruja|f", "сова|f||совы||совой"]),
+    ("🦜", ["parrot", "loro|m", "perroquet|m", "Papagei|m", "papagaio|m", "попугай|m||попугая||попугаем"]),
+    ("🦩", ["flamingo", "flamenco|m", "flamant rose|m", "Flamingo|m", "flamingo|m", "фламинго|m"]),
+    ("🐧", ["penguin", "pingüino|m", "pingouin|m", "Pinguin|m", "pinguim|m", "пингвин|m||пингвина||пингвином"]),
+    ("🦚", ["peacock", "pavo real|m", "paon|m", "Pfau|m", "pavão|m", "павлин|m||павлина||павлином"]),
+    ("🦢", ["swan", "cisne|m", "cygne|m", "Schwan|m", "cisne|m", "лебедь|m||лебедя||лебедем"]),
+    ("🕊️", ["dove", "paloma|f", "colombe|f", "Taube|f", "pomba|f", "голубь|m||голубя||голубем"]),
+    // Occupations
+    (FIREFIGHTER, ["firefighter", "bombero|m", "pompier|m", "Feuerwehrmann|m", "bombeiro|m", "пожарный|m||пожарного||пожарным"]),
+    (COOK, ["cook", "cocinero|m", "cuisinier|m", "Koch|m", "cozinheiro|m", "повар|m||повара||поваром"]),
+    (ASTRONAUT, ["astronaut", "astronauta|m", "astronaute|m'", "Astronaut|m|||Astronauten", "astronauta|m", "космонавт|m||космонавта||космонавтом"]),
+    (DOCTOR, ["doctor", "médico|m", "médecin|m", "Arzt|m", "médico|m", "врач|m||врача||врачом"]),
+    (FARMER, ["farmer", "agricultor|m", "fermier|m", "Bauer|m", "fazendeiro|m", "фермер|m||фермера||фермером"]),
+    (TEACHER, ["teacher", "maestro|m", "professeur|m", "Lehrer|m", "professor|m", "учитель|m||учителя||учителем"]),
+    (MECHANIC, ["mechanic", "mecánico|m", "mécanicien|m", "Mechaniker|m", "mecânico|m", "механик|m||механика||механиком"]),
+    (ARTIST, ["artist", "artista|m", "artiste|m'", "Künstler|m", "artista|m", "художник|m||художника||художником"]),
+    // Flags
+    (FLAG_JAPAN, ["flag of Japan", "bandera de Japón|f", "drapeau du Japon|m", "Flagge Japans|f", "bandeira do Japão|f", "флаг Японии|m||флага Японии||флагом Японии"]),
+    (FLAG_BRAZIL, ["flag of Brazil", "bandera de Brasil|f", "drapeau du Brésil|m", "Flagge Brasiliens|f", "bandeira do Brasil|f", "флаг Бразилии|m||флага Бразилии||флагом Бразилии"]),
+    (FLAG_FRANCE, ["flag of France", "bandera de Francia|f", "drapeau de la France|m", "Flagge Frankreichs|f", "bandeira da França|f", "флаг Франции|m||флага Франции||флагом Франции"]),
+    (FLAG_GERMANY, ["flag of Germany", "bandera de Alemania|f", "drapeau de l'Allemagne|m", "Flagge Deutschlands|f", "bandeira da Alemanha|f", "флаг Германии|m||флага Германии||флагом Германии"]),
+    (FLAG_CANADA, ["flag of Canada", "bandera de Canadá|f", "drapeau du Canada|m", "Flagge Kanadas|f", "bandeira do Canadá|f", "флаг Канады|m||флага Канады||флагом Канады"]),
+    (FLAG_ITALY, ["flag of Italy", "bandera de Italia|f", "drapeau de l'Italie|m", "Flagge Italiens|f", "bandeira da Itália|f", "флаг Италии|m||флага Италии||флагом Италии"]),
+    (FLAG_MEXICO, ["flag of Mexico", "bandera de México|f", "drapeau du Mexique|m", "Flagge Mexikos|f", "bandeira do México|f", "флаг Мексики|m||флага Мексики||флагом Мексики"]),
+    (FLAG_INDIA, ["flag of India", "bandera de la India|f", "drapeau de l'Inde|m", "Flagge Indiens|f", "bandeira da Índia|f", "флаг Индии|m||флага Индии||флагом Индии"]),
+    // Bugs
+    ("🦋", ["butterfly", "mariposa|f", "papillon|m", "Schmetterling|m", "borboleta|f", "бабочка|f||бабочки||бабочкой"]),
+    ("🐝", ["bee", "abeja|f", "abeille|f'", "Biene|f", "abelha|f", "пчела|f||пчелы||пчелой"]),
+    ("🐞", ["ladybug", "mariquita|f", "coccinelle|f", "Marienkäfer|m", "joaninha|f", "божья коровка|f||божьей коровки||божьей коровкой"]),
+    ("🐜", ["ant", "hormiga|f", "fourmi|f", "Ameise|f", "formiga|f", "муравей|m||муравья||муравьём"]),
+    ("🕷️", ["spider", "araña|f", "araignée|f'", "Spinne|f", "aranha|f", "паук|m||паука||пауком"]),
+    ("🐛", ["caterpillar", "oruga|f", "chenille|f", "Raupe|f", "lagarta|f", "гусеница|f||гусеницы||гусеницей"]),
+    ("🦗", ["cricket", "grillo|m", "grillon|m", "Grille|f", "grilo|m", "сверчок|m||сверчка||сверчком"]),
+    ("🦂", ["scorpion", "escorpión|m", "scorpion|m", "Skorpion|m", "escorpião|m", "скорпион|m||скорпиона||скорпионом"]),
+    // Farm animals
+    ("🐄", ["cow", "vaca|f", "vache|f", "Kuh|f", "vaca|f", "корова|f||коровы||коровой"]),
+    ("🐖", ["pig", "cerdo|m", "cochon|m", "Schwein|n", "porco|m", "свинья|f||свиньи||свиньёй"]),
+    ("🐑", ["sheep", "oveja|f", "mouton|m", "Schaf|n", "ovelha|f", "овца|f||овцы||овцой"]),
+    ("🐔", ["chicken", "gallina|f", "poule|f", "Huhn|n", "galinha|f", "курица|f||курицы||курицей"]),
+    ("🐐", ["goat", "cabra|f", "chèvre|f", "Ziege|f", "cabra|f", "коза|f||козы||козой"]),
+    ("🐴", ["horse", "caballo|m", "cheval|m", "Pferd|n", "cavalo|m", "лошадь|f||лошади||лошадью"]),
+    ("🦃", ["turkey", "pavo|m", "dinde|f", "Truthahn|m", "peru|m", "индюк|m||индюка||индюком"]),
+    // Wildlife
+    ("🦁", ["lion", "león|m", "lion|m", "Löwe|m|||Löwen", "leão|m", "лев|m||льва||львом"]),
+    ("🐯", ["tiger", "tigre|m", "tigre|m", "Tiger|m", "tigre|m", "тигр|m||тигра||тигром"]),
+    ("🐘", ["elephant", "elefante|m", "éléphant|m'", "Elefant|m|||Elefanten", "elefante|m", "слон|m||слона||слоном"]),
+    ("🦒", ["giraffe", "jirafa|f", "girafe|f", "Giraffe|f", "girafa|f", "жираф|m||жирафа||жирафом"]),
+    ("🦓", ["zebra", "cebra|f", "zèbre|m", "Zebra|n", "zebra|f", "зебра|f||зебры||зеброй"]),
+    ("🦍", ["gorilla", "gorila|m", "gorille|m", "Gorilla|m", "gorila|m", "горилла|f||гориллы||гориллой"]),
+    ("🐺", ["wolf", "lobo|m", "loup|m", "Wolf|m", "lobo|m", "волк|m||волка||волком"]),
+    ("🦘", ["kangaroo", "canguro|m", "kangourou|m", "Känguru|n", "canguru|m", "кенгуру|n"]),
+    // Ungulates and more
+    ("🦌", ["deer", "ciervo|m", "cerf|m", "Hirsch|m", "cervo|m", "олень|m||оленя||оленем"]),
+    ("🐪", ["camel", "camello|m", "chameau|m", "Kamel|n", "camelo|m", "верблюд|m||верблюда||верблюдом"]),
+    ("🦙", ["llama", "llama|f", "lama|m", "Lama|n", "lama|m", "лама|f||ламы||ламой"]),
+    ("🦏", ["rhinoceros", "rinoceronte|m", "rhinocéros|m", "Nashorn|n", "rinoceronte|m", "носорог|m||носорога||носорогом"]),
+    ("🐗", ["boar", "jabalí|m", "sanglier|m", "Wildschwein|n", "javali|m", "кабан|m||кабана||кабаном"]),
+    // Carnivores
+    ("🐊", ["crocodile", "cocodrilo|m", "crocodile|m", "Krokodil|n", "crocodilo|m", "крокодил|m||крокодила||крокодилом"]),
+    ("🐍", ["snake", "serpiente|f", "serpent|m", "Schlange|f", "cobra|f", "змея|f||змеи||змеёй"]),
+    ("🐆", ["leopard", "leopardo|m", "léopard|m", "Leopard|m|||Leoparden", "leopardo|m", "леопард|m||леопарда||леопардом"]),
+    // Mythical creatures
+    ("🦄", ["unicorn", "unicornio|m", "licorne|f", "Einhorn|n", "unicórnio|m", "единорог|m||единорога||единорогом"]),
+    ("🧟", ["zombie", "zombi|m", "zombie|m", "Zombie|m", "zumbi|m", "зомби|m"]),
+    ("🧞", ["genie", "genio|m", "génie|m", "Dschinn|m", "gênio|m", "джинн|m||джинна||джинном"]),
+    ("🐉", ["dragon", "dragón|m", "dragon|m", "Drache|m|||Drachen", "dragão|m", "дракон|m||дракона||драконом"]),
+    ("🧜", ["mermaid", "sirena|f", "sirène|f", "Meerjungfrau|f", "sereia|f", "русалка|f||русалки||русалкой"]),
+    ("🦧", ["sasquatch", "sasquatch|m", "sasquatch|m", "Sasquatch|m", "sasquatch|m", "сасквоч|m||сасквоча||сасквочем"]),
+    (PHOENIX, ["phoenix", "fénix|m", "phénix|m", "Phönix|m", "fênix|f", "феникс|m||феникса||фениксом"]),
+    ("🧚", ["fairy", "hada|m", "fée|f", "Fee|f", "fada|f", "фея|f||феи||феей"]),
+    // Halloween
+    ("🎃", ["pumpkin", "calabaza|f", "citrouille|f", "Kürbis|m", "abóbora|f", "тыква|f||тыквы||тыквой"]),
+    ("👻", ["ghost", "fantasma|m", "fantôme|m", "Geist|m", "fantasma|m", "призрак|m||призрака||призраком"]),
+    ("🦇", ["bat", "murciélago|m", "chauve-souris|f", "Fledermaus|f", "morcego|m", "летучая мышь|f||летучей мыши||летучей мышью"]),
+    ("🕸️", ["spiderweb", "telaraña|f", "toile d'araignée|f", "Spinnennetz|n", "teia de aranha|f", "паутина|f||паутины||паутиной"]),
+    ("💀", ["skull", "calavera|f", "crâne|m", "Totenkopf|m", "caveira|f", "череп|m||черепа||черепом"]),
+    ("🍬", ["candy", "caramelo|m", "bonbon|m", "Bonbon|n", "doce|m", "конфета|f||конфеты||конфетой"]),
+    ("🧹", ["broom", "escoba|f", "balai|m", "Besen|m", "vassoura|f", "метла|f||метлы||метлой"]),
+    ("🕯️", ["candle", "vela|f", "bougie|f", "Kerze|f", "vela|f", "свеча|f||свечи||свечой"]),
+    // Christmas
+    ("🎄", ["Christmas tree", "árbol de Navidad|m", "sapin de Noël|m", "Weihnachtsbaum|m", "árvore de Natal|f", "ёлка|f||ёлки||ёлкой"]),
+    ("🎅", ["Santa Claus", "Papá Noel|m", "père Noël|m", "Weihnachtsmann|m", "Papai Noel|m", "Дед Мороз|m||Деда Мороза||Дедом Морозом"]),
+    ("🧝", ["elf", "elfo|m", "elfe|m'", "Elf|m|||Elfen", "elfo|m", "эльф|m||эльфа||эльфом"]),
+    ("⛄", ["snowman", "muñeco de nieve|m", "bonhomme de neige|m", "Schneemann|m", "boneco de neve|m", "снеговик|m||снеговика||снеговиком"]),
+    ("🎁", ["gift", "regalo|m", "cadeau|m", "Geschenk|n", "presente|m", "подарок|m||подарка||подарком"]),
+    ("🔔", ["bell", "campana|f", "cloche|f", "Glocke|f", "sino|m", "колокольчик|m||колокольчика||колокольчиком"]),
+    ("🌟", ["glowing star", "estrella brillante|f", "étoile brillante|f'", "leuchtender Stern|m|||leuchtenden Stern", "estrela brilhante|f", "сияющая звезда|f||сияющей звезды||сияющей звездой"]),
+    // Winter
+    ("🛷", ["sled", "trineo|m", "luge|f", "Schlitten|m", "trenó|m", "тобогган|m||тобоггана||тобогганом"]),
+    ("⛸️", ["ice skate", "patín de hielo|m", "patin à glace|m", "Schlittschuh|m", "patim de gelo|m", "конёк|m||конька||коньком"]),
+    ("⛷️", ["skier", "esquiador|m", "skieur|m", "Skifahrer|m", "esquiador|m", "лыжник|m||лыжника||лыжником"]),
+    ("🏂", ["snowboarder", "snowboarder|m", "snowboardeur|m", "Snowboarder|m", "snowboarder|m", "сноубордист|m||сноубордиста||сноубордистом"]),
+    ("🏔️", ["mountain", "montaña|f", "montagne|f", "Berg|m", "montanha|f", "гора|f||горы||горой"]),
+    ("🧊", ["ice cube", "cubito de hielo|m", "glaçon|m", "Eiswürfel|m", "cubo de gelo|m", "кубик льда|m||кубика льда||кубиком льда"]),
+    ("🌲", ["evergreen", "pino|m", "sapin|m", "Tanne|f", "pinheiro|m", "ель|f||ели||елью"]),
+    // Astronomy
+    ("🌍", ["Earth", "Tierra|f", "Terre|f", "Erde|f", "Terra|f", "Земля|f||Земли||Землёй"]),
+    ("🪐", ["planet", "planeta|m", "planète|f", "Planet|m|||Planeten", "planeta|m", "планета|f||планеты||планетой"]),
+    ("☄️", ["comet", "cometa|m", "comète|f", "Komet|m|||Kometen", "cometa|m", "комета|f||кометы||кометой"]),
+    ("⭐", ["star", "estrella|f", "étoile|f'", "Stern|m", "estrela|f", "звезда|f||звезды||звездой"]),
+    ("🔭", ["telescope", "telescopio|m", "télescope|m", "Teleskop|n", "telescópio|m", "телескоп|m||телескопа||телескопом"]),
+    ("🛰️", ["satellite", "satélite|m", "satellite|m", "Satellit|m|||Satelliten", "satélite|m", "спутник|m||спутника||спутником"]),
+    ("🌌", ["galaxy", "galaxia|f", "galaxie|f", "Galaxie|f", "galáxia|f", "галактика|f||галактики||галактикой"]),
+    // Moon phases
+    ("🌑", ["new moon", "luna nueva|f", "nouvelle lune|f", "Neumond|m", "lua nova|f", "новолуние|n||новолуния||новолунием"]),
+    ("🌒", ["waxing crescent", "luna creciente|f", "premier croissant|m", "zunehmende Sichel|f|||zunehmenden Sichel", "lua crescente|f", "растущий серп|m||растущего серпа||растущим серпом"]),
+    ("🌓", ["first quarter", "cuarto creciente|m", "premier quartier|m", "erstes Viertel|n|||ersten Viertel", "quarto crescente|m", "первая четверть|f||первой четверти||первой четвертью"]),
+    ("🌔", ["waxing gibbous", "gibosa creciente|f", "gibbeuse croissante|f", "zunehmender Mond|m|||zunehmenden Mond", "gibosa crescente|f", "растущая луна|f||растущей луны||растущей луной"]),
+    ("🌕", ["full moon", "luna llena|f", "pleine lune|f", "Vollmond|m", "lua cheia|f", "полнолуние|n||полнолуния||полнолунием"]),
+    ("🌖", ["waning gibbous", "gibosa menguante|f", "gibbeuse décroissante|f", "abnehmender Mond|m|||abnehmenden Mond", "gibosa minguante|f", "убывающая луна|f||убывающей луны||убывающей луной"]),
+    ("🌗", ["last quarter", "cuarto menguante|m", "dernier quartier|m", "letztes Viertel|n|||letzten Viertel", "quarto minguante|m", "последняя четверть|f||последней четверти||последней четвертью"]),
+    ("🌘", ["waning crescent", "luna menguante|f", "dernier croissant|m", "abnehmende Sichel|f|||abnehmenden Sichel", "lua minguante|f", "убывающий серп|m||убывающего серпа||убывающим серпом"]),
+    // Vegetables
+    ("🥕", ["carrot", "zanahoria|f", "carotte|f", "Karotte|f", "cenoura|f", "морковь|f||моркови||морковью"]),
+    ("🌽", ["corn", "maíz|m", "maïs|m", "Mais|m", "milho|m", "кукуруза|f||кукурузы||кукурузой"]),
+    ("🥦", ["broccoli", "brócoli|m", "brocoli|m", "Brokkoli|m", "brócolis|m", "брокколи|f"]),
+    ("🍅", ["tomato", "tomate|m", "tomate|f", "Tomate|f", "tomate|m", "помидор|m||помидора||помидором"]),
+    ("🥔", ["potato", "patata|f", "pomme de terre|f", "Kartoffel|f", "batata|f", "картофель|m||картофеля||картофелем"]),
+    ("🍆", ["aubergine", "berenjena|f", "aubergine|f'", "Aubergine|f", "berinjela|f", "баклажан|m||баклажана||баклажаном"]),
+    ("🥒", ["cucumber", "pepino|m", "concombre|m", "Gurke|f", "pepino|m", "огурец|m||огурца||огурцом"]),
+    ("🧅", ["onion", "cebolla|f", "oignon|m'", "Zwiebel|f", "cebola|f", "лук|m||лука||луком"]),
+    // Drinks
+    ("☕", ["coffee", "café|m", "café|m", "Kaffee|m", "café|m", "кофе|m"]),
+    ("🍵", ["tea", "té|m", "thé|m", "Tee|m", "chá|m", "чай|m||чая||чаем"]),
+    ("🥛", ["milk", "leche|f", "lait|m", "Milch|f", "leite|m", "молоко|n||молока||молоком"]),
+    ("🧃", ["juice", "zumo|m", "jus|m", "Saft|m", "suco|m", "сок|m||сока||соком"]),
+    ("🥤", ["soda", "refresco|m", "soda|m", "Limonade|f", "refrigerante|m", "газировка|f||газировки||газировкой"]),
+    ("🧋", ["bubble tea", "té de burbujas|m", "thé aux perles|m", "Bubble Tea|m", "chá de bolhas|m", "бабл-ти|m"]),
+    ("🍹", ["tropical drink", "cóctel tropical|m", "cocktail tropical|m", "Cocktail|m", "coquetel tropical|m", "коктейль|m||коктейля||коктейлем"]),
+    ("🥥", ["coconut", "coco|m", "noix de coco|f", "Kokosnuss|f", "coco|m", "кокос|m||кокоса||кокосом"]),
+    // Desserts
+    ("🍰", ["cake", "tarta|f", "gâteau|m", "Kuchen|m", "bolo|m", "торт|m||торта||тортом"]),
+    ("🍦", ["ice cream", "helado|m", "glace|f", "Eis|n", "sorvete|m", "мороженое|n||мороженого||мороженым"]),
+    ("🍫", ["chocolate", "chocolate|m", "chocolat|m", "Schokolade|f", "chocolate|m", "шоколад|m||шоколада||шоколадом"]),
+    ("🍩", ["donut", "rosquilla|f", "beignet|m", "Donut|m", "rosquinha|f", "пончик|m||пончика||пончиком"]),
+    ("🧁", ["cupcake", "magdalena|f", "cupcake|m", "Cupcake|m", "cupcake|m", "капкейк|m||капкейка||капкейком"]),
+    ("🥧", ["pie", "pastel|m", "tarte|f", "Obstkuchen|m", "torta|f", "пирог|m||пирога||пирогом"]),
+    ("🍪", ["cookie", "galleta|f", "biscuit|m", "Keks|m", "biscoito|m", "печенье|n||печенья||печеньем"]),
+    ("🍭", ["lollipop", "piruleta|f", "sucette|f", "Lutscher|m", "pirulito|m", "леденец|m||леденца||леденцом"]),
+    // Breakfast
+    ("🍳", ["fried egg", "huevo frito|m", "œuf au plat|m'", "Spiegelei|n", "ovo frito|m", "яичница|f||яичницы||яичницей"]),
+    ("🥓", ["bacon", "beicon|m", "bacon|m", "Speck|m", "bacon|m", "бекон|m||бекона||беконом"]),
+    ("🥞", ["pancake", "tortita|f", "crêpe|f", "Pfannkuchen|m", "panqueca|f", "блин|m||блина||блином"]),
+    ("🧇", ["waffle", "gofre|m", "gaufre|f", "Waffel|f", "waffle|m", "вафля|f||вафли||вафлей"]),
+    ("🥐", ["croissant", "cruasán|m", "croissant|m", "Croissant|n", "croissant|m", "круассан|m||круассана||круассаном"]),
+    ("🥯", ["bagel", "bagel|m", "bagel|m", "Bagel|m", "bagel|m", "бейгл|m||бейгла||бейглом"]),
+    ("🥣", ["bowl of cereal", "cuenco de cereales|m", "bol de céréales|m", "Müsli|n", "tigela de cereal|f", "каша|f||каши||кашей"]),
+    ("🍯", ["honey", "miel|f", "miel|m", "Honig|m", "mel|m", "мёд|m||мёда||мёдом"]),
+    // Handheld food
+    ("🌭", ["hot dog", "perrito caliente|m", "hot-dog|m", "Hotdog|m", "cachorro-quente|m", "хот-дог|m||хот-дога||хот-догом"]),
+    ("🌮", ["taco", "taco|m", "taco|m", "Taco|m", "taco|m", "тако|n"]),
+    ("🌯", ["burrito", "burrito|m", "burrito|m", "Burrito|m", "burrito|m", "буррито|n"]),
+    ("🥪", ["sandwich", "sándwich|m", "sandwich|m", "Sandwich|n", "sanduíche|m", "сэндвич|m||сэндвича||сэндвичем"]),
+    ("🥙", ["kebab", "kebab|m", "kebab|m", "Döner|m", "kebab|m", "шаурма|f||шаурмы||шаурмой"]),
+    ("🥨", ["pretzel", "pretzel|m", "bretzel|m", "Brezel|f", "pretzel|m", "крендель|m||кренделя||кренделем"]),
+    ("🥟", ["dumpling", "empanadilla|f", "chausson|m", "Teigtasche|f", "pastel|m", "пирожок|m||пирожка||пирожком"]),
+    ("🍙", ["rice ball", "bola de arroz|f", "boulette de riz|f", "Reisball|m", "bolinho de arroz|m", "рисовый шарик|m||рисового шарика||рисовым шариком"]),
+    // Sports
+    ("⚽", ["soccer ball", "balón de fútbol|m", "ballon de football|m", "Fußball|m", "bola de futebol|f", "футбольный мяч|m||футбольного мяча||футбольным мячом"]),
+    ("🏀", ["basketball", "balón de baloncesto|m", "ballon de basket|m", "Basketball|m", "bola de basquete|f", "баскетбольный мяч|m||баскетбольного мяча||баскетбольным мячом"]),
+    ("🏈", ["football", "balón de fútbol americano|m", "ballon de football américain|m", "Football|m", "bola de futebol americano|f", "мяч для американского футбола|m||мяча для американского футбола||мячом для американского футбола"]),
+    ("⚾", ["baseball", "pelota de béisbol|f", "balle de baseball|f", "Baseball|m", "bola de beisebol|f", "бейсбольный мяч|m||бейсбольного мяча||бейсбольным мячом"]),
+    ("🎾", ["tennis ball", "pelota de tenis|f", "balle de tennis|f", "Tennisball|m", "bola de tênis|f", "теннисный мяч|m||теннисного мяча||теннисным мячом"]),
+    ("🏐", ["volleyball", "balón de voleibol|m", "ballon de volley|m", "Volleyball|m", "bola de vôlei|f", "волейбольный мяч|m||волейбольного мяча||волейбольным мячом"]),
+    ("🏉", ["rugby ball", "balón de rugby|m", "ballon de rugby|m", "Rugbyball|m", "bola de rugby|f", "мяч для регби|m||мяча для регби||мячом для регби"]),
+    ("🏓", ["ping-pong ball", "pelota de ping-pong|f", "balle de ping-pong|f", "Tischtennisball|m", "bola de pingue-pongue|f", "мяч для пинг-понга|m||мяча для пинг-понга||мячом для пинг-понга"]),
+    // Music
+    ("🎸", ["guitar", "guitarra|f", "guitare|f", "Gitarre|f", "guitarra|f", "гитара|f||гитары||гитарой"]),
+    ("🎹", ["piano", "piano|m", "piano|m", "Klavier|n", "piano|m", "пианино|n"]),
+    ("🥁", ["drum", "tambor|m", "tambour|m", "Trommel|f", "tambor|m", "барабан|m||барабана||барабаном"]),
+    ("🎺", ["trumpet", "trompeta|f", "trompette|f", "Trompete|f", "trompete|f", "труба|f||трубы||трубой"]),
+    ("🎻", ["violin", "violín|m", "violon|m", "Geige|f", "violino|m", "скрипка|f||скрипки||скрипкой"]),
+    ("🎷", ["saxophone", "saxofón|m", "saxophone|m", "Saxophon|n", "saxofone|m", "саксофон|m||саксофона||саксофоном"]),
+    ("🎤", ["microphone", "micrófono|m", "microphone|m", "Mikrofon|n", "microfone|m", "микрофон|m||микрофона||микрофоном"]),
+    ("🎵", ["musical note", "nota musical|f", "note de musique|f", "Note|f", "nota musical|f", "нота|f||ноты||нотой"]),
+    // Technology
+    ("💻", ["laptop", "portátil|m", "ordinateur portable|m'", "Laptop|m", "notebook|m", "ноутбук|m||ноутбука||ноутбуком"]),
+    ("📱", ["phone", "teléfono|m", "téléphone|m", "Handy|n", "celular|m", "телефон|m||телефона||телефоном"]),
+    ("⌨️", ["keyboard", "teclado|m", "clavier|m", "Tastatur|f", "teclado|m", "клавиатура|f||клавиатуры||клавиатурой"]),
+    ("🖱️", ["computer mouse", "ratón|m", "souris d'ordinateur|f", "Computermaus|f", "mouse|m", "компьютерная мышь|f||компьютерной мыши||компьютерной мышью"]),
+    ("🎮", ["game controller", "mando|m", "manette|f", "Controller|m", "controle|m", "геймпад|m||геймпада||геймпадом"]),
+    ("📷", ["camera", "cámara|f", "appareil photo|m'", "Kamera|f", "câmera|f", "фотоаппарат|m||фотоаппарата||фотоаппаратом"]),
+    ("🔋", ["battery", "batería|f", "pile|f", "Batterie|f", "bateria|f", "батарейка|f||батарейки||батарейкой"]),
+    ("🤖", ["robot", "robot|m", "robot|m", "Roboter|m", "robô|m", "робот|m||робота||роботом"]),
+    // Health
+    ("💊", ["pill", "pastilla|f", "pilule|f", "Tablette|f", "comprimido|m", "таблетка|f||таблетки||таблеткой"]),
+    ("💉", ["syringe", "jeringa|f", "seringue|f", "Spritze|f", "seringa|f", "шприц|m||шприца||шприцем"]),
+    ("🩺", ["stethoscope", "estetoscopio|m", "stéthoscope|m", "Stethoskop|n", "estetoscópio|m", "стетоскоп|m||стетоскопа||стетоскопом"]),
+    ("🩹", ["bandage", "tirita|f", "pansement|m", "Pflaster|n", "curativo|m", "пластырь|m||пластыря||пластырем"]),
+    ("🌡️", ["thermometer", "termómetro|m", "thermomètre|m", "Thermometer|n", "termômetro|m", "термометр|m||термометра||термометром"]),
+    ("🦷", ["tooth", "diente|m", "dent|f", "Zahn|m", "dente|m", "зуб|m||зуба||зубом"]),
+    ("🦴", ["bone", "hueso|m", "os|m'", "Knochen|m", "osso|m", "кость|f||кости||костью"]),
+    ("❤️", ["heart", "corazón|m", "cœur|m", "Herz|n|||Herzen", "coração|m", "сердце|n||сердца||сердцем"]),
 ];
 
-fn emoji_family(id: &str, rows: &[EmojiRow]) -> Family {
-    family(
-        id,
-        rows.iter()
-            .map(|(glyph, specs)| TileDef {
-                art: Art::Emoji((*glyph).to_string()),
-                names: names_of(specs),
-            })
-            .collect(),
-    )
+/// The themed emoji sets, in the order a player sees them. Each is one family
+/// of eight, and a player turns each on or off by itself.
+#[rustfmt::skip]
+const THEMES: &[(&str, [&str; 8])] = &[
+    ("animals", ["🐶", "🐱", "🐭", "🐰", "🦊", "🐻", "🐼", "🐸"]),
+    ("fruit", ["🍎", "🍌", "🍇", "🍓", "🍊", "🍐", "🍒", "🍍"]),
+    ("food", ["🍕", "🍔", "🍞", "🧀", "🍝", "🥗", "🍣", "🍲"]),
+    ("vehicles", ["🚗", "🚲", "✈️", "🚂", "⛵", "🚀", "🚌", "🛵"]),
+    ("plants", ["🌳", "🌸", "🍄", "🌵", "🌻", "🍀", "🌴", "🌷"]),
+    ("weather", ["☀️", "☁️", "🌧️", "⛈️", "❄️", "🌈", "🌪️", "💨"]),
+    ("objects", ["📚", "🔑", "🎈", "🏆", "💡", "✏️", "⏰", "🧸"]),
+    ("sea", ["🪼", "🐟", "🐙", "🐢", "🐬", "🦀", "🦈", "🐳"]),
+    ("clothes", ["👕", "👖", "🧢", "👟", "🧦", "🧤", "👒", "🧣"]),
+    ("weapons", ["🗡️", "🏹", "⚔️", "🛡️", "💣", "🔱", "🪃", "🔫"]),
+    ("birds", ["🦆", "🦉", "🦜", "🦩", "🐧", "🦚", "🦢", "🕊️"]),
+    ("occupations", [FIREFIGHTER, COOK, ASTRONAUT, DOCTOR, FARMER, TEACHER, MECHANIC, ARTIST]),
+    ("flags", [FLAG_JAPAN, FLAG_BRAZIL, FLAG_FRANCE, FLAG_GERMANY, FLAG_CANADA, FLAG_ITALY, FLAG_MEXICO, FLAG_INDIA]),
+    ("bugs", ["🦋", "🐝", "🐞", "🐜", "🕷️", "🐛", "🦗", "🦂"]),
+    ("farm", ["🐄", "🐖", "🐑", "🐔", "🐐", "🐴", "🦆", "🦃"]),
+    ("wildlife", ["🦁", "🐯", "🐘", "🦒", "🦓", "🦍", "🐺", "🦘"]),
+    ("ungulates", ["🐴", "🦌", "🐪", "🦙", "🦒", "🦓", "🦏", "🐗"]),
+    ("herbivores", ["🐘", "🦒", "🦓", "🐄", "🐑", "🦌", "🐰", "🐼"]),
+    ("carnivores", ["🦁", "🐯", "🐺", "🦈", "🐊", "🐍", "🐆", "🦉"]),
+    ("mythical", ["🦄", "🧟", "🧞", "🦧", "🐉", "🧜", PHOENIX, "🧚"]),
+    ("halloween", ["🎃", "👻", "🦇", "🕸️", "💀", "🍬", "🧹", "🕯️"]),
+    ("christmas", ["🎄", "🎅", "🧝", "⛄", "🎁", "🔔", "🦌", "🌟"]),
+    ("winter", ["🛷", "⛸️", "⛷️", "🏂", "🏔️", "🧊", "🌲", "🐧"]),
+    ("astronomy", ["☀️", "🌍", "🪐", "☄️", "⭐", "🔭", "🛰️", "🌌"]),
+    ("moon-phases", ["🌑", "🌒", "🌓", "🌔", "🌕", "🌖", "🌗", "🌘"]),
+    ("vegetables", ["🥕", "🌽", "🥦", "🍅", "🥔", "🍆", "🥒", "🧅"]),
+    ("drinks", ["☕", "🍵", "🥛", "🧃", "🥤", "🧋", "🍹", "🥥"]),
+    ("desserts", ["🍰", "🍦", "🍫", "🍩", "🧁", "🥧", "🍪", "🍭"]),
+    ("breakfast", ["🍳", "🥓", "🥞", "🧇", "🥐", "🥯", "🥣", "🍯"]),
+    ("handheld", ["🌭", "🌮", "🌯", "🥪", "🥙", "🥨", "🥟", "🍙"]),
+    ("sports", ["⚽", "🏀", "🏈", "⚾", "🎾", "🏐", "🏉", "🏓"]),
+    ("music", ["🎸", "🎹", "🥁", "🎺", "🎻", "🎷", "🎤", "🎵"]),
+    ("technology", ["💻", "📱", "⌨️", "🖱️", "🎮", "📷", "🔋", "🤖"]),
+    ("health", ["💊", "💉", "🩺", "🩹", "🌡️", "🦷", "🦴", "❤️"]),
+];
+
+fn emoji_tile(glyph: &str) -> Option<TileDef> {
+    EMOJI
+        .iter()
+        .find(|(g, _)| *g == glyph)
+        .map(|(g, specs)| TileDef {
+            art: Art::Emoji((*g).to_string()),
+            names: names_of(specs),
+        })
 }
 
-/// The emoji tile set.
-pub(crate) fn emoji_set() -> TileSet {
-    TileSet {
-        version: SCHEMA_VERSION,
-        id: "emoji".to_string(),
-        families: vec![
-            emoji_family("animals", &ANIMALS),
-            emoji_family("fruit", &FRUIT),
-            emoji_family("food", &FOOD),
-            emoji_family("vehicles", &VEHICLES),
-            emoji_family("nature", &NATURE),
-            emoji_family("objects", &OBJECTS),
-            emoji_family("sea", &SEA),
-            emoji_family("clothes", &CLOTHES),
-        ],
-    }
+/// The emoji tile sets: one per theme, each a single family.
+pub(crate) fn emoji_sets() -> Vec<TileSet> {
+    THEMES
+        .iter()
+        .map(|(id, glyphs)| TileSet {
+            version: SCHEMA_VERSION,
+            id: (*id).to_string(),
+            families: vec![family(
+                id,
+                glyphs.iter().filter_map(|g| emoji_tile(g)).collect(),
+            )],
+        })
+        .collect()
 }
 
 /// A shape and its noun in every language, as name specs.

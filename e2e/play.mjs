@@ -422,18 +422,64 @@ await check('the clue view is remembered', async (page) => {
 
 await check('tile set choices persist and decide which families are drawn', async (page) => {
   await openData(page);
-  await page.locator('#ts-emoji').uncheck();
+  // Every set starts on; "Clear all" then one pick leaves just that one.
+  assert.ok((await page.locator('.tilesets input:checked').count()) > 30);
+  await page.locator('#ts-none').click();
+  assert.equal(await page.locator('.tilesets input:checked').count(), 0);
+  await page.locator('#ts-shapes').check();
   await openData(page);
-  assert.equal(await page.locator('#ts-emoji').isChecked(), false);
+  assert.equal(await page.locator('#ts-shapes').isChecked(), true);
+  assert.equal(await page.locator('#ts-music').isChecked(), false);
   await page.fill('#categories', '4');
   await page.getByRole('button', { name: 'Start' }).click();
   await page.waitForSelector('[role=grid]');
   const heads = await page.locator('.rowhead').allTextContents();
   assert.ok(heads.length === 4 && heads.every((h) => h.endsWith('shapes')), heads.join());
+  // Picking themes by name draws exactly those.
   await openData(page);
   await page.locator('#ts-shapes').uncheck();
+  for (const id of ['music', 'sports', 'health']) await page.locator(`#ts-${id}`).check();
+  await page.fill('#categories', '3');
+  await page.getByRole('button', { name: 'Start' }).click();
+  await page.waitForSelector('[role=grid]');
+  const themed = (await page.locator('.rowhead').allTextContents()).join('|');
+  for (const word of ['Music', 'Sports', 'Health']) assert.ok(themed.includes(word), themed);
+  // With no set on, there is nothing to draw.
+  await openData(page);
+  await page.locator('#ts-none').click();
   await page.getByRole('button', { name: 'Start' }).click();
   await page.getByText(/Enable more tile sets/).waitFor();
+});
+
+await check('sets that share an emoji are never on one board, so they cannot fill it together', async (page) => {
+  await openData(page);
+  await page.locator('#ts-none').click();
+  for (const id of ['farm', 'ungulates', 'herbivores']) await page.locator(`#ts-${id}`).check();
+  await page.fill('#categories', '3');
+  await page.getByRole('button', { name: 'Start' }).click();
+  await page.getByText(/can be played together/).waitFor();
+  // Adding sets that share nothing with them makes a board possible.
+  await page.locator('#ts-music').check();
+  await page.locator('#ts-sports').check();
+  await page.getByRole('button', { name: 'Start' }).click();
+  await page.waitForSelector('[role=grid]');
+  const heads = (await page.locator('.rowhead').allTextContents()).join('|');
+  const overlapping = ['Farm animals', 'Ungulates', 'Herbivores'].filter((n) => heads.includes(n));
+  assert.ok(overlapping.length <= 1, heads);
+});
+
+await check('the new sets are offered, and jellyfish turns up even in the smallest sea boards', async (page) => {
+  await openData(page);
+  const wanted = ['plants', 'weather', 'weapons', 'birds', 'occupations', 'flags', 'bugs', 'farm', 'wildlife', 'ungulates', 'herbivores', 'carnivores', 'mythical', 'halloween', 'christmas', 'winter', 'astronomy', 'moon-phases', 'vegetables', 'drinks', 'desserts', 'breakfast', 'handheld', 'sports', 'music', 'technology', 'health'];
+  for (const id of wanted) assert.equal(await page.locator(`#ts-${id}`).count(), 1, id);
+  assert.equal(await page.locator('#ts-nature').count(), 0);
+  await page.locator('#ts-none').click();
+  for (const id of ['sea', 'music', 'sports']) await page.locator(`#ts-${id}`).check();
+  await page.fill('#categories', '3');
+  await page.fill('#positions', '4');
+  await page.getByRole('button', { name: 'Start' }).click();
+  await page.waitForSelector('[role=grid]');
+  assert.ok((await page.content()).includes('🪼'));
 });
 
 await check('export and import round trip, and a bad file changes nothing', async (page) => {
@@ -967,13 +1013,13 @@ await check('the first warning brings its own tip, which can be dismissed for go
 await check('export, wipe, then import brings everything back', async (page) => {
   await openData(page);
   await page.locator('#frozen').check();
-  await page.locator('#ts-emoji').uncheck();
+  await page.locator('#ts-music').uncheck();
   const href = await page.locator('#download').getAttribute('href');
   const exported = decodeURIComponent(href.split(',')[1]);
   await page.locator('#erase').click();
   await page.getByText('Your data was erased from this device.').waitFor();
   assert.equal(await page.locator('#frozen').isChecked(), false);
-  assert.equal(await page.locator('#ts-emoji').isChecked(), true);
+  assert.equal(await page.locator('#ts-music').isChecked(), true);
   // Storage is empty; the export alone restores the player's choices.
   assert.equal(await page.evaluate(() => localStorage.getItem('zebra.player')), null);
   await page.fill('#import-text', exported);
@@ -982,7 +1028,7 @@ await check('export, wipe, then import brings everything back', async (page) => 
   await page.locator('#import-apply').click();
   await page.getByText('Your data was replaced.').waitFor();
   assert.equal(await page.locator('#frozen').isChecked(), true);
-  assert.equal(await page.locator('#ts-emoji').isChecked(), false);
+  assert.equal(await page.locator('#ts-music').isChecked(), false);
   // The erase button says what it cannot reach.
   assert.match(await page.locator('#data').textContent(), /cannot reach files you exported/);
 });
