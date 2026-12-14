@@ -75,7 +75,6 @@ table.solution { border-collapse: collapse; } table.solution td, table.solution 
 .clue .tile.mid, .example .tile.mid { border: 3px solid var(--fg); }
 .clue .arrow, .example .arrow { width: 2.25rem; height: 1rem; stroke: var(--fg); fill: var(--fg); stroke-width: 2; }
 .clue .tag { font-size: 0.75rem; color: var(--muted); }
-.clue[data-used="true"] { opacity: 0.6; }
 .clue[data-used="true"] .words { text-decoration: line-through; }
 .clue[data-broken="true"] { border-style: dashed; border-width: 4px; outline: 3px solid var(--bad); }
 .clue .flag { font-weight: 700; color: var(--bad); }
