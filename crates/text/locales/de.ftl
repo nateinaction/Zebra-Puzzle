@@ -1,0 +1,202 @@
+# Deutsch. Jeder Satz des Spiels wird aus dieser Datei gebaut.
+# Der Artikel richtet sich nach Genus und Fall des Namens: $nom ist die Form nach
+# dem bestimmten Artikel, $dat die Form im Dativ (neben dem Bären).
+
+title = Zebrarätsel
+
+tile-subject =
+    { $g ->
+        [f] Die { $nom }
+        [n] Das { $nom }
+       *[m] Der { $nom }
+    }
+tile-def =
+    { $g ->
+        [f] die { $nom }
+        [n] das { $nom }
+       *[m] der { $nom }
+    }
+tile-of =
+    { $g ->
+        [f] der { $dat }
+       *[m] dem { $dat }
+    }
+tile-dat =
+    { $g ->
+        [f] der { $dat }
+       *[m] dem { $dat }
+    }
+
+clue-near = { $a } ist neben { $b_dat }.
+clue-directional = { $a } ist irgendwo links von { $b_dat }.
+clue-directional-turned = { $a } ist irgendwo oberhalb von { $b_dat }.
+clue-vertical = { $a } ist in derselben Position wie { $b }.
+clue-between = { $a } ist direkt zwischen { $b_dat } und { $c_dat }.
+clue-open = { $a } ist in Position { $position }.
+
+warning-broken = Dieser Zug verletzt diesen Hinweis: { $clue }
+warning-unknown = Dieser Zug ist nicht richtig.
+won = Du hast es gelöst.
+lost = Das Rätsel ist verloren. Die Lösung wird angezeigt.
+lost-stuck = Ein Feld hat keine Kandidaten mehr, das Rätsel kann also nicht mehr gelöst werden.
+failure-warning-only = Vor falschen Zügen warnen
+failure-loss-on-fail = Ein falscher Zug verliert das Rätsel
+failure-quiet = Nur prüfen, wenn das Brett voll ist
+
+family-animals = Tiere
+family-fruit = Obst
+family-food = Essen
+family-vehicles = Fahrzeuge
+family-nature = Natur
+family-objects = Gegenstände
+family-sea = Meeresleben
+family-clothes = Kleidung
+family-red = Rote Formen
+family-blue = Blaue Formen
+family-green = Grüne Formen
+family-orange = Orange Formen
+family-purple = Violette Formen
+family-yellow = Gelbe Formen
+
+board-label = Brett
+cell-answered = { $family }, Position { $position }: { $tile }.
+cell-given = { $family }, Position { $position }: { $tile }, offener Hinweis.
+cell-open = { $family }, Position { $position }: { $count } Kandidaten.
+cell-detail = Kandidaten: { $tiles }. Zutreffende Hinweise: { $clues }.
+cell-detail-none = Keine Kandidaten mehr.
+candidate-open = { $tile }, Kandidat
+candidate-hidden = { $tile }, ausgeblendet
+candidate-ruled-out = { $tile }, anderswo in dieser Kategorie verwendet
+announce-chosen = { $tile } gewählt für { $family }, Position { $position }.
+announce-hidden = { $tile } ausgeblendet.
+announce-restored = { $tile } wiederhergestellt.
+announce-cleared = Position { $position } von { $family } geleert.
+announce-refused = Nichts hat sich geändert.
+action-choose = Wählen
+action-hide = Ausblenden
+action-restore = Wiederherstellen
+action-clear = Leeren
+action-close = Schließen
+new-puzzle = Neues Rätsel
+clues-heading = Hinweise
+solution-heading = Lösung
+puzzle-code = Rätselcode
+
+clue-kind-near = Neben
+clue-kind-directional = Links von
+clue-kind-directional-turned = Oberhalb von
+clue-kind-vertical = Gleiche Position
+clue-kind-between = Zwischen
+clue-kind-open = Offener Hinweis
+clue-view-label = Anzeige der Hinweise
+clue-view-pictures = Bilder
+clue-view-words = Wörter
+clue-cross-out = Durchstreichen
+clue-uncross = Streichung aufheben
+clue-highlight = Hervorheben
+clue-unhighlight = Hervorhebung entfernen
+clue-used = durchgestrichen
+clue-broken = verletzt
+
+setup-heading = Neues Rätsel
+setup-size = Brettgröße
+setup-categories = Kategorien
+setup-positions = Positionen
+setup-open = Offene Hinweise
+setup-open-help = Hinweise, die gleich am Anfang zeigen, wohin eine Kachel gehört. Weniger offene Hinweise machen das Rätsel schwerer. Höchstens { $max } bei dieser Brettgröße.
+setup-preset-label = Anzahl der offenen Hinweise eintragen
+setup-preset-many = Viele
+setup-preset-some = Einige
+setup-preset-none = Keine
+setup-failure = Wenn du einen falschen Zug machst
+setup-failure-note = Das ändert sich nicht mehr, sobald das Rätsel begonnen hat.
+failure-warning-only-help = Der Zug wird abgelehnt und eine Warnung nennt den Hinweis, den er verletzt. Du kannst weiterspielen.
+failure-loss-on-fail-help = Der erste falsche Zug beendet das Rätsel als Niederlage, und die Lösung wird angezeigt.
+failure-quiet-help = Es wird nichts geprüft, bis das Brett voll ist. Dann ist es ein Sieg oder eine Niederlage.
+setup-start = Starten
+setup-error-number = Bitte gib ganze Zahlen für die Größe und die offenen Hinweise ein.
+setup-error-too-few-categories = Ein Brett braucht mindestens { $min } Kategorien.
+setup-error-too-few-positions = Ein Brett braucht mindestens { $min } Positionen.
+setup-error-too-large = Ein Brett kann höchstens { $max } Kategorien und { $max } Positionen haben.
+setup-error-too-many-open = Bei dieser Brettgröße passen höchstens { $max } offene Hinweise.
+setup-error-no-puzzle = Mit diesen Einstellungen wurde kein Rätsel gefunden. Versuche weniger offene Hinweise.
+setup-error-internal = Beim Erstellen des Rätsels ist etwas schiefgelaufen. Bitte versuche andere Einstellungen.
+
+data-heading = Deine Daten
+data-local-only = Deine Daten werden nur auf diesem Gerät in deinem Browser gespeichert. Es wird nichts irgendwohin gesendet. Wenn du die Browserdaten löschst, werden sie gelöscht.
+data-totals = Summen
+data-totals-empty = Noch keine beendeten Rätsel. Abgebrochene Rätsel zählen nicht.
+data-totals-row = { $kind }: { $wins } gewonnen, { $losses } verloren
+data-difficulty = Startschwierigkeit
+data-frozen = Meine Startanzahl offener Hinweise beibehalten
+data-tilesets = Kachelsätze
+tileset-emoji = Emojis
+tileset-shapes = Farbige Formen
+data-export = Exportieren
+data-export-download = Deine Daten herunterladen
+data-export-note = Eine Datei mit jedem Abschnitt und seiner Version.
+data-import = Importieren
+data-import-label = Füge hier eine exportierte Datei ein
+data-import-preview = Vorschau
+data-import-apply = Meine Daten durch diese Datei ersetzen
+data-import-summary = Diese Datei enthält { $wins } Siege, { $losses } Niederlagen, { $sizes } gemerkte Brettgrößen, { $sets } Kachelsätze und { $tips } ausgeblendete Tipps. Wenn du sie anwendest, werden deine aktuellen Daten ersetzt.
+data-import-done = Deine Daten wurden ersetzt.
+data-error-malformed = Das ist keine gültige Datendatei: { $detail }
+data-error-format = Diese Datei ist keine Datendatei des Zebrarätsels.
+data-error-version = Diese Datei hat eine neuere oder unbekannte Version des Abschnitts { $section }.
+data-error-invalid = Diese Datei enthält einen nicht erlaubten Wert: { $detail }
+data-erase = Alle meine Daten löschen
+data-erased = Deine Daten wurden von diesem Gerät gelöscht. Dateien, die du exportiert hast, und Kopien anderer bleiben unberührt.
+data-notice-unavailable = Dein Browser erlaubt dieser Seite nicht, Daten zu speichern, deshalb werden deine Einstellungen und Summen nicht behalten.
+data-notice-unreadable = Gespeicherte Daten konnten nicht gelesen werden, deshalb werden die Standardwerte verwendet. Eine Datei zu importieren oder ein Rätsel zu beenden ersetzt sie.
+data-notice-save-failed = Deine Daten konnten auf diesem Gerät nicht gespeichert werden.
+setup-error-tiles = Aktiviere mehr Kachelsätze: Dieses Brett braucht { $needed } Familien und { $available } sind aktiviert.
+
+menu-label = Menü
+menu-settings = Einstellungen
+settings-title = Einstellungen
+theme-label = Design
+theme-system = Wie mein Gerät
+theme-light = Hell
+theme-dark = Dunkel
+language-label = Sprache
+
+sound-label = Ton
+volume-label = Lautstärke
+
+help-open = Spielanleitung
+help-label = Hilfe: { $topic }
+help-close = Schließen
+help-example = Beispiel
+help-for-example = Zum Beispiel:
+help-position-line = { $tile }: Position { $position }
+help-page-title = Spielanleitung
+back-to-puzzle = Zurück zum Rätsel
+teach-goal-title = Das Ziel
+teach-goal-text = Platziere jede Kachel so, dass jede Kategorie jede Kachel genau einmal enthält, und finde mit Hilfe der Hinweise heraus, wohin jede gehört.
+teach-goal-example = Ein gelöstes Brett enthält jede Kachel genau einmal in jeder Kategorie, und alle Hinweise stimmen.
+teach-board-title = Das Brett benutzen
+teach-board-text = Tippe auf eine Kachel in einem Feld, um sie für dieses Feld zu wählen oder auszublenden; tippe erneut, um das rückgängig zu machen.
+teach-board-example = Hier ist eine Kachel in einem Feld gewählt, und der Rest ihrer Kategorie ist noch offen.
+teach-near-title = Neben
+teach-near-text = Zwei Kacheln stehen auf benachbarten Positionen, in beliebiger Reihenfolge.
+teach-directional-title = Links von
+teach-directional-text = Eine Kachel ist irgendwo links von der anderen, nicht unbedingt direkt daneben.
+teach-directional-title-turned = Oberhalb von
+teach-directional-text-turned = Eine Kachel ist irgendwo oberhalb der anderen, nicht unbedingt direkt daneben.
+teach-vertical-title = Gleiche Position
+teach-vertical-text = Zwei Kacheln aus verschiedenen Kategorien stehen auf derselben Position, eine über der anderen.
+teach-vertical-text-turned = Zwei Kacheln aus verschiedenen Kategorien stehen auf derselben Position, nebeneinander.
+teach-between-title = Zwischen
+teach-between-text = Eine Kachel ist genau zwischen zwei anderen, je eine Position von jeder entfernt.
+teach-open-title = Offener Hinweis
+teach-open-text = Ein Hinweis, der von Anfang an zeigt, wohin eine Kachel gehört.
+teach-failure-title = Falsche Züge
+teach-failure-text = Du wählst beim Start eines Rätsels, was nach einem falschen Zug passiert, und das bleibt so, bis das Rätsel endet.
+teach-failure-example = Eine Warnung lehnt den Zug ab und zeigt auf den Hinweis, den er verletzt; eine Niederlage beendet das Rätsel beim ersten falschen Zug; im stillen Modus wird nur geprüft, wenn das Brett voll ist.
+note-first-board = Tipp: Tippe auf eine Kachel, um sie zu wählen oder auszublenden. Die ?-Schaltflächen erklären jeden Teil.
+note-first-warning = Eine Warnung bedeutet, dass dieser Zug einen Hinweis verletzen würde, und der Hinweis ist unten markiert. Es wurde nichts geändert.
+note-dismiss = Verstanden
+data-tips-reset = Tipps wieder anzeigen
+data-tips-reset-done = Die Tipps werden wieder angezeigt.
+data-erase-note = Das entfernt alles, was in diesem Browser gespeichert ist. Exportierte Dateien und anderswo gespeicherte Kopien sind davon nicht betroffen.

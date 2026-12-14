@@ -1,0 +1,186 @@
+# Русский. Каждая фраза игры строится из этого файла.
+# Артиклей нет, зато у названий есть падежи: $nom — именительный, $gen —
+# родительный (слева от кошки), $ins — творительный (рядом с кошкой).
+# Первая буква предложения становится заглавной в коде.
+# Сообщения о ходах не склоняются по роду: они безличные («Выбрано …»).
+
+title = Загадка зебры
+
+tile-subject = { $nom }
+tile-def = { $nom }
+tile-of = { $gen }
+tile-ins = { $ins }
+
+clue-near = { $a } рядом с { $b_ins }.
+clue-directional = { $a } где-то слева от { $b_of }.
+clue-directional-turned = { $a } где-то выше { $b_of }.
+clue-vertical = { $a } в той же позиции, что и { $b }.
+clue-between = { $a } точно между { $b_ins } и { $c_ins }.
+clue-open = { $a } в позиции { $position }.
+
+warning-broken = Этот ход нарушает подсказку: { $clue }
+warning-unknown = Этот ход неверен.
+won = Вы решили головоломку.
+lost = Головоломка проиграна. Показано решение.
+lost-stuck = В одной клетке не осталось кандидатов, поэтому головоломку уже нельзя завершить.
+failure-warning-only = Предупреждать о неверных ходах
+failure-loss-on-fail = Неверный ход проигрывает головоломку
+failure-quiet = Проверять, только когда поле заполнено
+
+family-animals = Животные
+family-fruit = Фрукты
+family-food = Еда
+family-vehicles = Транспорт
+family-nature = Природа
+family-objects = Предметы
+family-sea = Морские обитатели
+family-clothes = Одежда
+family-red = Красные фигуры
+family-blue = Синие фигуры
+family-green = Зелёные фигуры
+family-orange = Оранжевые фигуры
+family-purple = Фиолетовые фигуры
+family-yellow = Жёлтые фигуры
+
+board-label = Поле
+cell-answered = { $family }, позиция { $position }: { $tile }.
+cell-given = { $family }, позиция { $position }: { $tile }, открытая подсказка.
+cell-open = { $family }, позиция { $position }: кандидатов — { $count }.
+cell-detail = Кандидаты: { $tiles }. Подходящие подсказки: { $clues }.
+cell-detail-none = Кандидатов не осталось.
+candidate-open = { $tile }, кандидат
+candidate-hidden = { $tile }, скрыто
+candidate-ruled-out = { $tile }, уже использовано в другой позиции этой категории
+announce-chosen = Выбрано для { $family }, позиция { $position }: { $tile }.
+announce-hidden = Скрыто: { $tile }.
+announce-restored = Возвращено: { $tile }.
+announce-cleared = Позиция { $position } ({ $family }) очищена.
+announce-refused = Ничего не изменилось.
+action-choose = Выбрать
+action-hide = Скрыть
+action-restore = Вернуть
+action-clear = Очистить
+action-close = Закрыть
+new-puzzle = Новая головоломка
+clues-heading = Подсказки
+solution-heading = Решение
+puzzle-code = Код головоломки
+
+clue-kind-near = Рядом с
+clue-kind-directional = Слева от
+clue-kind-directional-turned = Выше
+clue-kind-vertical = Та же позиция
+clue-kind-between = Между
+clue-kind-open = Открытая подсказка
+clue-view-label = Вид подсказок
+clue-view-pictures = Картинки
+clue-view-words = Слова
+clue-cross-out = Зачеркнуть
+clue-uncross = Убрать зачёркивание
+clue-highlight = Выделить
+clue-unhighlight = Снять выделение
+clue-used = зачёркнута
+clue-broken = нарушена
+
+setup-heading = Новая головоломка
+setup-size = Размер поля
+setup-categories = Категории
+setup-positions = Позиции
+setup-open = Открытые подсказки
+setup-open-help = Подсказки, которые с самого начала показывают, куда ставится фишка. Чем меньше открытых подсказок, тем сложнее головоломка. Не более { $max } для этого размера поля.
+setup-preset-label = Заполнить число открытых подсказок
+setup-preset-many = Много
+setup-preset-some = Несколько
+setup-preset-none = Нет
+setup-failure = Когда вы делаете неверный ход
+setup-failure-note = Это нельзя изменить после начала головоломки.
+failure-warning-only-help = Ход отклоняется, а предупреждение называет подсказку, которую он нарушает. Можно играть дальше.
+failure-loss-on-fail-help = Первый неверный ход заканчивает головоломку поражением, и показывается решение.
+failure-quiet-help = Ничего не проверяется, пока поле не заполнено. Затем — победа или поражение.
+setup-start = Начать
+setup-error-number = Введите целые числа для размера и открытых подсказок.
+setup-error-too-few-categories = Для поля нужно не менее { $min } категорий.
+setup-error-too-few-positions = Для поля нужно не менее { $min } позиций.
+setup-error-too-large = В поле может быть не более { $max } категорий и { $max } позиций.
+setup-error-too-many-open = Для такого размера поля подходит не более { $max } открытых подсказок.
+setup-error-no-puzzle = Головоломка с такими настройками не найдена. Попробуйте меньше открытых подсказок.
+setup-error-internal = При создании головоломки что-то пошло не так. Попробуйте другие настройки.
+
+data-heading = Ваши данные
+data-local-only = Ваши данные хранятся только на этом устройстве, в вашем браузере. Ничего никуда не отправляется. Очистка данных браузера удаляет их.
+data-totals = Итоги
+data-totals-empty = Завершённых головоломок пока нет. Брошенные не учитываются.
+data-totals-row = { $kind }: побед — { $wins }, поражений — { $losses }
+data-difficulty = Начальная сложность
+data-frozen = Оставить моё начальное число открытых подсказок как есть
+data-tilesets = Наборы фишек
+tileset-emoji = Эмодзи
+tileset-shapes = Цветные фигуры
+data-export = Экспорт
+data-export-download = Скачать ваши данные
+data-export-note = Один файл со всеми разделами и их версиями.
+data-import = Импорт
+data-import-label = Вставьте сюда экспортированный файл
+data-import-preview = Предпросмотр
+data-import-apply = Заменить мои данные этим файлом
+data-import-summary = В этом файле: побед — { $wins }, поражений — { $losses }, запомненных размеров поля — { $sizes }, наборов фишек — { $sets }, скрытых советов — { $tips }. Применение заменит ваши текущие данные.
+data-import-done = Ваши данные заменены.
+data-error-malformed = Это недопустимый файл данных: { $detail }
+data-error-format = Этот файл не является файлом данных игры «Загадка зебры».
+data-error-version = В этом файле более новая или неизвестная версия раздела { $section }.
+data-error-invalid = В этом файле есть недопустимое значение: { $detail }
+data-erase = Стереть все мои данные
+data-erased = Ваши данные стёрты с этого устройства. Экспортированные вами файлы и чужие копии не затронуты.
+data-notice-unavailable = Браузер не позволяет этой странице хранить данные, поэтому ваши настройки и итоги не сохранятся.
+data-notice-unreadable = Сохранённые данные не удалось прочитать, поэтому используются значения по умолчанию. Импорт файла или завершение головоломки заменит их.
+data-notice-save-failed = Не удалось сохранить ваши данные на этом устройстве.
+setup-error-tiles = Включите больше наборов фишек: нужно семейств — { $needed }, включено — { $available }.
+
+menu-label = Меню
+menu-settings = Настройки
+settings-title = Настройки
+theme-label = Тема
+theme-system = Как на устройстве
+theme-light = Светлая
+theme-dark = Тёмная
+language-label = Язык
+
+sound-label = Звук
+volume-label = Громкость
+
+help-open = Как играть
+help-label = Справка: { $topic }
+help-close = Закрыть
+help-example = Пример
+help-for-example = Например:
+help-position-line = { $tile }: позиция { $position }
+help-page-title = Как играть
+back-to-puzzle = Назад к головоломке
+teach-goal-title = Цель
+teach-goal-text = Расставьте фишки так, чтобы в каждой категории каждая фишка встречалась ровно один раз, а подсказки помогут понять, куда ставится каждая.
+teach-goal-example = В решённой головоломке каждая фишка встречается ровно один раз в каждой категории, и все подсказки верны.
+teach-board-title = Как пользоваться полем
+teach-board-text = Коснитесь фишки внутри клетки, чтобы выбрать её для этой клетки или скрыть; коснитесь ещё раз, чтобы отменить.
+teach-board-example = Здесь в клетке выбрана одна фишка, а остальные в её категории ещё не определены.
+teach-near-title = Рядом с
+teach-near-text = Две фишки стоят на соседних позициях, в любом порядке.
+teach-directional-title = Слева от
+teach-directional-text = Одна фишка находится где-то слева от другой, не обязательно рядом.
+teach-directional-title-turned = Выше
+teach-directional-text-turned = Одна фишка находится где-то выше другой, не обязательно рядом.
+teach-vertical-title = Та же позиция
+teach-vertical-text = Две фишки из разных категорий стоят на одной позиции, одна над другой.
+teach-vertical-text-turned = Две фишки из разных категорий стоят на одной позиции, рядом друг с другом.
+teach-between-title = Между
+teach-between-text = Одна фишка стоит ровно между двумя другими, на расстоянии одной позиции от каждой.
+teach-open-title = Открытая подсказка
+teach-open-text = Подсказка, которая с самого начала показывает, куда ставится фишка.
+teach-failure-title = Неверные ходы
+teach-failure-text = Что произойдёт после неверного хода, вы выбираете в начале головоломки, и это не меняется до её конца.
+teach-failure-example = Предупреждение отклоняет ход и указывает на подсказку, которую он нарушает; поражение заканчивает головоломку на первом неверном ходе; в тихом режиме проверка идёт, только когда поле заполнено.
+note-first-board = Совет: коснитесь фишки, чтобы выбрать или скрыть её. Кнопки ? объясняют каждую часть.
+note-first-warning = Предупреждение значит, что этот ход нарушил бы подсказку; она отмечена ниже. Ничего не изменилось.
+note-dismiss = Понятно
+data-tips-reset = Снова показывать советы
+data-tips-reset-done = Советы будут показаны снова.
+data-erase-note = Это удалит всё, что хранится в этом браузере. Экспортированные файлы и копии в других местах не затрагиваются.

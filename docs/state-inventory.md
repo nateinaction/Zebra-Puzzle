@@ -14,7 +14,7 @@ style, a marker or a mark, not a color), **Color** or tone (never the only one),
 | State | Channels |
 |---|---|
 | Open cell | Text (accessible name "…: N candidates"), Shape (thin solid border, candidates shown), Announcement on detail request (`i`) |
-| Answered cell | Text (name "…: tile."), Shape (thick border, the tile and its name shown), Color (light blue fill), Announcement when chosen |
+| Answered cell | Text (name "…: tile."), Shape (thick border, the tile shown; its name is in the accessible name, not on screen), Color (light blue fill), Announcement when chosen |
 | Open clue (given) cell | Text (name "…: tile, open clue."), Shape (double border), Color (grey fill) |
 
 ## Candidates inside an open cell
@@ -29,26 +29,29 @@ style, a marker or a mark, not a color), **Color** or tone (never the only one),
 
 | State | Channels |
 |---|---|
-| Normal | Text (sentence as the name), Shape (picture with arrows), the kind's name as a tag, Color (tint per kind) |
-| Marked as used | Text (the word "used", button reads "Unmark"), Shape (a ✓ and a line through), `aria-pressed`, Color (dimmed) |
-| Named by a warning or a loss | Text (the word "broken"), Shape (thick dashed border and a ⚠), Announcement (the warning names the clue), Color (red outline) |
+| Normal | Text (sentence as the name), Shape (picture with arrows), the kind's name in the group heading, Color (tint per kind) |
+| Crossed out | Text (the word "used"; the clue popup button reads "Uncross"), Shape (a line through), Color (dimmed) |
+| Highlighted | Text (the clue popup button reads "Remove highlight"), Shape (a ring on the card and a ring and fill on its tiles on the board), Color (yellow fill) |
+| Popup open | Text (the popup is a dialog named by the clue's sentence), `aria-expanded` on the card |
+| Named by a warning or a loss | Text (the word "broken"), Shape (thick dashed border), Announcement (the warning names the clue), Color (red outline) |
 
 ## Outcomes and feedback
 
 | State | Channels |
 |---|---|
-| Warning (wrong move refused) | Text (message names the clue), Announcement, Sound (wrong cue), Color (red text), clue marked |
+| Warning (wrong move refused) | Text (a notification quotes the clue; the card says "broken"), Announcement, Sound (wrong cue), Color (red text), clue marked |
 | Win | Text ("You solved it."), Announcement, Sound (win cue), Color (green text) |
 | Loss | Text ("The puzzle is lost.", with the broken clue), Shape (the solution table appears), Announcement, Sound (loss cue), Color (red text) |
 | Storage notice | Text (a status paragraph), Color (red) |
 | First-sight tip | Text, Shape (bordered note with a "Got it" button) |
+| Play-by-play notification | Text (it drops in from the top for two seconds, and can be swiped away), Announcement (the same words go to the live region, which is the copy assistive technology reads), Shape (a ⚠ mark on a warning) |
 
 ## Controls
 
 | State | Channels |
 |---|---|
 | Focus | Shape (a 3 px outline), the browser's own focus order, Announcement where the page moves focus |
-| Pressed toggle (language, clue view, sound, used) | Text (the label), `aria-pressed` or `aria-checked`, Shape/Color (filled when on) |
+| Pressed toggle (language, clue view, sound) | Text (the label), `aria-pressed` or `aria-checked`, Shape/Color (filled when on) |
 | Disabled | `disabled` or `aria-disabled`, Shape (dimmed with the same label) |
 
 ## Sound cues

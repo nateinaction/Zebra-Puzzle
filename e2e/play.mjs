@@ -29,6 +29,33 @@ async function check(name, fn) {
 const settings = 'c=3&p=4&o=1&seed=11';
 const active = (page) => page.evaluate(() => document.activeElement?.id ?? '');
 
+// The settings page is reached through the hamburger menu; Back returns to the puzzle.
+async function openSettings(page) {
+  await page.locator('#menu-button').click();
+  await page.locator('#menu-settings').click();
+  await page.locator('#screen-back').waitFor();
+}
+async function closeSettings(page) {
+  await page.locator('#screen-back').click();
+}
+// Chooses how clues are shown (pictures or words), then returns to the puzzle.
+async function chooseClueView(page, view) {
+  await openSettings(page);
+  await page.locator(`#clue-view-${view}`).click();
+  await closeSettings(page);
+}
+// Chooses the interface language by its own name, then returns to the puzzle.
+async function chooseLanguage(page, name) {
+  await openSettings(page);
+  await page.getByRole('button', { name }).click();
+  await closeSettings(page);
+}
+// Opens the popup of a clue and presses one of its buttons.
+async function clueAction(page, clue, name) {
+  await clue.locator('.clue-btn').click();
+  await page.getByRole('dialog').getByRole('button', { name }).click();
+}
+
 // Reads the revealed solution as rows of tile names.
 async function solutionRows(page) {
   return page.$$eval('table.solution tr', (rows) =>
@@ -92,8 +119,8 @@ await check('warning-only refuses a wrong move and names a clue', async (page) =
   const wrong = rows[r].find((_, i) => i !== c);
   await cell.locator(`button[aria-label^="${wrong},"]`).click();
   await page.locator('#pop-primary').click();
-  await page.locator('p.message.warn').waitFor();
-  assert.match(await page.locator('p.message.warn').textContent(), /breaks clue \d+/);
+  await page.locator('.toast.warn').waitFor();
+  assert.match(await page.locator('.toast.warn').textContent(), /breaks this clue/);
   assert.equal(await page.locator(`#cell-${r}-${c}`).getAttribute('data-state'), 'open');
 });
 
@@ -139,35 +166,85 @@ await check('the page respects reduced motion and does not animate', async (page
   assert.equal(animated, 0);
 });
 
-await check('clues are grouped, drawn, switchable and can be marked as used', async (page) => {
+await check('clues are grouped, drawn and unnumbered, and the view is a setting', async (page) => {
   await page.goto(`${base}/?${settings}&failure=warning`);
   await page.waitForSelector('.clue');
   assert.ok((await page.locator('.clue-group').count()) >= 2);
   const names = await page.$$eval('.clue [role=img]', (els) => els.map((e) => e.getAttribute('aria-label')));
   assert.ok(names.length > 0 && names.every((n) => n && n.endsWith('.')));
-  // Pictures are the default view, and every card carries a text tag.
+  // Pictures are the default view. The group heading names the kind, so a card
+  // carries no kind label of its own, and no number.
   assert.equal(await page.locator('.clue .picture-wrap').first().isVisible(), true);
   assert.equal(await page.locator('.clue .words').first().isVisible(), false);
-  assert.ok((await page.locator('.clue .tag').first().textContent()).length > 0);
-  await page.getByRole('button', { name: 'Words' }).click();
+  assert.equal(await page.locator('.clue-group h3').first().isVisible(), true);
+  assert.equal(await page.locator('.clue .picture-wrap > .tag').count(), 0);
+  assert.equal(await page.locator('.clue .num').count(), 0);
+  // The Pictures and Words choice is not on the puzzle page.
+  assert.equal(await page.locator('.clue-panel').getByRole('button', { name: 'Words' }).count(), 0);
+  await chooseClueView(page, 'words');
   assert.equal(await page.locator('.clue .words').first().isVisible(), true);
   assert.equal(await page.locator('.clue .picture-wrap').first().isVisible(), false);
-  assert.equal(await page.getByRole('button', { name: 'Words' }).getAttribute('aria-pressed'), 'true');
-  // Marking as used is visible and keyboard operable.
-  const first = page.locator('.clue').first();
-  const button = first.locator('button.used');
-  await button.focus();
-  await page.keyboard.press('Enter');
-  assert.equal(await first.getAttribute('data-used'), 'true');
-  assert.equal(await button.getAttribute('aria-pressed'), 'true');
-  await page.keyboard.press('Enter');
-  assert.equal(await first.getAttribute('data-used'), 'false');
+  await openSettings(page);
+  assert.equal(await page.locator('#clue-view-words').getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.locator('#clue-view-pictures').getAttribute('aria-pressed'), 'false');
 });
 
-await check('clues marked as used stay marked after a reload', async (page) => {
+await check('a clue opens a popup to cross it out or light its tiles, by keyboard too', async (page) => {
   await page.goto(`${base}/?${settings}&failure=warning`);
   await page.waitForSelector('.clue');
-  await page.locator('.clue').first().locator('button.used').click();
+  // There is no checkbox any more: the clue itself opens a popup.
+  assert.equal(await page.locator('.clue button.used').count(), 0);
+  const first = page.locator('.clue').first();
+  const opener = first.locator('.clue-btn');
+  assert.equal(await opener.getAttribute('aria-expanded'), 'false');
+  await opener.focus();
+  await page.keyboard.press('Enter');
+  const popup = first.getByRole('dialog');
+  await popup.waitFor();
+  assert.equal(await opener.getAttribute('aria-expanded'), 'true');
+  await page.waitForFunction(() => document.activeElement?.id === 'clue-pop-primary');
+  const names = await popup.getByRole('button').allTextContents();
+  assert.deepEqual(names, ['Cross out', 'Highlight', 'Close']);
+  // Crossing out closes the popup, marks the clue, and returns focus to it.
+  await page.keyboard.press('Enter');
+  await popup.waitFor({ state: 'detached' });
+  assert.equal(await first.getAttribute('data-used'), 'true');
+  await page.waitForFunction((id) => document.activeElement?.id === id, await opener.getAttribute('id'));
+  // The same popup takes it back.
+  await clueAction(page, first, 'Uncross');
+  assert.equal(await first.getAttribute('data-used'), 'false');
+  // Highlighting lights tiles on the board; the popup then offers to remove it.
+  assert.equal(await page.locator('.cand[data-lit=true], .cell[data-lit=true]').count(), 0);
+  await clueAction(page, first, 'Highlight');
+  assert.equal(await first.getAttribute('data-lit'), 'true');
+  assert.ok((await page.locator('.cand[data-lit=true], .cell[data-lit=true]').count()) > 0);
+  await opener.click();
+  assert.equal(await popup.getByRole('button', { name: 'Remove highlight' }).count(), 1);
+  // Escape closes it without changing anything.
+  await page.keyboard.press('Escape');
+  await popup.waitFor({ state: 'detached' });
+  assert.equal(await first.getAttribute('data-lit'), 'true');
+  await clueAction(page, first, 'Remove highlight');
+  assert.equal(await page.locator('.cand[data-lit=true], .cell[data-lit=true]').count(), 0);
+});
+
+await check('only one popup is open at a time, whether it belongs to a clue or a candidate', async (page) => {
+  await page.goto(`${base}/?${settings}&failure=warning`);
+  await page.waitForSelector('.clue');
+  await page.locator('[data-state=open] button.cand[data-status=candidate]').first().click();
+  await page.locator('#pop-primary').waitFor();
+  await page.locator('.clue .clue-btn').first().click();
+  await page.locator('#clue-pop-primary').waitFor();
+  assert.equal(await page.getByRole('dialog').count(), 1);
+  await page.locator('[data-state=open] button.cand[data-status=candidate]').first().click();
+  await page.locator('#pop-primary').waitFor();
+  assert.equal(await page.getByRole('dialog').count(), 1);
+});
+
+await check('clues crossed out stay crossed out after a reload', async (page) => {
+  await page.goto(`${base}/?${settings}&failure=warning`);
+  await page.waitForSelector('.clue');
+  await clueAction(page, page.locator('.clue').first(), 'Cross out');
   await page.reload();
   await page.waitForSelector('.clue');
   assert.equal(await page.locator('.clue').first().getAttribute('data-used'), 'true');
@@ -216,12 +293,15 @@ await check('a warning highlights the clue it names', async (page) => {
   const wrong = rows[r].find((_, i) => i !== c);
   await cell.locator(`button[aria-label^="${wrong},"]`).click();
   await page.locator('#pop-primary').click();
-  const text = await page.locator('p.message.warn').textContent();
-  const number = Number(text.match(/clue (\d+)/)[1]);
+  const text = await page.locator('.toast.warn').textContent();
   const marked = page.locator('.clue[data-broken=true]');
   await marked.first().waitFor();
   assert.equal(await marked.count(), 1);
-  assert.equal(await marked.locator('.num').textContent(), `${number}`);
+  // Clues have no numbers, so the warning quotes the clue it names, and the
+  // card says "broken" in words.
+  const sentence = await marked.locator('[role=img]').getAttribute('aria-label');
+  assert.ok(text.includes(sentence), `${text} should quote ${sentence}`);
+  assert.equal(await marked.locator('.flag', { hasText: 'broken' }).isVisible(), true);
 });
 
 await check('the setup form starts a puzzle with the chosen settings', async (page) => {
@@ -313,7 +393,7 @@ await check('an aided win does not lower the default', async (page) => {
   const [, r0, c0] = (await first.getAttribute('id')).split('-').map(Number);
   await first.locator(`button[aria-label^="${rows[r0].find((_, i) => i !== c0)},"]`).click();
   await page.locator('#pop-primary').click();
-  await page.locator('p.message.warn').waitFor();
+  await page.locator('.toast.warn').waitFor();
   for (let r = 0; r < 3; r++) {
     for (let c = 0; c < 4; c++) {
       const cell = page.locator(`#cell-${r}-${c}`);
@@ -332,10 +412,12 @@ await check('an aided win does not lower the default', async (page) => {
 await check('the clue view is remembered', async (page) => {
   await page.goto(`${base}/?${settings}`);
   await page.waitForSelector('.clue');
-  await page.getByRole('button', { name: 'Words' }).click();
+  await chooseClueView(page, 'words');
   await page.goto(`${base}/?${settings}`);
   await page.waitForSelector('.clue');
-  assert.equal(await page.getByRole('button', { name: 'Words' }).getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.locator('.clue .words').first().isVisible(), true);
+  await openSettings(page);
+  assert.equal(await page.locator('#clue-view-words').getAttribute('aria-pressed'), 'true');
 });
 
 await check('tile set choices persist and decide which families are drawn', async (page) => {
@@ -402,38 +484,90 @@ await check('play carries on when storage is blocked, and says so', async (page)
 await check('switching language updates every sentence, including clues and tile names', async (page) => {
   await page.goto(`${base}/?${settings}&failure=warning`);
   await page.waitForSelector('.clue');
-  await page.getByRole('button', { name: 'Words' }).click();
+  await chooseClueView(page, 'words');
   const before = await page.locator('.clue .words').first().textContent();
   const cellBefore = await page.locator('#cell-0-0').getAttribute('aria-label');
   const rowBefore = await page.locator('.rowhead').first().textContent();
+  await openSettings(page);
   await page.getByRole('button', { name: 'Español' }).click();
   await page.waitForFunction(() => document.documentElement.lang === 'es');
+  assert.equal(await page.getByRole('button', { name: 'Español' }).getAttribute('aria-pressed'), 'true');
+  await closeSettings(page);
   const after = await page.locator('.clue .words').first().textContent();
   assert.notEqual(after, before);
   assert.match(after, /está/);
   assert.notEqual(await page.locator('#cell-0-0').getAttribute('aria-label'), cellBefore);
   assert.notEqual(await page.locator('.rowhead').first().textContent(), rowBefore);
   assert.equal(await page.getByRole('heading', { level: 1 }).textContent(), 'Rompecabezas de la cebra');
-  assert.equal(await page.getByRole('button', { name: 'Español' }).getAttribute('aria-pressed'), 'true');
   // The choice is remembered, and the setup form follows it.
   await page.goto(`${base}/`);
   await page.getByRole('heading', { name: 'Nuevo rompecabezas' }).waitFor();
   assert.equal(await page.evaluate(() => document.documentElement.lang), 'es');
-  await page.getByRole('button', { name: 'English' }).click();
+  await chooseLanguage(page, 'English');
   await page.getByRole('heading', { name: 'New puzzle' }).waitFor();
 });
 
-await check('the browser language is the first choice, and English the fallback', async (page) => {
-  const context = await browser.newContext({ locale: 'es-ES' });
-  const spanish = await context.newPage();
-  await spanish.goto(`${base}/`);
-  await spanish.getByRole('heading', { name: 'Nuevo rompecabezas' }).waitFor();
-  await context.close();
-  const other = await browser.newContext({ locale: 'fr-FR' });
-  const french = await other.newPage();
-  await french.goto(`${base}/`);
-  await french.getByRole('heading', { name: 'New puzzle' }).waitFor();
-  await other.close();
+await check('the browser language is the first choice, and English the fallback', async () => {
+  for (const [locale, heading] of [
+    ['es-ES', 'Nuevo rompecabezas'],
+    ['fr-FR', 'Nouveau puzzle'],
+    ['de-DE', 'Neues Rätsel'],
+    ['pt-BR', 'Novo quebra-cabeça'],
+    ['pt-PT', 'Novo quebra-cabeça'],
+    ['ru-RU', 'Новая головоломка'],
+    ['ja-JP', 'New puzzle'],
+  ]) {
+    const context = await browser.newContext({ locale });
+    const page = await context.newPage();
+    await page.goto(`${base}/`);
+    await page.getByRole('heading', { name: heading, level: 2 }).waitFor();
+    await context.close();
+  }
+});
+
+await check('every language can be chosen in Settings and reads without a missing message', async (page) => {
+  const languages = [
+    ['en', 'English', 'Zebra Puzzle'],
+    ['es', 'Español', 'Rompecabezas de la cebra'],
+    ['fr', 'Français', 'Puzzle du zèbre'],
+    ['de', 'Deutsch', 'Zebrarätsel'],
+    ['pt', 'Português', 'Quebra-cabeça da zebra'],
+    ['ru', 'Русский', 'Загадка зебры'],
+  ];
+  await page.goto(`${base}/?${settings}&failure=warning`);
+  await page.waitForSelector('.clue');
+  await chooseClueView(page, 'words');
+  await openSettings(page);
+  // One button per language, each named in its own language.
+  assert.deepEqual(
+    await page.locator('#lang-en, #lang-es, #lang-fr, #lang-de, #lang-pt, #lang-ru').allTextContents(),
+    languages.map(([, name]) => name),
+  );
+  await closeSettings(page);
+  const bad = /\[(Format|MissingMessage|BadSource|UnnamedTile)/;
+  for (const [tag, name, title] of languages) {
+    await openSettings(page);
+    await page.getByRole('button', { name, exact: true }).click();
+    await page.waitForFunction((t) => document.documentElement.lang === t, tag);
+    assert.equal(await page.locator(`#lang-${tag}`).getAttribute('aria-pressed'), 'true');
+    assert.equal(await page.locator(`#lang-${tag}`).getAttribute('lang'), tag);
+    await closeSettings(page);
+    assert.equal(await page.getByRole('heading', { level: 1 }).textContent(), title);
+    // Every clue is a sentence in this language, with its first letter a capital.
+    const sentences = await page.locator('.clue .words').allTextContents();
+    assert.ok(sentences.length > 0);
+    for (const s of sentences) {
+      assert.match(s, /^\p{Lu}.*\.$/u, `${tag}: ${s}`);
+    }
+    // A move is announced in this language, and nothing on the page is an error.
+    const cell = page.locator('[data-state=open]').first();
+    await cell.locator('button.cand[data-status=candidate]').first().click();
+    await page.locator('#pop-primary').click();
+    await page.locator('.toast').waitFor();
+    assert.doesNotMatch(await page.locator('body').innerText(), bad, tag);
+    assert.doesNotMatch(await page.locator('.announcer').textContent(), bad, tag);
+    await page.locator('.toast').waitFor({ state: 'detached', timeout: 4000 });
+  }
 });
 
 await check('the theme follows the system, can be chosen, and is remembered', async (page) => {
@@ -445,6 +579,7 @@ await check('the theme follows the system, can be chosen, and is remembered', as
   const system = await background();
   assert.notEqual(system, light);
   // Choosing light overrides a dark system.
+  await openSettings(page);
   await page.selectOption('#theme', 'light');
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'light');
   assert.equal(await background(), light);
@@ -455,6 +590,7 @@ await check('the theme follows the system, can be chosen, and is remembered', as
   await page.goto(`${base}/`);
   // The theme is applied once the game has started, a moment after the page loads.
   await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
+  await openSettings(page);
   assert.equal(await page.locator('#theme').inputValue(), 'dark');
   await page.selectOption('#theme', 'system');
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme ?? ''), '');
@@ -481,7 +617,9 @@ await check('sound is on by default, cues go with text, and no audio files are f
   await page.addInitScript(recordTones);
   await page.goto(`${base}/?${settings}&failure=warning`);
   await page.waitForSelector('[role=grid]');
+  await openSettings(page);
   assert.equal(await page.locator('#sound-toggle').isChecked(), true);
+  await closeSettings(page);
   // A right move sounds the Correct cue (two tones) and says so in text.
   const cell = page.locator('[data-state=open]').first();
   const [, r, c] = (await cell.getAttribute('id')).split('-').map(Number);
@@ -491,7 +629,7 @@ await check('sound is on by default, cues go with text, and no audio files are f
   })();
   await cell.locator(`button[aria-label^="${rows[r][c]},"]`).click();
   await page.locator('#pop-primary').click();
-  await page.locator('.message', { hasText: 'chosen for' }).waitFor();
+  await page.locator('.toast', { hasText: 'chosen for' }).waitFor();
   assert.equal(await tones(page), 2);
   // A wrong move sounds the Wrong cue and shows a warning.
   const next = page.locator('[data-state=open]').first();
@@ -500,7 +638,7 @@ await check('sound is on by default, cues go with text, and no audio files are f
   const wrong = labels.find((l) => !l.startsWith(`${rows[r2][c2]},`));
   await next.locator(`button[aria-label="${wrong}"]`).click();
   await page.locator('#pop-primary').click();
-  await page.locator('p.message.warn').waitFor();
+  await page.locator('.toast.warn').waitFor();
   assert.equal(await tones(page), 4);
   assert.deepEqual(media, []);
 });
@@ -509,18 +647,22 @@ await check('the sound switch and volume work by keyboard and are remembered', a
   await page.addInitScript(recordTones);
   await page.goto(`${base}/?${settings}&failure=loss`);
   await page.waitForSelector('[role=grid]');
+  await openSettings(page);
   await page.locator('#sound-toggle').focus();
   await page.keyboard.press('Space');
   assert.equal(await page.locator('#sound-toggle').isChecked(), false);
+  await closeSettings(page);
   await page.locator('[data-state=open] button.cand[data-status=candidate]').first().click();
   await page.locator('#pop-primary').click();
   await page.waitForTimeout(100);
   assert.equal(await tones(page), 0);
   await page.goto(`${base}/?${settings}&failure=loss`);
+  await openSettings(page);
   assert.equal(await page.locator('#sound-toggle').isChecked(), false);
   await page.locator('#sound-toggle').check();
   await page.fill('#volume', '0');
   await page.goto(`${base}/?${settings}&failure=loss`);
+  await openSettings(page);
   assert.equal(await page.inputValue('#volume'), '0');
   assert.equal(await page.locator('#sound-toggle').isChecked(), true);
 });
@@ -648,7 +790,7 @@ await onPhone('rotating keeps focus and reading order, and the arrows follow the
 await onPhone('clues are worded for the way the board is turned, and follow a rotation', async (page) => {
   await page.goto(`${base}/?c=4&p=5&o=0&seed=3&failure=warning`);
   await page.waitForSelector('[role=grid]');
-  await page.getByRole('button', { name: 'Words' }).click();
+  await chooseClueView(page, 'words');
   const words = () => page.locator('.clue-group .words').allTextContents();
   const headings = () => page.locator('.clue-group h3').allTextContents();
   const directional = page.locator('.clue[data-kind=directional] .words');
@@ -719,7 +861,9 @@ await onPhone('the tile popover is a sheet that is fully visible, labelled and e
 
 await check('the How to play page explains every topic with a sentence, a picture and text', async (page) => {
   await page.goto(`${base}/`);
-  await page.getByRole('link', { name: 'How to play' }).click();
+  // How to play is in the hamburger menu.
+  await page.locator('#menu-button').click();
+  await page.locator('#menu-howto').click();
   await page.getByRole('heading', { name: 'How to play', level: 1 }).waitFor();
   const topics = await page.locator('.explain-body').count();
   assert.equal(topics, 8);
@@ -734,10 +878,12 @@ await check('the How to play page explains every topic with a sentence, a pictur
   const near = page.locator('.explain-body[data-topic=near]');
   assert.equal(await near.locator('.example-sentence').textContent(), 'The dog is next to the cat.');
   assert.match(await near.locator('.example-arrangement').textContent(), /dog: position 2; cat: position 3/);
-  // In Spanish the same example is in Spanish.
-  await page.getByRole('button', { name: 'Español' }).click();
+  // In Spanish the same example is in Spanish. The language is a setting.
+  await chooseLanguage(page, 'Español');
+  await page.locator('#menu-button').click();
+  await page.locator('#menu-howto').click();
   assert.equal(await near.locator('.example-sentence').textContent(), 'El perro está al lado del gato.');
-  await page.getByRole('link', { name: 'Volver al rompecabezas' }).click();
+  await page.getByRole('button', { name: 'Volver al rompecabezas' }).click();
   await page.getByRole('heading', { name: 'Nuevo rompecabezas' }).waitFor();
 });
 
@@ -760,9 +906,9 @@ await check('a ? opens its explanation, takes focus, and gives it back on Escape
   await page.keyboard.press('Escape');
   await page.waitForFunction((want) => document.activeElement?.id === want, id);
   assert.equal(await page.getByRole('dialog').count(), 0);
-  await page.locator('#help-board').click();
+  await page.locator('.clue-group .help').first().click();
   await page.locator('#explain-close').click();
-  await page.waitForFunction(() => document.activeElement?.id === 'help-board');
+  await page.waitForFunction(() => document.activeElement?.classList.contains('help'));
 });
 
 await check('failure options and open clues are explained where they are chosen', async (page) => {
@@ -786,7 +932,7 @@ await check('first-sight tips show once, do not block play, stay dismissed, and 
   assert.notEqual(await page.evaluate(() => document.activeElement?.closest('[role=note]') !== null), true);
   await page.locator('[data-state=open] button.cand[data-status=candidate]').first().click();
   await page.locator('#pop-primary').click();
-  await page.locator('.message').filter({ hasText: /./ }).first().waitFor();
+  await page.locator('.toast').filter({ hasText: /./ }).first().waitFor();
   await board.getByRole('button', { name: 'Got it' }).click();
   await page.goto(`${base}/?${settings}&failure=warning`);
   await page.waitForSelector('[role=grid]');
@@ -850,9 +996,148 @@ await check('unreadable stored data falls back to the private defaults and says 
   await page.getByText(/Saved data could not be read/).waitFor();
   await page.locator('#data summary').click();
   assert.equal(await page.locator('#frozen').isChecked(), false);
+  await openSettings(page);
   assert.equal(await page.locator('#sound-toggle').isChecked(), true);
+  await closeSettings(page);
   // The only things stored are settings, never anything about the player.
   assert.match(await page.locator('#data').textContent(), /Nothing is sent anywhere/);
+});
+
+await check('a hamburger menu at the top left holds Settings and How to play, and Settings holds the rest', async (page) => {
+  await page.goto(`${base}/?${settings}&failure=warning`);
+  await page.waitForSelector('[role=grid]');
+  const box = await page.locator('#menu-button').boundingBox();
+  assert.ok(box.x < 40 && box.y < 40, `top left, got ${box.x},${box.y}`);
+  assert.ok(box.width >= 44 && box.height >= 44, 'a touch-sized target');
+  // The controls that used to sit in a bar are not on the puzzle page.
+  for (const gone of ['#theme', '#sound-toggle', '#volume', '#lang-en', '#lang-es', '#help-link', '#menu']) {
+    assert.equal(await page.locator(gone).count(), 0, gone);
+  }
+  await page.locator('#menu-button').click();
+  assert.equal(await page.locator('#menu-button').getAttribute('aria-expanded'), 'true');
+  assert.deepEqual(await page.locator('#menu button').allTextContents(), ['New puzzle', 'Settings', 'How to play']);
+  await page.waitForFunction(() => document.activeElement?.id === 'menu-new');
+  // Escape closes it and gives focus back.
+  await page.keyboard.press('Escape');
+  await page.locator('#menu').waitFor({ state: 'detached' });
+  await page.waitForFunction(() => document.activeElement?.id === 'menu-button');
+  // A tap elsewhere closes it too.
+  await page.locator('#menu-button').click();
+  await page.mouse.click(300, 400);
+  await page.locator('#menu').waitFor({ state: 'detached' });
+  // The puzzle waits behind Settings and is as it was when Back returns to it.
+  await clueAction(page, page.locator('.clue').first(), 'Highlight');
+  await openSettings(page);
+  await page.getByRole('heading', { name: 'Settings', level: 1 }).waitFor();
+  for (const id of ['#lang-en', '#lang-es', '#theme', '#sound-toggle', '#volume', '#clue-view-pictures', '#clue-view-words']) {
+    assert.equal(await page.locator(id).isVisible(), true, id);
+  }
+  assert.equal(await page.locator('[role=grid]').isVisible(), false);
+  await closeSettings(page);
+  assert.equal(await page.locator('[role=grid]').isVisible(), true);
+  assert.equal(await page.locator('.clue').first().getAttribute('data-lit'), 'true');
+});
+
+await check('an answered cell shows only the picture, with no word under it', async (page) => {
+  const rows = await loseAndRead(page);
+  await page.goto(`${base}/?${settings}&failure=warning`);
+  await page.waitForSelector('[role=grid]');
+  const given = page.locator('.cell[data-state=given] .answer').first();
+  assert.equal(await given.locator(':scope > span').count(), 1);
+  const cell = page.locator('[data-state=open]').first();
+  const [, r, c] = (await cell.getAttribute('id')).split('-').map(Number);
+  await cell.locator(`button[aria-label^="${rows[r][c]},"]`).click();
+  await page.locator('#pop-primary').click();
+  const answered = page.locator(`#cell-${r}-${c}[data-state=answered] .answer`);
+  await answered.waitFor();
+  assert.equal(await answered.locator(':scope > span').count(), 1);
+  assert.equal(await answered.locator('.answer-art').count(), 1);
+  // The name is still there for assistive technology.
+  assert.match(await page.locator(`#cell-${r}-${c}`).getAttribute('aria-label'), new RegExp(rows[r][c]));
+});
+
+await check('the tile popup shows a picture of the tile it changes', async (page) => {
+  const rows = await loseAndRead(page);
+  await page.goto(`${base}/?${settings}&failure=warning`);
+  await page.waitForSelector('[role=grid]');
+  const cell = page.locator('[data-state=open]').first();
+  const [, r, c] = (await cell.getAttribute('id')).split('-').map(Number);
+  const wrong = rows[r].find((_, i) => i !== c);
+  const picture = (dialog) => dialog.locator('.pop-art .emoji, .pop-art .shape');
+  // A candidate: Choose and Hide, with the candidate drawn beside them.
+  await cell.locator(`button[aria-label^="${wrong},"]`).click();
+  const dialog = cell.getByRole('dialog');
+  await dialog.waitFor();
+  assert.equal(await picture(dialog).count(), 1);
+  assert.equal(await picture(dialog).isVisible(), true);
+  assert.equal(await dialog.getAttribute('aria-label'), wrong);
+  await dialog.getByRole('button', { name: 'Hide' }).click();
+  // A hidden candidate: Restore, still with its picture.
+  await cell.locator(`button[aria-label^="${wrong},"]`).click();
+  assert.equal(await picture(dialog).count(), 1);
+  await dialog.getByRole('button', { name: 'Restore' }).waitFor();
+  await page.keyboard.press('Escape');
+  // An answered cell: Clear, with the answer drawn beside it.
+  await cell.locator(`button[aria-label^="${rows[r][c]},"]`).click();
+  await page.locator('#pop-primary').click();
+  await page.locator(`#cell-${r}-${c}[data-state=answered]`).click();
+  const reset = page.locator(`#cell-${r}-${c}`).getByRole('dialog');
+  await reset.waitFor();
+  assert.equal(await picture(reset).count(), 1);
+  await reset.getByRole('button', { name: 'Clear' }).waitFor();
+});
+
+await check('the play-by-play drops in as a notification, goes after two seconds, and can be swiped away', async (page) => {
+  await page.goto(`${base}/?${settings}&failure=warning`);
+  await page.waitForSelector('[role=grid]');
+  // No permanent message line any more.
+  assert.equal(await page.locator('p.message').count(), 0);
+  const choose = async () => {
+    await page.locator('[data-state=open] button.cand[data-status=candidate]').first().click();
+    await page.locator('#pop-primary').click();
+  };
+  await choose();
+  const toast = page.locator('.toast');
+  // It drops in, so wait until it has come to rest at the top.
+  const settled = () => page.waitForFunction(() => document.querySelector('.toast')?.getBoundingClientRect().top >= 0);
+  await toast.waitFor();
+  await settled();
+  const box = await toast.boundingBox();
+  assert.ok(box.y >= 0 && box.y < 40, `at the top of the page, got y=${box.y}`);
+  assert.ok(Math.abs(box.x + box.width / 2 - page.viewportSize().width / 2) < 4, 'centred');
+  // The same words are in the live region for assistive technology.
+  assert.ok((await page.locator('.announcer p').count()) >= 1);
+  assert.equal(await toast.getAttribute('aria-hidden'), 'true');
+  // It goes by itself after about two seconds.
+  const shown = Date.now();
+  await toast.waitFor({ state: 'detached', timeout: 4000 });
+  const lasted = Date.now() - shown;
+  assert.ok(lasted > 1000 && lasted < 3500, `lasted ${lasted} ms`);
+  // A swipe sideways takes it away at once; so does a swipe up.
+  for (const [dx, dy] of [[140, 0], [0, -40]]) {
+    await choose();
+    await toast.waitFor();
+    await settled();
+    const b = await toast.boundingBox();
+    // Start near the bottom edge so an upward drag stays on the screen.
+    const [x, y] = [b.x + b.width / 2, b.y + b.height - 8];
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx / 2, y + dy / 2, { steps: 3 });
+    await page.mouse.move(x + dx, y + dy, { steps: 3 });
+    await page.mouse.up();
+    await toast.waitFor({ state: 'detached', timeout: 800 });
+  }
+  // A tap or a short drag leaves it alone.
+  await choose();
+  await toast.waitFor();
+  await settled();
+  const t = await toast.boundingBox();
+  await page.mouse.move(t.x + 20, t.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(t.x + 30, t.y + 12, { steps: 2 });
+  await page.mouse.up();
+  assert.equal(await toast.count(), 1);
 });
 
 await check('the page works under its Content Security Policy and talks only to its own server', async (page) => {
@@ -873,8 +1158,8 @@ await check('the page works under its Content Security Policy and talks only to 
   await page.waitForSelector('[role=grid]');
   await page.locator('[data-state=open] button.cand[data-status=candidate]').first().click();
   await page.locator('#pop-primary').click();
-  await page.getByRole('button', { name: 'Español' }).click();
-  await page.locator('#help-board').click();
+  await chooseLanguage(page, 'Español');
+  await page.locator('.clue-group .help').first().click();
   await page.goto(`${base}/`);
   await page.locator('#data summary').click();
   assert.deepEqual(await page.evaluate(() => window.__csp), []);
@@ -922,11 +1207,18 @@ async function audit(page, label) {
 }
 
 await check('an automated accessibility audit finds nothing on the main pages, in both themes and languages', async (page) => {
-  for (const [theme, lang] of [['light', 'English'], ['dark', 'Español']]) {
+  for (const [theme, lang] of [['light', 'English'], ['dark', 'Español'], ['light', 'Deutsch'], ['dark', 'Русский']]) {
     await page.goto(`${base}/`);
-    await page.getByRole('heading', { name: /puzzle|rompecabezas/i, level: 2 }).waitFor();
+    await page.getByRole('heading', { name: /puzzle|rompecabezas|rätsel|quebra|головоломка/i, level: 2 }).waitFor();
+    await openSettings(page);
     await page.selectOption('#theme', theme);
     await page.getByRole('button', { name: lang }).click();
+    await audit(page, `settings (${theme}, ${lang})`);
+    await closeSettings(page);
+    await page.locator('#menu-button').click();
+    await page.locator('#menu').waitFor();
+    await audit(page, `menu open (${theme}, ${lang})`);
+    await page.keyboard.press('Escape');
     await audit(page, `setup (${theme}, ${lang})`);
     await page.locator('#data summary').click();
     await audit(page, `setup with data open (${theme}, ${lang})`);
@@ -936,6 +1228,10 @@ await check('an automated accessibility audit finds nothing on the main pages, i
     await page.locator('[data-state=open] button.cand[data-status=candidate]').first().click();
     await page.locator('[role=dialog]').waitFor();
     await audit(page, `game with the popover open (${theme}, ${lang})`);
+    await page.keyboard.press('Escape');
+    await page.locator('.clue .clue-btn').first().click();
+    await page.locator('.clue [role=dialog]').waitFor();
+    await audit(page, `game with a clue popup open (${theme}, ${lang})`);
     await page.keyboard.press('Escape');
     await page.locator('.clue-group .help').first().click();
     await page.getByRole('dialog').waitFor();

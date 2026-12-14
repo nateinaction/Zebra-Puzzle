@@ -58,19 +58,47 @@ const scenarios = [
   },
   {
     name: 'phone-small-clue-lit', viewport: phone, scheme: 'light', query: small,
-    steps: async (page) => { await page.locator('.clue .light').first().click(); },
+    steps: async (page) => {
+      await page.locator('.clue .clue-btn').first().click();
+      await page.locator('.clue [role=dialog] button').nth(1).click();
+    },
   },
   {
     name: 'phone-small-crossed-out', viewport: phone, scheme: 'light', query: small,
     steps: async (page) => {
       await page.locator('#cand-0-0-0').click();
       await page.locator('.popover button').nth(1).click();
-      await page.locator('.clue .used').first().click();
+      await page.locator('.clue .clue-btn').first().click();
+      await page.locator('.clue [role=dialog] button').nth(0).click();
+    },
+  },
+  {
+    name: 'phone-small-clue-popup', viewport: phone, scheme: 'light', query: small,
+    steps: async (page) => {
+      await page.locator('.clue .clue-btn').first().click();
+      await page.waitForSelector('#clue-pop-primary');
+    },
+  },
+  {
+    name: 'phone-small-menu', viewport: phone, scheme: 'light', query: small,
+    steps: async (page) => { await page.locator('#menu-button').click(); await page.waitForSelector('#menu'); },
+  },
+  {
+    name: 'phone-small-settings', viewport: phone, scheme: 'light', query: small,
+    steps: async (page) => {
+      await page.locator('#menu-button').click();
+      await page.locator('#menu-settings').click();
+      await page.waitForSelector('#clue-view-words');
     },
   },
   {
     name: 'phone-small-words', viewport: phone, scheme: 'light', query: small,
-    steps: async (page) => { await page.getByRole('button', { name: /words|palabras/i }).first().click(); },
+    steps: async (page) => {
+      await page.locator('#menu-button').click();
+      await page.locator('#menu-settings').click();
+      await page.locator('#clue-view-words').click();
+      await page.locator('#screen-back').click();
+    },
   },
   {
     name: 'phone-small-lost', viewport: phone, scheme: 'light', query: 'c=3&p=4&o=1&failure=loss&seed=11',

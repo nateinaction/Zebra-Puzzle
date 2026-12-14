@@ -1,11 +1,24 @@
-//! Theme and language controls, and the effects that apply them to the page.
+//! The top bar: a hamburger menu at the top left that opens the settings and
+//! the "How to play" page, and the effects that apply the theme and language
+//! to the page.
 
 use leptos::prelude::*;
-use zebra_core::language::Language;
 use zebra_data::{PlayerData, Theme};
 
-use crate::i18n::{html_lang, lang_setting, I18n};
-use crate::storage::{commit, Notice};
+use crate::dom::focus_soon;
+use crate::i18n::{html_lang, I18n};
+
+/// What the page is showing. The puzzle stays in place, hidden, while another
+/// screen is up, so coming back finds it as it was.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Screen {
+    /// The puzzle, or the form that starts one.
+    Play,
+    /// The settings page.
+    Settings,
+    /// The "How to play" page.
+    Help,
+}
 
 /// The `data-theme` attribute value, or `None` to follow the system.
 #[must_use]
@@ -37,76 +50,78 @@ pub fn apply_to_document(i18n: I18n, data: RwSignal<PlayerData>) {
     });
 }
 
-/// The language buttons and the theme choice.
+/// Reloads the page at its own path, which drops the puzzle code and shows the form.
+fn new_puzzle() {
+    if let Some(w) = web_sys::window() {
+        let path = w.location().pathname().unwrap_or_default();
+        // A failed navigation leaves the current puzzle on screen.
+        let _ = w.location().set_href(&path);
+    }
+}
+
+/// The hamburger button and the menu it opens.
 #[component]
 #[allow(
     clippy::must_use_candidate,
     reason = "the component macro generates this signature"
 )]
-pub fn Toolbar(
+pub fn TopBar(
     /// The language in force.
     i18n: I18n,
-    /// The player's data.
-    data: RwSignal<PlayerData>,
-    /// The storage notice.
-    notice: RwSignal<Option<Notice>>,
+    /// The screen being shown.
+    screen: RwSignal<Screen>,
 ) -> impl IntoView {
-    let choose_language = move |language: Language| {
-        i18n.set(language);
-        let mut next = data.get_untracked();
-        next.settings.language = Some(lang_setting(language));
-        commit(data, notice, next);
+    let menu = RwSignal::new(false);
+    let close = move || {
+        menu.set(false);
+        focus_soon("menu-button".to_string());
     };
-    let choose_theme = move |ev| {
-        let theme = match event_target_value(&ev).as_str() {
-            "light" => Theme::Light,
-            "dark" => Theme::Dark,
-            _ => Theme::System,
-        };
-        let mut next = data.get_untracked();
-        next.settings.theme = theme;
-        commit(data, notice, next);
-    };
-    let current = move || theme_attr(data.with(|d| d.settings.theme)).unwrap_or("system");
-    let toggle_sound = move |ev| {
-        let mut next = data.get_untracked();
-        next.settings.sound_on = event_target_checked(&ev);
-        commit(data, notice, next);
-    };
-    let set_volume = move |ev| {
-        let mut next = data.get_untracked();
-        next.settings.volume = event_target_value(&ev)
-            .parse()
-            .unwrap_or(next.settings.volume)
-            .min(100);
-        commit(data, notice, next);
+    let go = move |to: Screen| {
+        menu.set(false);
+        screen.set(to);
+        focus_soon("screen-back".to_string());
     };
     view! {
-        <div class="toolbar" role="group" aria-label=move || i18n.say("toolbar-label", &[])>
-            <span role="group" aria-label=move || i18n.say("language-label", &[])>
-                <button type="button" lang="en" id="lang-en"
-                    aria-pressed=move || if i18n.language() == Language::English { "true" } else { "false" }
-                    on:click=move |_| choose_language(Language::English)>"English"</button>
-                <button type="button" lang="es" id="lang-es"
-                    aria-pressed=move || if i18n.language() == Language::Spanish { "true" } else { "false" }
-                    on:click=move |_| choose_language(Language::Spanish)>"Español"</button>
-            </span>
-            <a id="help-link" href="?help=1">{move || i18n.say("help-open", &[])}</a>
-            <label for="theme">{move || i18n.say("theme-label", &[])}</label>
-            <select id="theme" on:change=choose_theme prop:value=current>
-                <option value="system">{move || i18n.say("theme-system", &[])}</option>
-                <option value="light">{move || i18n.say("theme-light", &[])}</option>
-                <option value="dark">{move || i18n.say("theme-dark", &[])}</option>
-            </select>
-            <input type="checkbox" id="sound-toggle" role="switch"
-                prop:checked=move || data.with(|d| d.settings.sound_on)
-                on:change=toggle_sound />
-            <label for="sound-toggle">{move || i18n.say("sound-label", &[])}</label>
-            <label for="volume">{move || i18n.say("volume-label", &[])}</label>
-            <input type="range" id="volume" min="0" max="100" step="5"
-                prop:value=move || data.with(|d| d.settings.volume).to_string()
-                on:change=set_volume />
-        </div>
+        <header
+            class="topbar"
+            on:keydown=move |ev: web_sys::KeyboardEvent| {
+                if ev.key() == "Escape" && menu.get_untracked() {
+                    ev.stop_propagation();
+                    close();
+                }
+            }
+        >
+            <button
+                type="button"
+                id="menu-button"
+                aria-label=move || i18n.say("menu-label", &[])
+                aria-controls="menu"
+                aria-expanded=move || if menu.get() { "true" } else { "false" }
+                on:click=move |_| {
+                    if menu.get_untracked() {
+                        menu.set(false);
+                    } else {
+                        menu.set(true);
+                        focus_soon("menu-new".to_string());
+                    }
+                }
+            ></button>
+            <Show when=move || menu.get()>
+                // A tap anywhere else closes the menu.
+                <div class="menu-scrim" on:click=move |_| menu.set(false)></div>
+                <nav id="menu" class="menu" aria-label=move || i18n.say("menu-label", &[])>
+                    <button type="button" id="menu-new" on:click=move |_| new_puzzle()>
+                        {move || i18n.say("new-puzzle", &[])}
+                    </button>
+                    <button type="button" id="menu-settings" on:click=move |_| go(Screen::Settings)>
+                        {move || i18n.say("menu-settings", &[])}
+                    </button>
+                    <button type="button" id="menu-howto" on:click=move |_| go(Screen::Help)>
+                        {move || i18n.say("help-open", &[])}
+                    </button>
+                </nav>
+            </Show>
+        </header>
     }
 }
 

@@ -9,12 +9,14 @@ pub mod data_panel;
 pub mod dom;
 pub mod game;
 pub mod i18n;
+pub mod settings;
 pub mod setup;
 pub mod setup_screen;
 pub mod sound;
 pub mod storage;
 pub mod teach;
 pub mod teach_view;
+pub mod toast;
 pub mod toolbar;
 
 #[cfg(test)]
