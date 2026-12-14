@@ -304,6 +304,10 @@ where
         focus_soon(button_id(index));
     };
     let cross_out = move |_| {
+        // A hidden clue is out of play, so it stops lighting the board.
+        if !is_used() && is_lit() {
+            highlight.set(None);
+        }
         used.update(|u| {
             if let Some(flag) = u.get_mut(index) {
                 *flag = !*flag;
@@ -362,9 +366,11 @@ where
                     <button type="button" id="clue-pop-primary" on:click=cross_out>
                         {move || say(if is_used() { "clue-uncross" } else { "clue-cross-out" })}
                     </button>
+                    <Show when=move || !is_used()>
                     <button type="button" on:click=light>
                         {move || say(if is_lit() { "clue-unhighlight" } else { "clue-highlight" })}
                     </button>
+                    </Show>
                 </div>
             </Show>
         </li>

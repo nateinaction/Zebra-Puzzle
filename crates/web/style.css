@@ -383,4 +383,20 @@ form button.primary { background: var(--acc); color: var(--bg); border-color: va
 /* The tile set choices: one box each, in columns where there is room. */
 .tilesets { columns: 14rem auto; column-gap: 16px; }
 .tilesets p { margin: 0 0 6px; break-inside: avoid; }
-.row { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* Your data: a page like Settings, with big targets for touch. */
+.pills { display: flex; flex-wrap: wrap; gap: 8px; }
+.data { max-width: 40rem; }
+.data h3 { margin: 20px 0 6px; }
+.data .tilesets p { display: flex; align-items: center; gap: 6px; min-height: 2.75rem; }
+.data .tilesets label { flex: 1; display: flex; align-items: center; gap: 6px; min-height: 2.75rem; cursor: pointer; }
+.data input[type="checkbox"] { flex: 0 0 auto; width: 1.5rem; height: 1.5rem; }
+.data textarea { display: block; box-sizing: border-box; width: 100%; font: inherit; padding: 8px; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; resize: vertical; }
+.data button:disabled { opacity: 0.5; cursor: not-allowed; }
+.data a.button, .data #download { display: inline-flex; align-items: center; min-height: 2.75rem; padding: 4px 12px; box-sizing: border-box; border: 1px solid var(--line); border-radius: 8px; background: var(--cell); color: var(--fg); }
+.data #totals { padding-left: 1.25rem; }
+.data label { display: inline-flex; align-items: center; min-height: 2.75rem; }
+
+/* The ? buttons inside the setup form stay round: the form's own button rules
+   would otherwise stretch them to the form button height and square the corners. */
+form button.help { width: 2.5rem; height: 2.5rem; min-width: 2.5rem; min-height: 2.5rem; padding: 0; margin-right: 0; border: 2px solid var(--fg); border-radius: 50%; }

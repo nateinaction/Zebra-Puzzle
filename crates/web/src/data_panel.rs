@@ -5,8 +5,10 @@ use leptos::prelude::*;
 use zebra_core::tiles::{builtin, Art};
 use zebra_data::{all_tile_sets, from_json, preview, to_json, DataError, PlayerData, Preview};
 
+use crate::dom::focus_soon;
 use crate::i18n::I18n;
 use crate::storage::{commit, erase, Notice};
+use crate::toolbar::Screen;
 
 /// A `data:` address that downloads `json`, percent-encoded.
 #[must_use]
@@ -63,6 +65,8 @@ pub fn DataPanel(
     data: RwSignal<PlayerData>,
     /// The storage notice, shared with the page.
     notice: RwSignal<Option<Notice>>,
+    /// The screen being shown, so Back can return to the puzzle.
+    screen: RwSignal<Screen>,
 ) -> impl IntoView {
     let say = move |id: &str, args: &[(&str, &str)]| i18n.say(id, args);
     let import_text = RwSignal::new(String::new());
@@ -170,8 +174,14 @@ pub fn DataPanel(
     let export = move || to_json(&data.get()).unwrap_or_default();
 
     view! {
-        <details class="data" id="data">
-            <summary>{move || say("data-heading", &[])}</summary>
+        <main class="settings data" id="data">
+            <h2>{move || say("data-heading", &[])}</h2>
+            <p>
+                <button type="button" id="screen-back" on:click=move |_| {
+                    screen.set(Screen::Play);
+                    focus_soon("menu-button".to_string());
+                }>{move || say("back-to-puzzle", &[])}</button>
+            </p>
             <p>{move || say("data-local-only", &[])}</p>
             <h3>{move || say("data-totals", &[])}</h3>
             {totals}
@@ -187,17 +197,17 @@ pub fn DataPanel(
                 <label for="frozen">{move || say("data-frozen", &[])}</label>
             </p>
             <h3>{move || say("data-tilesets", &[])}</h3>
-            <p class="row">
+            <p class="pills">
                 <button type="button" id="ts-all" on:click=move |_| set_all_tile_sets(data, notice, true)>{move || say("data-tilesets-all", &[])}</button>
                 <button type="button" id="ts-none" on:click=move |_| set_all_tile_sets(data, notice, false)>{move || say("data-tilesets-none", &[])}</button>
             </p>
             <div class="tilesets">{tile_set_boxes}</div>
             <h3>{move || say("data-export", &[])}</h3>
             <p class="help">{move || say("data-export-note", &[])}</p>
-            <p><a id="download" download="zebra-puzzle-data.json" href=move || data_url(&export())>{move || say("data-export-download", &[])}</a></p>
+            <p><a id="download" class="button" download="zebra-puzzle-data.json" href=move || data_url(&export())>{move || say("data-export-download", &[])}</a></p>
             <h3>{move || say("data-import", &[])}</h3>
             <p><label for="import-text">{move || say("data-import-label", &[])}</label></p>
-            <textarea id="import-text" rows="6" cols="50"
+            <textarea id="import-text" rows="6"
                 prop:value=move || import_text.get()
                 on:input=move |ev| { import_text.set(event_target_value(&ev)); pending.set(None); }></textarea>
             <p>
@@ -208,7 +218,7 @@ pub fn DataPanel(
             <p><button type="button" id="tips-reset" on:click=on_reset_tips>{move || say("data-tips-reset", &[])}</button></p>
             <p class="help">{move || say("data-erase-note", &[])}</p>
             <p><button type="button" id="erase" on:click=on_erase>{move || say("data-erase", &[])}</button></p>
-        </details>
+        </main>
     }
 }
 

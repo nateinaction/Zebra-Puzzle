@@ -210,8 +210,13 @@ await check('a clue opens a popup to cross it out or light its tiles, by keyboar
   await popup.waitFor({ state: 'detached' });
   assert.equal(await first.getAttribute('data-used'), 'true');
   await page.waitForFunction((id) => document.activeElement?.id === id, await opener.getAttribute('id'));
+  // A hidden clue offers only Show: there is nothing to highlight.
+  await opener.click();
+  assert.deepEqual(await popup.getByRole('button').allTextContents(), ['Show']);
+  await opener.click();
+  await popup.waitFor({ state: 'detached' });
   // The same popup takes it back.
-  await clueAction(page, first, 'Undo');
+  await clueAction(page, first, 'Show');
   assert.equal(await first.getAttribute('data-used'), 'false');
   // Highlighting lights tiles on the board; the popup then offers to remove it.
   assert.equal(await page.locator('.cand[data-lit=true], .cell[data-lit=true]').count(), 0);
@@ -364,10 +369,17 @@ async function playSolution(page, rows, failure) {
   }
 }
 
+// "Your data" is a page of its own, reached through the hamburger menu; Back returns.
+async function openDataPage(page) {
+  await page.locator('#menu-button').click();
+  await page.locator('#menu-data').click();
+  await page.locator('#screen-back').waitFor();
+}
+
 async function openData(page) {
   await page.goto(`${base}/`);
   await page.getByRole('heading', { name: 'New puzzle' }).waitFor();
-  await page.locator('#data summary').click();
+  await openDataPage(page);
 }
 
 await check('finished puzzles are recorded in totals and move the starting default', async (page) => {
@@ -378,6 +390,7 @@ await check('finished puzzles are recorded in totals and move the starting defau
   const totals = await page.locator('#totals').textContent();
   assert.match(totals, /3x4\/loss: 0 won, 1 lost/);
   assert.match(totals, /3x4\/warning: 1 won, 0 lost/);
+  await closeSettings(page);
   // Default for 3x4 is 2; a loss raised it to 3 and an unaided win lowered it back to 2.
   await page.fill('#categories', '3');
   await page.fill('#positions', '4');
@@ -404,6 +417,7 @@ await check('an aided win does not lower the default', async (page) => {
   }
   await page.getByText('You solved it.').first().waitFor();
   await openData(page);
+  await closeSettings(page);
   await page.fill('#categories', '3');
   await page.fill('#positions', '4');
   assert.equal(await page.inputValue('#open'), '3');
@@ -430,6 +444,7 @@ await check('tile set choices persist and decide which families are drawn', asyn
   await openData(page);
   assert.equal(await page.locator('#ts-shapes').isChecked(), true);
   assert.equal(await page.locator('#ts-music').isChecked(), false);
+  await closeSettings(page);
   await page.fill('#categories', '4');
   await page.getByRole('button', { name: 'Start' }).click();
   await page.waitForSelector('[role=grid]');
@@ -439,6 +454,7 @@ await check('tile set choices persist and decide which families are drawn', asyn
   await openData(page);
   await page.locator('#ts-shapes').uncheck();
   for (const id of ['music', 'sports', 'health']) await page.locator(`#ts-${id}`).check();
+  await closeSettings(page);
   await page.fill('#categories', '3');
   await page.getByRole('button', { name: 'Start' }).click();
   await page.waitForSelector('[role=grid]');
@@ -447,20 +463,50 @@ await check('tile set choices persist and decide which families are drawn', asyn
   // With no set on, there is nothing to draw.
   await openData(page);
   await page.locator('#ts-none').click();
+  await closeSettings(page);
   await page.getByRole('button', { name: 'Start' }).click();
   await page.getByText(/Enable more tile sets/).waitFor();
+});
+
+await check('Your data is a page in the hamburger menu, off the setup form, and easy to touch', async (page) => {
+  await page.goto(`${base}/`);
+  await page.getByRole('heading', { name: 'New puzzle' }).waitFor();
+  assert.equal(await page.locator('#data').count(), 0);
+  await page.locator('#menu-button').click();
+  assert.equal(await page.locator('#menu').getByRole('button', { name: 'Your data' }).count(), 1);
+  await page.locator('#menu-data').click();
+  await page.locator('#data').waitFor();
+  await page.waitForFunction(() => document.activeElement?.id === 'screen-back');
+  assert.equal(await page.getByRole('heading', { name: 'Your data', level: 2 }).count(), 1);
+  // Every button, link and field is at least 44 CSS pixels tall; checkboxes sit in a row that tall.
+  const small = await page.evaluate(() => {
+    const out = [];
+    for (const el of document.querySelectorAll('#data button, #data a, #data textarea, #data label')) {
+      const h = el.getBoundingClientRect().height;
+      if (h > 0 && h < 44) out.push(`${el.id || el.tagName}:${Math.round(h)}`);
+    }
+    return out;
+  });
+  assert.deepEqual(small, []);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+  await page.locator('#screen-back').click();
+  await page.getByRole('heading', { name: 'New puzzle' }).waitFor();
+  assert.equal(await page.locator('#data').count(), 0);
 });
 
 await check('sets that share an emoji are never on one board, so they cannot fill it together', async (page) => {
   await openData(page);
   await page.locator('#ts-none').click();
   for (const id of ['farm', 'ungulates', 'herbivores']) await page.locator(`#ts-${id}`).check();
+  await closeSettings(page);
   await page.fill('#categories', '3');
   await page.getByRole('button', { name: 'Start' }).click();
   await page.getByText(/can be played together/).waitFor();
+  await openDataPage(page);
   // Adding sets that share nothing with them makes a board possible.
   await page.locator('#ts-music').check();
   await page.locator('#ts-sports').check();
+  await closeSettings(page);
   await page.getByRole('button', { name: 'Start' }).click();
   await page.waitForSelector('[role=grid]');
   const heads = (await page.locator('.rowhead').allTextContents()).join('|');
@@ -475,6 +521,7 @@ await check('the new sets are offered, and jellyfish turns up even in the smalle
   assert.equal(await page.locator('#ts-nature').count(), 0);
   await page.locator('#ts-none').click();
   for (const id of ['sea', 'music', 'sports']) await page.locator(`#ts-${id}`).check();
+  await closeSettings(page);
   await page.fill('#categories', '3');
   await page.fill('#positions', '4');
   await page.getByRole('button', { name: 'Start' }).click();
@@ -1037,13 +1084,14 @@ await check('unreadable stored data falls back to the private defaults and says 
   await page.addInitScript(() => localStorage.setItem('zebra.player', '{"format":"zebra-player-data","sections":'));
   await page.goto(`${base}/`);
   await page.getByText(/Saved data could not be read/).waitFor();
-  await page.locator('#data summary').click();
+  await openDataPage(page);
   assert.equal(await page.locator('#frozen').isChecked(), false);
+  // The only things stored are settings, never anything about the player.
+  assert.match(await page.locator('#data').textContent(), /Nothing is sent anywhere/);
+  await closeSettings(page);
   await openSettings(page);
   assert.equal(await page.locator('#sound-toggle').isChecked(), true);
   await closeSettings(page);
-  // The only things stored are settings, never anything about the player.
-  assert.match(await page.locator('#data').textContent(), /Nothing is sent anywhere/);
 });
 
 await check('the title sits beside the menu on every page, and other pages name themselves under it', async (page) => {
@@ -1112,7 +1160,7 @@ await check('a hamburger menu at the top left holds Settings and How to play, an
   }
   await page.locator('#menu-button').click();
   assert.equal(await page.locator('#menu-button').getAttribute('aria-expanded'), 'true');
-  assert.deepEqual(await page.locator('#menu button').allTextContents(), ['New puzzle', 'Settings', 'How to play']);
+  assert.deepEqual(await page.locator('#menu button').allTextContents(), ['New puzzle', 'Settings', 'Your data', 'How to play']);
   await page.waitForFunction(() => document.activeElement?.id === 'menu-new');
   // Escape closes it and gives focus back.
   await page.keyboard.press('Escape');
@@ -1172,7 +1220,13 @@ await check('the tile popup shows a picture of the tile it changes', async (page
   // A hidden candidate: Restore, still with its picture.
   await cell.locator(`button[aria-label^="${wrong},"]`).click();
   assert.equal(await picture(dialog).count(), 1);
-  await dialog.getByRole('button', { name: 'Restore' }).waitFor();
+  await dialog.getByRole('button', { name: 'Show' }).waitFor();
+  // It has no Close button, and clicking the candidate again closes the popup.
+  assert.deepEqual(await dialog.getByRole('button').allTextContents(), ['Show']);
+  await cell.locator(`button[aria-label^="${wrong},"]`).click();
+  await dialog.waitFor({ state: 'detached' });
+  await cell.locator(`button[aria-label^="${wrong},"]`).click();
+  await dialog.waitFor();
   await page.keyboard.press('Escape');
   // An answered cell: Clear, with the answer drawn beside it.
   await cell.locator(`button[aria-label^="${rows[r][c]},"]`).click();
@@ -1258,7 +1312,7 @@ await check('the page works under its Content Security Policy and talks only to 
   await chooseLanguage(page, 'Español');
   await page.locator('.clue-group .help').first().click();
   await page.goto(`${base}/`);
-  await page.locator('#data summary').click();
+  await openDataPage(page);
   assert.deepEqual(await page.evaluate(() => window.__csp), []);
   assert.deepEqual(violations, []);
   assert.deepEqual(foreign, []);
@@ -1281,7 +1335,7 @@ await check('after one visit the game reloads and plays offline', async (page, c
   await context.setOffline(true);
   // Export works with no network at all.
   await page.goto(`${base}/`);
-  await page.locator('#data summary').click();
+  await openDataPage(page);
   assert.match(await page.locator('#download').getAttribute('href'), /^data:application\/json/);
   await page.goto(`${base}/?${settings}&failure=warning`);
   await page.waitForSelector('[role=grid]');
@@ -1317,7 +1371,7 @@ await check('an automated accessibility audit finds nothing on the main pages, i
     await audit(page, `menu open (${theme}, ${lang})`);
     await page.keyboard.press('Escape');
     await audit(page, `setup (${theme}, ${lang})`);
-    await page.locator('#data summary').click();
+    await openDataPage(page);
     await audit(page, `setup with data open (${theme}, ${lang})`);
     await page.goto(`${base}/?${settings}&failure=warning`);
     await page.waitForSelector('[role=grid]');

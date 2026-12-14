@@ -21,6 +21,7 @@ use zebra_data::{record, ClueView, GameResult, PlayerData};
 use crate::art::art_view;
 use crate::clues::{self, Mode};
 use crate::config::{parse_query, seed_hex, Config};
+use crate::data_panel::DataPanel;
 use crate::dom::{focus_id, focus_soon, is_portrait};
 use crate::feedback::Feedback;
 use crate::game;
@@ -177,6 +178,9 @@ pub fn App() -> impl IntoView {
         <div hidden=move || screen.get() != Screen::Play>{page}</div>
         <Show when=move || screen.get() == Screen::Settings>
             <SettingsScreen i18n data notice screen />
+        </Show>
+        <Show when=move || screen.get() == Screen::Data>
+            <DataPanel i18n data notice screen />
         </Show>
         <Show when=move || screen.get() == Screen::Help>
             <HelpPage i18n screen />
@@ -727,7 +731,13 @@ fn Game(
                         data-failed=move || bool_attr(failed.get() == Some((r, c, Some(t))))
                         aria-label=label
                         aria-disabled=move || if status() == TileStatus::RuledOut { "true" } else { "false" }
-                        on:click=move |_| open_popover(r, c, Some(t))
+                        on:click=move |_| {
+                            if popover.get_untracked() == Some(Pop { r, c, t: Some(t) }) {
+                                popover.set(None);
+                            } else {
+                                open_popover(r, c, Some(t));
+                            }
+                        }
                     >
                         {art}
                     </button>
@@ -801,6 +811,8 @@ fn Game(
                                 (Some(_), _) => (PopAction::Choose, "action-choose"),
                             };
                             let hide = matches!(first, PopAction::Choose);
+                            // A hidden candidate has one way out: show it again. Re-clicking it closes the popover.
+                            let has_second = !matches!(first, PopAction::Restore);
                             // The tile the buttons act on, drawn first so the choice is clear.
                             let art = p.t.or_else(answer).and_then(|t| {
                                 families.with_value(|f| {
@@ -812,9 +824,11 @@ fn Game(
                                 <button type="button" id="pop-primary" on:click=move |_| do_pop(first)>
                                     {move || say(second, &[])}
                                 </button>
+                                <Show when=move || has_second>
                                 <button type="button" on:click=move |_| do_pop(if hide { PopAction::Hide } else { PopAction::Close })>
                                     {move || say(if hide { "action-hide" } else { "action-close" }, &[])}
                                 </button>
+                                </Show>
                             })
                         }}
                     </div>
