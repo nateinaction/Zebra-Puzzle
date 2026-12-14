@@ -227,7 +227,7 @@ pub fn HelpPage(
         .collect_view();
     view! {
         <main>
-            <h1>{move || i18n.say("help-page-title", &[])}</h1>
+            <h2>{move || i18n.say("help-page-title", &[])}</h2>
             <p>
                 <button type="button" id="screen-back" on:click=move |_| {
                     screen.set(Screen::Play);

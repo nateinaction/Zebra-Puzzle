@@ -24,6 +24,10 @@ const fn pressed(on: bool) -> &'static str {
     clippy::must_use_candidate,
     reason = "the component macro generates this signature"
 )]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one component builds the whole page; each setting is a few lines"
+)]
 pub fn SettingsScreen(
     /// The language in force.
     i18n: I18n,
@@ -70,20 +74,24 @@ pub fn SettingsScreen(
         commit(data, notice, next);
     };
     let clue_view = move || data.with(|d| d.settings.clue_view);
-    // One button per language, each named in its own language.
-    let language_buttons = Language::ALL
+    // One option per language, each named in its own language.
+    let choose_language_from_menu = move |ev| {
+        let tag = event_target_value(&ev);
+        if let Some(language) = Language::ALL.into_iter().find(|l| l.tag() == tag) {
+            choose_language(language);
+        }
+    };
+    let language_options = Language::ALL
         .into_iter()
         .map(|language| {
             view! {
-                <button type="button" lang=language.tag() id=format!("lang-{}", language.tag())
-                    aria-pressed=move || pressed(i18n.language() == language)
-                    on:click=move |_| choose_language(language)>{language.endonym()}</button>
+                <option lang=language.tag() value=language.tag()>{language.endonym()}</option>
             }
         })
         .collect_view();
     view! {
         <main class="settings">
-            <h1>{move || i18n.say("settings-title", &[])}</h1>
+            <h2>{move || i18n.say("settings-title", &[])}</h2>
             <p>
                 <button type="button" id="screen-back" on:click=move |_| {
                     screen.set(Screen::Play);
@@ -92,7 +100,10 @@ pub fn SettingsScreen(
             </p>
             <fieldset>
                 <legend>{move || i18n.say("language-label", &[])}</legend>
-                {language_buttons}
+                <label for="lang" class="visually-hidden">{move || i18n.say("language-label", &[])}</label>
+                <select id="lang" on:change=choose_language_from_menu prop:value=move || i18n.language().tag()>
+                    {language_options}
+                </select>
             </fieldset>
             <fieldset>
                 <legend>{move || i18n.say("theme-label", &[])}</legend>

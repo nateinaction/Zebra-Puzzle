@@ -47,7 +47,7 @@ async function chooseClueView(page, view) {
 // Chooses the interface language by its own name, then returns to the puzzle.
 async function chooseLanguage(page, name) {
   await openSettings(page);
-  await page.getByRole('button', { name }).click();
+  await page.locator('#lang').selectOption({ label: name });
   await closeSettings(page);
 }
 // Opens the popup of a clue and presses one of its buttons.
@@ -204,14 +204,14 @@ await check('a clue opens a popup to cross it out or light its tiles, by keyboar
   assert.equal(await opener.getAttribute('aria-expanded'), 'true');
   await page.waitForFunction(() => document.activeElement?.id === 'clue-pop-primary');
   const names = await popup.getByRole('button').allTextContents();
-  assert.deepEqual(names, ['Cross out', 'Highlight', 'Close']);
+  assert.deepEqual(names, ['Hide', 'Highlight']);
   // Crossing out closes the popup, marks the clue, and returns focus to it.
   await page.keyboard.press('Enter');
   await popup.waitFor({ state: 'detached' });
   assert.equal(await first.getAttribute('data-used'), 'true');
   await page.waitForFunction((id) => document.activeElement?.id === id, await opener.getAttribute('id'));
   // The same popup takes it back.
-  await clueAction(page, first, 'Uncross');
+  await clueAction(page, first, 'Undo');
   assert.equal(await first.getAttribute('data-used'), 'false');
   // Highlighting lights tiles on the board; the popup then offers to remove it.
   assert.equal(await page.locator('.cand[data-lit=true], .cell[data-lit=true]').count(), 0);
@@ -244,7 +244,7 @@ await check('only one popup is open at a time, whether it belongs to a clue or a
 await check('clues crossed out stay crossed out after a reload', async (page) => {
   await page.goto(`${base}/?${settings}&failure=warning`);
   await page.waitForSelector('.clue');
-  await clueAction(page, page.locator('.clue').first(), 'Cross out');
+  await clueAction(page, page.locator('.clue').first(), 'Hide');
   await page.reload();
   await page.waitForSelector('.clue');
   assert.equal(await page.locator('.clue').first().getAttribute('data-used'), 'true');
@@ -489,9 +489,9 @@ await check('switching language updates every sentence, including clues and tile
   const cellBefore = await page.locator('#cell-0-0').getAttribute('aria-label');
   const rowBefore = await page.locator('.rowhead').first().textContent();
   await openSettings(page);
-  await page.getByRole('button', { name: 'Español' }).click();
+  await page.locator('#lang').selectOption('es');
   await page.waitForFunction(() => document.documentElement.lang === 'es');
-  assert.equal(await page.getByRole('button', { name: 'Español' }).getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.locator('#lang').inputValue(), 'es');
   await closeSettings(page);
   const after = await page.locator('.clue .words').first().textContent();
   assert.notEqual(after, before);
@@ -538,19 +538,16 @@ await check('every language can be chosen in Settings and reads without a missin
   await page.waitForSelector('.clue');
   await chooseClueView(page, 'words');
   await openSettings(page);
-  // One button per language, each named in its own language.
-  assert.deepEqual(
-    await page.locator('#lang-en, #lang-es, #lang-fr, #lang-de, #lang-pt, #lang-ru').allTextContents(),
-    languages.map(([, name]) => name),
-  );
+  // One option per language, each named in its own language.
+  assert.deepEqual(await page.locator('#lang option').allTextContents(), languages.map(([, name]) => name));
   await closeSettings(page);
   const bad = /\[(Format|MissingMessage|BadSource|UnnamedTile)/;
   for (const [tag, name, title] of languages) {
     await openSettings(page);
-    await page.getByRole('button', { name, exact: true }).click();
+    await page.locator('#lang').selectOption(tag);
     await page.waitForFunction((t) => document.documentElement.lang === t, tag);
-    assert.equal(await page.locator(`#lang-${tag}`).getAttribute('aria-pressed'), 'true');
-    assert.equal(await page.locator(`#lang-${tag}`).getAttribute('lang'), tag);
+    assert.equal(await page.locator('#lang').inputValue(), tag);
+    assert.equal(await page.locator(`#lang option[value=${tag}]`).getAttribute('lang'), tag);
     await closeSettings(page);
     assert.equal(await page.getByRole('heading', { level: 1 }).textContent(), title);
     // Every clue is a sentence in this language, with its first letter a capital.
@@ -864,7 +861,7 @@ await check('the How to play page explains every topic with a sentence, a pictur
   // How to play is in the hamburger menu.
   await page.locator('#menu-button').click();
   await page.locator('#menu-howto').click();
-  await page.getByRole('heading', { name: 'How to play', level: 1 }).waitFor();
+  await page.getByRole('heading', { name: 'How to play', level: 2 }).waitFor();
   const topics = await page.locator('.explain-body').count();
   assert.equal(topics, 8);
   for (const topic of ['goal', 'board', 'near', 'directional', 'vertical', 'between', 'open', 'failure']) {
@@ -1003,6 +1000,60 @@ await check('unreadable stored data falls back to the private defaults and says 
   assert.match(await page.locator('#data').textContent(), /Nothing is sent anywhere/);
 });
 
+await check('the title sits beside the menu on every page, and other pages name themselves under it', async (page) => {
+  await page.goto(`${base}/`);
+  await page.getByRole('heading', { name: 'New puzzle', level: 2 }).waitFor();
+  const menu = await page.locator('#menu-button').boundingBox();
+  const title = await page.getByRole('heading', { level: 1 }).boundingBox();
+  assert.ok(title.x >= menu.x + menu.width && Math.abs((title.y + title.height / 2) - (menu.y + menu.height / 2)) < 6, 'title right of the menu button');
+  assert.equal(await page.getByRole('heading', { level: 1 }).count(), 1);
+  await page.goto(`${base}/?${settings}&failure=warning`);
+  await page.waitForSelector('.clue');
+  assert.equal(await page.getByRole('heading', { level: 1 }).textContent(), 'Zebra Puzzle');
+  await openSettings(page);
+  assert.equal(await page.getByRole('heading', { level: 1 }).textContent(), 'Zebra Puzzle');
+  await page.getByRole('heading', { name: 'Settings', level: 2 }).waitFor();
+  await closeSettings(page);
+  await page.locator('#menu-button').click();
+  await page.locator('#menu-howto').click();
+  await page.getByRole('heading', { name: 'How to play', level: 2 }).waitFor();
+  assert.equal(await page.getByRole('heading', { level: 1 }).textContent(), 'Zebra Puzzle');
+});
+
+await check('the new-puzzle form starts from the values used last', async (page) => {
+  await page.goto(`${base}/`);
+  await page.locator('#categories').fill('3');
+  await page.locator('#positions').fill('4');
+  await page.locator('#f-loss').check();
+  await page.getByRole('button', { name: 'Start' }).click();
+  await page.waitForSelector('[role=grid]');
+  await page.goto(`${base}/`);
+  assert.equal(await page.locator('#categories').inputValue(), '3');
+  assert.equal(await page.locator('#positions').inputValue(), '4');
+  assert.equal(await page.locator('#f-loss').isChecked(), true);
+});
+
+await check('a feedback button at the lower right opens notes that persist across reloads', async (page) => {
+  await page.goto(`${base}/?${settings}&failure=warning`);
+  await page.waitForSelector('[role=grid]');
+  const vp = page.viewportSize();
+  const box = await page.locator('#feedback-button').boundingBox();
+  assert.ok(box.x + box.width > vp.width - 40 && box.y + box.height > vp.height - 40, `lower right, got ${box.x},${box.y}`);
+  assert.ok(box.height >= 44, 'a touch-sized target');
+  await page.locator('#feedback-button').click();
+  await page.waitForFunction(() => document.activeElement?.id === 'feedback-notes');
+  await page.locator('#feedback-notes').fill('the clue text is too small');
+  // Escape closes the dialog and gives focus back.
+  await page.keyboard.press('Escape');
+  await page.locator('[role=dialog]').waitFor({ state: 'detached' });
+  await page.waitForFunction(() => document.activeElement?.id === 'feedback-button');
+  assert.equal(await page.evaluate(() => localStorage.getItem('zebra.feedback')), 'the clue text is too small');
+  await page.reload();
+  await page.waitForSelector('[role=grid]');
+  await page.locator('#feedback-button').click();
+  assert.equal(await page.locator('#feedback-notes').inputValue(), 'the clue text is too small');
+});
+
 await check('a hamburger menu at the top left holds Settings and How to play, and Settings holds the rest', async (page) => {
   await page.goto(`${base}/?${settings}&failure=warning`);
   await page.waitForSelector('[role=grid]');
@@ -1010,7 +1061,7 @@ await check('a hamburger menu at the top left holds Settings and How to play, an
   assert.ok(box.x < 40 && box.y < 40, `top left, got ${box.x},${box.y}`);
   assert.ok(box.width >= 44 && box.height >= 44, 'a touch-sized target');
   // The controls that used to sit in a bar are not on the puzzle page.
-  for (const gone of ['#theme', '#sound-toggle', '#volume', '#lang-en', '#lang-es', '#help-link', '#menu']) {
+  for (const gone of ['#theme', '#sound-toggle', '#volume', '#lang', '#help-link', '#menu']) {
     assert.equal(await page.locator(gone).count(), 0, gone);
   }
   await page.locator('#menu-button').click();
@@ -1028,8 +1079,8 @@ await check('a hamburger menu at the top left holds Settings and How to play, an
   // The puzzle waits behind Settings and is as it was when Back returns to it.
   await clueAction(page, page.locator('.clue').first(), 'Highlight');
   await openSettings(page);
-  await page.getByRole('heading', { name: 'Settings', level: 1 }).waitFor();
-  for (const id of ['#lang-en', '#lang-es', '#theme', '#sound-toggle', '#volume', '#clue-view-pictures', '#clue-view-words']) {
+  await page.getByRole('heading', { name: 'Settings', level: 2 }).waitFor();
+  for (const id of ['#lang', '#theme', '#sound-toggle', '#volume', '#clue-view-pictures', '#clue-view-words']) {
     assert.equal(await page.locator(id).isVisible(), true, id);
   }
   assert.equal(await page.locator('[role=grid]').isVisible(), false);
@@ -1212,7 +1263,7 @@ await check('an automated accessibility audit finds nothing on the main pages, i
     await page.getByRole('heading', { name: /puzzle|rompecabezas|rätsel|quebra|головоломка/i, level: 2 }).waitFor();
     await openSettings(page);
     await page.selectOption('#theme', theme);
-    await page.getByRole('button', { name: lang }).click();
+    await page.locator('#lang').selectOption({ label: lang });
     await audit(page, `settings (${theme}, ${lang})`);
     await closeSettings(page);
     await page.locator('#menu-button').click();

@@ -8,7 +8,7 @@ use zebra_data::{default_open, PlayerData};
 use crate::data_panel::DataPanel;
 use crate::i18n::I18n;
 use crate::setup::{open_cap, plan, presets, SetupError};
-use crate::storage::Notice;
+use crate::storage::{load_setup, save_setup, Notice, SavedSetup};
 use crate::teach::Topic;
 use crate::teach_view::HelpButton;
 
@@ -49,12 +49,28 @@ pub fn SetupScreen(
     help: RwSignal<Option<Topic>>,
 ) -> impl IntoView {
     let say = move |id: &str, args: &[(&str, &str)]| i18n.say(id, args);
-    let categories = RwSignal::new("4".to_string());
-    let positions = RwSignal::new("5".to_string());
-    let open = RwSignal::new(data.with_untracked(|d| default_open(d, 4, 5)).to_string());
+    let saved = load_setup();
+    let categories = RwSignal::new(
+        saved
+            .as_ref()
+            .map_or("4".to_string(), |s| s.categories.clone()),
+    );
+    let positions = RwSignal::new(
+        saved
+            .as_ref()
+            .map_or("5".to_string(), |s| s.positions.clone()),
+    );
+    let (c0, p0) = (
+        categories.get_untracked().trim().parse::<u8>().unwrap_or(4),
+        positions.get_untracked().trim().parse::<u8>().unwrap_or(5),
+    );
+    let saved_open = saved.as_ref().and_then(|s| s.open.clone());
     // Until the player types a number, the field follows the default for the size.
-    let open_touched = RwSignal::new(false);
-    let failure = RwSignal::new(Failure::WarningOnly);
+    let open_touched = RwSignal::new(saved_open.is_some());
+    let open = RwSignal::new(
+        saved_open.unwrap_or_else(|| data.with_untracked(|d| default_open(d, c0, p0)).to_string()),
+    );
+    let failure = RwSignal::new(saved.map_or(Failure::WarningOnly, |s| s.failure));
     let error = RwSignal::new(None::<String>);
 
     let numbers = move || {
@@ -102,6 +118,12 @@ pub fn SetupScreen(
             });
         match outcome {
             Ok(query) => {
+                save_setup(&SavedSetup {
+                    categories: categories.get_untracked(),
+                    positions: positions.get_untracked(),
+                    open: open_touched.get_untracked().then(|| open.get_untracked()),
+                    failure: failure.get_untracked(),
+                });
                 if let Some(w) = web_sys::window() {
                     // A failed navigation leaves the form on screen.
                     let _ = w.location().set_search(&query);
@@ -129,7 +151,6 @@ pub fn SetupScreen(
 
     view! {
         <main>
-            <h1>{move || say("title", &[])}</h1>
             <h2>{move || say("setup-heading", &[])}</h2>
             <form novalidate on:submit=submit>
                 <fieldset>

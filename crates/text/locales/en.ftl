@@ -70,11 +70,11 @@ clue-kind-open = Open clue
 clue-view-label = Clue view
 clue-view-pictures = Pictures
 clue-view-words = Words
-clue-cross-out = Cross out
-clue-uncross = Uncross
+clue-cross-out = Hide
+clue-uncross = Undo
 clue-highlight = Highlight
 clue-unhighlight = Remove highlight
-clue-used = used
+clue-used = hidden
 clue-broken = broken
 
 setup-heading = New puzzle
@@ -179,3 +179,8 @@ note-dismiss = Got it
 data-tips-reset = Show tips again
 data-tips-reset-done = The tips will show again.
 data-erase-note = This removes everything stored in this browser. It cannot reach files you exported or copies held elsewhere.
+
+feedback-open = Feedback
+feedback-title = Feedback notes
+feedback-help = Jot down anything you notice. Notes are saved in this browser as you write and are not sent anywhere.
+feedback-placeholder = Write your notes here

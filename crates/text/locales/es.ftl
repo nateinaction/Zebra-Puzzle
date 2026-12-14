@@ -82,11 +82,11 @@ clue-kind-open = Pista abierta
 clue-view-label = Vista de pistas
 clue-view-pictures = Imágenes
 clue-view-words = Palabras
-clue-cross-out = Tachar
-clue-uncross = Quitar tachado
+clue-cross-out = Ocultar
+clue-uncross = Deshacer
 clue-highlight = Resaltar
 clue-unhighlight = Quitar resaltado
-clue-used = usada
+clue-used = oculta
 clue-broken = rota
 
 setup-heading = Nuevo rompecabezas
@@ -191,3 +191,8 @@ note-dismiss = Entendido
 data-tips-reset = Mostrar los consejos otra vez
 data-tips-reset-done = Los consejos se mostrarán otra vez.
 data-erase-note = Esto elimina todo lo guardado en este navegador. No alcanza los archivos que exportaste ni las copias guardadas en otro sitio.
+
+feedback-open = Comentarios
+feedback-title = Notas de comentarios
+feedback-help = Anota lo que notes. Las notas se guardan en este navegador mientras escribes y no se envían a ningún sitio.
+feedback-placeholder = Escribe tus notas aquí

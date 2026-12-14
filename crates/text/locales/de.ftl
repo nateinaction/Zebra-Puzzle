@@ -91,11 +91,11 @@ clue-kind-open = Offener Hinweis
 clue-view-label = Anzeige der Hinweise
 clue-view-pictures = Bilder
 clue-view-words = Wörter
-clue-cross-out = Durchstreichen
-clue-uncross = Streichung aufheben
+clue-cross-out = Ausblenden
+clue-uncross = Rückgängig
 clue-highlight = Hervorheben
 clue-unhighlight = Hervorhebung entfernen
-clue-used = durchgestrichen
+clue-used = ausgeblendet
 clue-broken = verletzt
 
 setup-heading = Neues Rätsel
@@ -200,3 +200,8 @@ note-dismiss = Verstanden
 data-tips-reset = Tipps wieder anzeigen
 data-tips-reset-done = Die Tipps werden wieder angezeigt.
 data-erase-note = Das entfernt alles, was in diesem Browser gespeichert ist. Exportierte Dateien und anderswo gespeicherte Kopien sind davon nicht betroffen.
+
+feedback-open = Feedback
+feedback-title = Feedback-Notizen
+feedback-help = Schreibe auf, was dir auffällt. Die Notizen werden beim Tippen in diesem Browser gespeichert und nirgendwohin gesendet.
+feedback-placeholder = Schreibe hier deine Notizen

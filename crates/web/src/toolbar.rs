@@ -1,4 +1,5 @@
-//! The top bar: a hamburger menu at the top left that opens the settings and
+//! The top bar: a hamburger menu at the top left, with the game title beside it,
+//! that opens the settings and
 //! the "How to play" page, and the effects that apply the theme and language
 //! to the page.
 
@@ -106,6 +107,7 @@ pub fn TopBar(
                     }
                 }
             ></button>
+            <h1>{move || i18n.say("title", &[])}</h1>
             <Show when=move || menu.get()>
                 // A tap anywhere else closes the menu.
                 <div class="menu-scrim" on:click=move |_| menu.set(false)></div>
