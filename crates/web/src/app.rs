@@ -450,7 +450,11 @@ fn Game(
                         "{} {} {}",
                         say("lost", &[]),
                         describe(action),
-                        broken_text(clue)
+                        if clue.is_some() {
+                            broken_text(clue)
+                        } else {
+                            say("lost-stuck", &[])
+                        }
                     ),
                     true,
                 );
@@ -461,9 +465,14 @@ fn Game(
 
     // A move can leave a cell with one candidate; that cell is then answered,
     // which can force another. Each pass answers a cell, so the board's cell
-    // count bounds the loop.
+    // count bounds the loop. Only a move that takes candidates away can force
+    // a cell: resetting a cell or restoring a tile is the player backing out,
+    // and answering the cell again at once would undo the reset.
     let apply = move |action: Action| {
         let mut outcome = apply_one(action);
+        if matches!(action, Action::Clear { .. } | Action::Restore { .. }) {
+            return;
+        }
         let cells = view.with_untracked(|v| v.cells.iter().map(Vec::len).sum::<usize>());
         for _ in 0..cells {
             if outcome != Outcome::Applied {
@@ -726,6 +735,17 @@ fn Game(
                 on:focusin=move |_| cursor.set((r, c))
                 on:mouseenter=move |_| hover.set(Some((r, c)))
                 on:mouseleave=move |_| hover.set(None)
+                on:click=move |ev| {
+                    // Tapping an answered cell offers to take the answer back,
+                    // as Enter does. Clicks inside the popover are its own.
+                    let inside_popover = ev
+                        .target()
+                        .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+                        .is_some_and(|e| e.closest("[role=dialog]").ok().flatten().is_some());
+                    if !inside_popover && matches!(cell_at(r, c).map(|cv| cv.content), Some(CellContent::Answered(_))) {
+                        open_popover(r, c, None);
+                    }
+                }
             >
                 <div class="answer" hidden=move || answer().is_none()>{answer_view}</div>
                 <div class="candidates" role="group" data-cols=columns hidden=move || answer().is_some()>{candidates}</div>

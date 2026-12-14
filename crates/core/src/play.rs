@@ -310,8 +310,28 @@ impl Play {
             let broken = self.conflicting_clue(action);
             return (next, Outcome::Lost { broken });
         }
-        let outcome = next.settle();
+        let mut outcome = next.settle();
+        // A move that takes a cell's last candidate away leaves a board that
+        // cannot be finished, so the puzzle ends there rather than leaving the
+        // player stuck. Quiet play is where this happens: the other modes
+        // refuse or punish the wrong move first.
+        if outcome == Outcome::Applied
+            && matches!(action, Action::Choose { .. } | Action::Hide { .. })
+            && next.has_dead_end()
+        {
+            next.status = Status::Lost;
+            outcome = Outcome::Lost { broken: None };
+        }
         (next, outcome)
+    }
+
+    /// True if some open cell has no candidate left.
+    fn has_dead_end(&self) -> bool {
+        self.view()
+            .cells
+            .iter()
+            .flatten()
+            .any(|cv| matches!(&cv.content, CellContent::Open(open) if open.is_empty()))
     }
 
     fn with_action(&self, action: Action) -> Self {
@@ -707,6 +727,44 @@ mod tests {
             Outcome::Refused(Refusal::Finished)
         );
         assert!(lost.view().solution.is_some());
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn taking_a_cells_last_candidate_loses_the_puzzle() {
+        let mut p = play(Failure::Quiet);
+        let cell = open_cells(&p)[0];
+        let CellContent::Open(open) = p.view().cells[usize::from(cell.category)]
+            [usize::from(cell.position)]
+        .content
+        .clone() else {
+            panic!("cell is answered");
+        };
+        let (last, rest) = open.split_last().expect("candidates");
+        for &tile in rest {
+            let (next, outcome) = p.step(Action::Hide { cell, tile });
+            assert_eq!(outcome, Outcome::Applied);
+            p = next;
+        }
+        assert_eq!(p.status(), Status::InProgress);
+        let (p, outcome) = p.step(Action::Hide { cell, tile: *last });
+        assert_eq!(outcome, Outcome::Lost { broken: None });
+        assert_eq!(p.status(), Status::Lost);
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn a_reset_cell_can_be_answered_again_and_restoring_never_loses() {
+        let p = play(Failure::Quiet);
+        let cell = open_cells(&p)[0];
+        let tile = wrong(&p, cell);
+        let (p, _) = p.step(Action::Choose { cell, tile });
+        let (p, outcome) = p.step(Action::Clear { cell });
+        assert_eq!(outcome, Outcome::Applied);
+        assert!(matches!(
+            p.view().cells[usize::from(cell.category)][usize::from(cell.position)].content,
+            CellContent::Open(_)
+        ));
     }
 
     #[test]
