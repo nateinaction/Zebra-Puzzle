@@ -22,6 +22,7 @@ use crate::art::art_view;
 use crate::clues::{self, Mode};
 use crate::config::{parse_query, seed_hex, Config};
 use crate::dom::{focus_id, focus_soon, is_portrait};
+use crate::feedback::Feedback;
 use crate::game;
 use crate::game::{
     candidate_id, cell_id, cell_state, parse_id, step_cell, tile_status, Focused, TileStatus,
@@ -181,6 +182,7 @@ pub fn App() -> impl IntoView {
             <HelpPage i18n screen />
         </Show>
         <Explainer open i18n />
+        <Feedback i18n />
     }
     .into_any()
 }
@@ -875,7 +877,6 @@ fn Game(
     view! {
         <main>
             <Toasts toaster />
-            <h1>{move || say("title", &[])}</h1>
             <p role="status" class="notice">
                 {move || notice.get().map(|n| say(n.message(), &[]))}
             </p>

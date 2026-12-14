@@ -4,6 +4,7 @@
 //! the page keeps working with in-memory data and says so.
 
 use leptos::prelude::*;
+use zebra_core::play::Failure;
 use zebra_data::{from_json, to_json, PlayerData};
 
 const KEY: &str = "zebra.player";
@@ -12,6 +13,11 @@ const KEY: &str = "zebra.player";
 /// Only the latest puzzle is kept, so neither grows.
 const MARKS: &str = "zebra.marks";
 const MOVES: &str = "zebra.moves";
+/// The notes typed into the feedback form, kept as plain text.
+const FEEDBACK: &str = "zebra.feedback";
+/// The last new-puzzle form values, as `categories|positions|open|failure`,
+/// where `open` is empty when the player never typed one.
+const SETUP: &str = "zebra.setup";
 
 /// Why stored data is not being kept or read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -81,6 +87,76 @@ pub fn save_moves(puzzle: &str, text: &str) {
     keep(MOVES, puzzle, text);
 }
 
+/// The saved feedback notes, or empty when there are none or storage is blocked.
+#[must_use]
+pub fn load_feedback() -> String {
+    storage()
+        .and_then(|s| s.get_item(FEEDBACK).ok().flatten())
+        .unwrap_or_default()
+}
+
+/// Saves the feedback notes. A failed write loses only what was typed since
+/// the last good one, and the text stays in the box, so it is not surfaced.
+pub fn save_feedback(text: &str) {
+    if let Some(store) = storage() {
+        // See the doc comment above for why the error is dropped.
+        let _ = store.set_item(FEEDBACK, text);
+    }
+}
+
+/// The new-puzzle form values the player last started a puzzle with.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SavedSetup {
+    /// Categories, as typed.
+    pub categories: String,
+    /// Positions, as typed.
+    pub positions: String,
+    /// Open clues, only if the player chose a number rather than the default.
+    pub open: Option<String>,
+    /// What happens on a wrong move.
+    pub failure: Failure,
+}
+
+/// Reads [`SavedSetup`] text. Anything that does not parse is "nothing saved".
+fn parse_setup(text: &str) -> Option<SavedSetup> {
+    let mut parts = text.split('|');
+    let categories = parts.next()?.to_string();
+    let positions = parts.next()?.to_string();
+    let open = parts.next()?;
+    let failure = Failure::from_token(parts.next()?)?;
+    if parts.next().is_some() {
+        return None;
+    }
+    Some(SavedSetup {
+        categories,
+        positions,
+        open: (!open.is_empty()).then(|| open.to_string()),
+        failure,
+    })
+}
+
+/// The last form values, if any were saved and still make sense.
+#[must_use]
+pub fn load_setup() -> Option<SavedSetup> {
+    parse_setup(&storage()?.get_item(SETUP).ok().flatten()?)
+}
+
+/// Remembers the form values. A failed write only means the form starts from
+/// its defaults next time, so the error is not surfaced.
+pub fn save_setup(setup: &SavedSetup) {
+    if let Some(store) = storage() {
+        let text = format!(
+            "{}|{}|{}|{}",
+            setup.categories,
+            setup.positions,
+            setup.open.as_deref().unwrap_or(""),
+            setup.failure.token()
+        );
+        // See the doc comment above for why the error is dropped.
+        let _ = store.set_item(SETUP, &text);
+    }
+}
+
 /// The browser's storage, or `None` when it is blocked or missing. A blocked
 /// storage is the same as none, and is reported through [`Notice`].
 fn storage() -> Option<web_sys::Storage> {
@@ -121,6 +197,10 @@ pub fn erase() -> Result<(), Notice> {
     let store = storage().ok_or(Notice::Unavailable)?;
     store.remove_item(MARKS).map_err(|_| Notice::SaveFailed)?;
     store.remove_item(MOVES).map_err(|_| Notice::SaveFailed)?;
+    store
+        .remove_item(FEEDBACK)
+        .map_err(|_| Notice::SaveFailed)?;
+    store.remove_item(SETUP).map_err(|_| Notice::SaveFailed)?;
     store.remove_item(KEY).map_err(|_| Notice::SaveFailed)
 }
 
@@ -136,5 +216,33 @@ pub fn commit(data: RwSignal<PlayerData>, notice: RwSignal<Option<Notice>>, next
             }
         }
         Err(n) => notice.set(Some(n)),
+    }
+}
+
+#[cfg(test)]
+mod setup_tests {
+    use super::{parse_setup, SavedSetup};
+    use zebra_core::play::Failure;
+
+    #[test]
+    fn saved_form_values_read_back() {
+        let got = parse_setup("5|6|2|loss").expect("parses");
+        assert_eq!(
+            got,
+            SavedSetup {
+                categories: "5".into(),
+                positions: "6".into(),
+                open: Some("2".into()),
+                failure: Failure::LossOnFail,
+            }
+        );
+        assert_eq!(parse_setup("4|5||quiet").expect("parses").open, None);
+    }
+
+    #[test]
+    fn damaged_text_is_nothing_saved() {
+        for bad in ["", "4|5", "4|5||nope", "4|5||quiet|x"] {
+            assert_eq!(parse_setup(bad), None, "{bad}");
+        }
     }
 }

@@ -87,11 +87,11 @@ clue-kind-open = Indice ouvert
 clue-view-label = Affichage des indices
 clue-view-pictures = Images
 clue-view-words = Mots
-clue-cross-out = Barrer
-clue-uncross = Ne plus barrer
+clue-cross-out = Fait
+clue-uncross = Annuler
 clue-highlight = Surligner
 clue-unhighlight = Retirer le surlignage
-clue-used = barré
+clue-used = fait
 clue-broken = enfreint
 
 setup-heading = Nouveau puzzle
@@ -196,3 +196,8 @@ note-dismiss = Compris
 data-tips-reset = Afficher de nouveau les astuces
 data-tips-reset-done = Les astuces s'afficheront de nouveau.
 data-erase-note = Cela supprime tout ce qui est stocké dans ce navigateur. Les fichiers que vous avez exportés et les copies conservées ailleurs ne sont pas touchés.
+
+feedback-open = Retour
+feedback-title = Notes de retour
+feedback-help = Notez ce que vous remarquez. Les notes sont enregistrées dans ce navigateur pendant que vous écrivez et ne sont envoyées nulle part.
+feedback-placeholder = Écrivez vos notes ici

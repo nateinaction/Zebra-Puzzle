@@ -127,7 +127,7 @@ input:focus, form button:focus { outline: 3px solid var(--focus); outline-offset
 }
 
 button.help { font: inherit; font-weight: 700; width: 2rem; height: 2rem; min-width: 2rem; margin-left: 6px; padding: 0; border-radius: 50%; background: var(--cell); color: var(--fg); border: 2px solid var(--fg); cursor: pointer; vertical-align: middle; }
-button.help:focus, #explain-close:focus, .note button:focus, #menu-button:focus, .menu button:focus, #screen-back:focus { outline: 3px solid var(--focus); outline-offset: 1px; }
+button.help:focus, #explain-close:focus, .feedback-close:focus, .note button:focus, #menu-button:focus, .menu button:focus, #screen-back:focus { outline: 3px solid var(--focus); outline-offset: 1px; }
 /* The help dialog is a modal: a dimmed backdrop, a centred card, and a large
    close button in its top right corner that stays put while the text scrolls. */
 .scrim { position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgb(0 0 0 / 0.55); }
@@ -322,7 +322,8 @@ form button.primary { background: var(--acc); color: var(--bg); border-color: va
 /* ---------------------------------------------------------------------------
    Top bar and menu: a hamburger at the top left opens Settings and How to play.
    --------------------------------------------------------------------------- */
-.topbar { position: relative; margin: 0 0 8px; }
+.topbar { position: relative; display: flex; align-items: center; gap: 12px; margin: 0 0 8px; }
+.topbar h1 { margin: 0; font-size: 1.5rem; }
 #menu-button { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 3rem; height: 3rem; min-width: 3rem; padding: 0; font-size: 0; line-height: 0; background: var(--cell); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
 /* Three drawn bars, not a text glyph: a glyph sits wherever its font puts it, and bars centre exactly. */
 #menu-button::before { content: ""; display: block; width: 1.5rem; height: 1.125rem; background: linear-gradient(currentColor 0 0) top / 100% 3px no-repeat, linear-gradient(currentColor 0 0) center / 100% 3px no-repeat, linear-gradient(currentColor 0 0) bottom / 100% 3px no-repeat; }
@@ -369,3 +370,12 @@ form button.primary { background: var(--acc); color: var(--bg); border-color: va
 
 /* The Back button on every page that replaces the puzzle matches the settings buttons. */
 #screen-back { padding: 4px 12px; min-height: 2.75rem; background: var(--cell); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+
+/* Feedback: a button fixed at the lower right opens a notes form. */
+#feedback-button { position: fixed; right: 12px; bottom: 12px; z-index: 4; font: inherit; min-height: 2.75rem; padding: 4px 16px; background: var(--cell); color: var(--fg); border: 2px solid var(--acc); border-radius: 999px; box-shadow: 0 2px 8px #0004; cursor: pointer; }
+#feedback-button:focus, #feedback-notes:focus { outline: 3px solid var(--focus); outline-offset: 1px; }
+.feedback { width: min(36rem, 100%); }
+.feedback-body { flex: 1; }
+.feedback-body h3 { margin: 0 0 8px; }
+.feedback-body p { margin: 0 0 8px; }
+#feedback-notes { display: block; box-sizing: border-box; width: 100%; font: inherit; padding: 8px; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; resize: vertical; }

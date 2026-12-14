@@ -352,7 +352,7 @@ where
                 <span class="words" hidden=move || mode.get() != Mode::Words>{move || sentence.get()}</span>
             </button>
             <span class="flag" hidden=move || !is_broken()>{move || say("clue-broken")}</span>
-            <span class="flag" hidden=move || !is_used()>{move || say("clue-used")}</span>
+            <span class="visually-hidden" hidden=move || !is_used()>{move || say("clue-used")}</span>
             <Show when=is_open>
                 <div
                     role="dialog"

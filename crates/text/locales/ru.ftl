@@ -75,11 +75,11 @@ clue-kind-open = Открытая подсказка
 clue-view-label = Вид подсказок
 clue-view-pictures = Картинки
 clue-view-words = Слова
-clue-cross-out = Зачеркнуть
-clue-uncross = Убрать зачёркивание
+clue-cross-out = Готово
+clue-uncross = Отменить
 clue-highlight = Выделить
 clue-unhighlight = Снять выделение
-clue-used = зачёркнута
+clue-used = готово
 clue-broken = нарушена
 
 setup-heading = Новая головоломка
@@ -184,3 +184,8 @@ note-dismiss = Понятно
 data-tips-reset = Снова показывать советы
 data-tips-reset-done = Советы будут показаны снова.
 data-erase-note = Это удалит всё, что хранится в этом браузере. Экспортированные файлы и копии в других местах не затрагиваются.
+
+feedback-open = Отзыв
+feedback-title = Заметки для отзыва
+feedback-help = Записывайте всё, что заметите. Заметки сохраняются в этом браузере по мере ввода и никуда не отправляются.
+feedback-placeholder = Пишите заметки здесь
