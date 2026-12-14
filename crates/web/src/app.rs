@@ -32,7 +32,7 @@ use crate::setup_screen::SetupScreen;
 use crate::sound::{self, Cue};
 use crate::storage::{self, commit, Notice};
 use crate::teach::{Topic, NOTE_BOARD, NOTE_WARNING};
-use crate::teach_view::{Explainer, HelpButton, HelpPage, Note};
+use crate::teach_view::{Explainer, HelpPage, Note};
 use crate::toast::{Toaster, Toasts};
 use crate::toolbar::{apply_to_document, Screen, TopBar};
 
@@ -882,10 +882,6 @@ fn Game(
             <p class=status_class>{status_text}</p>
             <Note id=NOTE_BOARD message="note-first-board" show=Signal::derive(|| true) data notice i18n />
             <Note id=NOTE_WARNING message="note-first-warning" show=warned.into() data notice i18n />
-            <p class="board-tools">
-                <HelpButton topic=Topic::Goal open i18n />
-                <HelpButton topic=Topic::Board open i18n />
-            </p>
             <div class="board-wrap">
                 <div role="grid" class="board" data-n=positions data-cols=columns data-rows=candidate_rows
                     aria-label=move || say("board-label", &[]) on:keydown=on_grid_key>
@@ -897,15 +893,6 @@ fn Game(
                 <clues::Panel items=clue_items mode=clue_mode used=clues_used broken highlight popup=clue_pop say=say_plain open i18n />
             </section>
             {solution}
-            <p class="actions">
-                <button type="button" on:click=move |_| {
-                    if let Some(w) = web_sys::window() {
-                        let path = w.location().pathname().unwrap_or_default();
-                        // A failed navigation leaves the current puzzle on screen.
-                        let _ = w.location().set_href(&path);
-                    }
-                }>{move || say("new-puzzle", &[])}</button>
-            </p>
             <p class="code">{move || say("puzzle-code", &[])}": " {code}</p>
             <div class="announcer" role="log" aria-live="polite" aria-relevant="additions">
                 <For each=move || log.get() key=|(i, _)| *i children=|(_, m)| view! { <p>{m}</p> } />

@@ -50,6 +50,15 @@ pub fn apply_to_document(i18n: I18n, data: RwSignal<PlayerData>) {
     });
 }
 
+/// Reloads the page at its own path, which drops the puzzle code and shows the form.
+fn new_puzzle() {
+    if let Some(w) = web_sys::window() {
+        let path = w.location().pathname().unwrap_or_default();
+        // A failed navigation leaves the current puzzle on screen.
+        let _ = w.location().set_href(&path);
+    }
+}
+
 /// The hamburger button and the menu it opens.
 #[component]
 #[allow(
@@ -93,7 +102,7 @@ pub fn TopBar(
                         menu.set(false);
                     } else {
                         menu.set(true);
-                        focus_soon("menu-settings".to_string());
+                        focus_soon("menu-new".to_string());
                     }
                 }
             ></button>
@@ -101,6 +110,9 @@ pub fn TopBar(
                 // A tap anywhere else closes the menu.
                 <div class="menu-scrim" on:click=move |_| menu.set(false)></div>
                 <nav id="menu" class="menu" aria-label=move || i18n.say("menu-label", &[])>
+                    <button type="button" id="menu-new" on:click=move |_| new_puzzle()>
+                        {move || i18n.say("new-puzzle", &[])}
+                    </button>
                     <button type="button" id="menu-settings" on:click=move |_| go(Screen::Settings)>
                         {move || i18n.say("menu-settings", &[])}
                     </button>

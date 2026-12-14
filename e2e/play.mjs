@@ -906,9 +906,9 @@ await check('a ? opens its explanation, takes focus, and gives it back on Escape
   await page.keyboard.press('Escape');
   await page.waitForFunction((want) => document.activeElement?.id === want, id);
   assert.equal(await page.getByRole('dialog').count(), 0);
-  await page.locator('#help-board').click();
+  await page.locator('.clue-group .help').first().click();
   await page.locator('#explain-close').click();
-  await page.waitForFunction(() => document.activeElement?.id === 'help-board');
+  await page.waitForFunction(() => document.activeElement?.classList.contains('help'));
 });
 
 await check('failure options and open clues are explained where they are chosen', async (page) => {
@@ -1015,8 +1015,8 @@ await check('a hamburger menu at the top left holds Settings and How to play, an
   }
   await page.locator('#menu-button').click();
   assert.equal(await page.locator('#menu-button').getAttribute('aria-expanded'), 'true');
-  assert.deepEqual(await page.locator('#menu button').allTextContents(), ['Settings', 'How to play']);
-  await page.waitForFunction(() => document.activeElement?.id === 'menu-settings');
+  assert.deepEqual(await page.locator('#menu button').allTextContents(), ['New puzzle', 'Settings', 'How to play']);
+  await page.waitForFunction(() => document.activeElement?.id === 'menu-new');
   // Escape closes it and gives focus back.
   await page.keyboard.press('Escape');
   await page.locator('#menu').waitFor({ state: 'detached' });
@@ -1159,7 +1159,7 @@ await check('the page works under its Content Security Policy and talks only to 
   await page.locator('[data-state=open] button.cand[data-status=candidate]').first().click();
   await page.locator('#pop-primary').click();
   await chooseLanguage(page, 'Español');
-  await page.locator('#help-board').click();
+  await page.locator('.clue-group .help').first().click();
   await page.goto(`${base}/`);
   await page.locator('#data summary').click();
   assert.deepEqual(await page.evaluate(() => window.__csp), []);

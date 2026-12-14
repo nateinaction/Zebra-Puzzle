@@ -203,7 +203,7 @@ form button.primary { background: var(--acc); color: var(--bg); border-color: va
 .clue .tile.mid, .example .tile.mid { border: 0; box-shadow: inset 0 0 0 3px var(--acc); }
 .clue .arrow, .example .arrow { width: 2.25rem; height: 1.4rem; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 .clue .words { font-size: 0.9rem; padding: 2px 4px; max-width: 18rem; }
-.clue[data-used="true"] { opacity: 0.55; }
+.clue[data-used="true"] .clue-btn { opacity: 0.55; }
 .clue[data-used="true"] .picture-wrap::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(to top right, transparent calc(50% - 1.5px), var(--fg) calc(50% - 1.5px), var(--fg) calc(50% + 1.5px), transparent calc(50% + 1.5px)); }
 .clue[data-broken="true"] { border: 2px dashed var(--bad); outline: 3px solid var(--bad); }
 
@@ -274,7 +274,7 @@ form button.primary { background: var(--acc); color: var(--bg); border-color: va
    out, and a clue marked as used, get a diagonal strike and lose their colour. */
 .cand[data-status="hidden"], .cand[data-status="ruled-out"] { position: relative; filter: grayscale(1); text-decoration: none; }
 .cand[data-status="ruled-out"]::after, .cand[data-status="hidden"]::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(to top right, transparent calc(50% - 1.5px), var(--fg) calc(50% - 1.5px), var(--fg) calc(50% + 1.5px), transparent calc(50% + 1.5px)); }
-.clue[data-used="true"] { filter: grayscale(1); }
+.clue[data-used="true"] .clue-btn { filter: grayscale(1); }
 
 /* A lost puzzle: a banner above the board, and the move that lost it is ringed
    in red, dashed, and marked with a cross, so it never relies on colour alone. */
@@ -324,8 +324,8 @@ form button.primary { background: var(--acc); color: var(--bg); border-color: va
    Top bar and menu: a hamburger at the top left opens Settings and How to play.
    --------------------------------------------------------------------------- */
 .topbar { position: relative; margin: 0 0 8px; }
-#menu-button { position: relative; width: 3rem; height: 3rem; min-width: 3rem; padding: 0; font-size: 0; background: var(--cell); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
-#menu-button::before { content: "\2630"; font-size: 1.6rem; line-height: 1; }
+#menu-button { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 3rem; height: 3rem; min-width: 3rem; padding: 0; font-size: 0; line-height: 0; background: var(--cell); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+#menu-button::before { content: "\2630"; display: block; font-size: 1.6rem; line-height: 1; }
 #menu-button[aria-expanded="true"] { background: var(--cellbg); border-color: var(--acc); }
 .menu-scrim { position: fixed; inset: 0; z-index: 14; }
 .menu { position: absolute; top: 100%; left: 0; z-index: 15; display: flex; flex-direction: column; min-width: 12rem; margin-top: 4px; background: var(--bg); border: 2px solid var(--acc); border-radius: 8px; box-shadow: 0 6px 20px #0006; overflow: hidden; }
@@ -334,7 +334,7 @@ form button.primary { background: var(--acc); color: var(--bg); border-color: va
 .menu button:focus, #menu-button:focus { outline: 3px solid var(--focus); outline-offset: -3px; }
 
 /* The settings page. */
-.settings button, .settings select { font: inherit; padding: 4px 12px; min-height: 2.75rem; background: var(--cell); color: var(--fg); cursor: pointer; }
+#screen-back, .settings button, .settings select { font: inherit; padding: 4px 12px; min-height: 2.75rem; background: var(--cell); color: var(--fg); cursor: pointer; }
 .settings select { border: 1px solid var(--line); border-radius: 8px; }
 .settings fieldset { max-width: 36rem; }
 .settings fieldset button { margin-right: 8px; }
@@ -353,12 +353,12 @@ form button.primary { background: var(--acc); color: var(--bg); border-color: va
 
 /* The play-by-play notification drops in from the top, and is swiped away or
    goes by itself. A warning also carries a mark, so colour is never the only cue. */
-.toast { position: fixed; z-index: 20; top: 8px; left: 50%; max-width: min(32rem, calc(100% - 16px)); padding: 10px 16px; transform: translate(-50%, -150%); opacity: 0; background: var(--fg); color: var(--bg); font-weight: 600; border-radius: 8px; box-shadow: 0 6px 20px #0006; touch-action: none; user-select: none; }
+.toast { position: fixed; z-index: 20; top: 8px; left: 50%; max-width: min(32rem, calc(100% - 16px)); padding: 10px 16px; transform: translate(-50%, -150%); opacity: 0; background: var(--bg); color: var(--fg); border: 2px solid var(--acc); font-weight: 600; border-radius: 8px; box-shadow: 0 6px 20px #0006; touch-action: none; user-select: none; }
 /* It starts above the screen and a moment later is marked as entered, so it drops
    down by a transition. Reduced motion switches every transition off, and it then
    simply appears. */
 .toast[data-entered="true"] { transform: translate(-50%, 0); opacity: 1; transition: transform 0.25s ease-out, opacity 0.25s ease-out; }
-.toast.warn { background: var(--bad); color: var(--bg); }
+.toast.warn { border-color: var(--bad); }
 .toast.warn::before { content: "\26A0\FE0F\00A0"; }
 
 /* The tile the popup acts on sits beside its buttons, even in the bottom sheet. */
@@ -366,3 +366,6 @@ form button.primary { background: var(--acc); color: var(--bg); border-color: va
   .popover { align-items: center; }
   .pop-art { width: 3.5rem; }
 }
+
+/* The Back button on every page that replaces the puzzle matches the settings buttons. */
+#screen-back { padding: 4px 12px; min-height: 2.75rem; background: var(--cell); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
