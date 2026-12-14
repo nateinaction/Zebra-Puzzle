@@ -372,7 +372,7 @@ form button.primary { background: var(--acc); color: var(--bg); border-color: va
 #screen-back { padding: 4px 12px; min-height: 2.75rem; background: var(--cell); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
 
 /* Feedback: a button fixed at the lower right opens a notes form. */
-#feedback-button { position: fixed; right: 12px; bottom: 12px; z-index: 4; font: inherit; min-height: 2.75rem; padding: 4px 16px; background: var(--cell); color: var(--fg); border: 2px solid var(--acc); border-radius: 999px; box-shadow: 0 2px 8px #0004; cursor: pointer; }
+#feedback-button { position: fixed; right: 12px; bottom: 12px; z-index: 1; font: inherit; min-height: 2.75rem; padding: 4px 16px; background: var(--cell); color: var(--fg); border: 2px solid var(--acc); border-radius: 999px; box-shadow: 0 2px 8px #0004; cursor: pointer; }
 #feedback-button:focus, #feedback-notes:focus { outline: 3px solid var(--focus); outline-offset: 1px; }
 .feedback { width: min(36rem, 100%); }
 .feedback-body { flex: 1; }
