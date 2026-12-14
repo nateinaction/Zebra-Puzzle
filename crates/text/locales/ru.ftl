@@ -75,11 +75,11 @@ clue-kind-open = Открытая подсказка
 clue-view-label = Вид подсказок
 clue-view-pictures = Картинки
 clue-view-words = Слова
-clue-cross-out = Готово
+clue-cross-out = Скрыть
 clue-uncross = Отменить
 clue-highlight = Выделить
 clue-unhighlight = Снять выделение
-clue-used = готово
+clue-used = скрыто
 clue-broken = нарушена
 
 setup-heading = Новая головоломка

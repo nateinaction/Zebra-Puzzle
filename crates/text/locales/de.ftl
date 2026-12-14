@@ -91,11 +91,11 @@ clue-kind-open = Offener Hinweis
 clue-view-label = Anzeige der Hinweise
 clue-view-pictures = Bilder
 clue-view-words = Wörter
-clue-cross-out = Erledigt
+clue-cross-out = Ausblenden
 clue-uncross = Rückgängig
 clue-highlight = Hervorheben
 clue-unhighlight = Hervorhebung entfernen
-clue-used = erledigt
+clue-used = ausgeblendet
 clue-broken = verletzt
 
 setup-heading = Neues Rätsel

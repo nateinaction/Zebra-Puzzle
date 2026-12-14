@@ -87,11 +87,11 @@ clue-kind-open = Indice ouvert
 clue-view-label = Affichage des indices
 clue-view-pictures = Images
 clue-view-words = Mots
-clue-cross-out = Fait
+clue-cross-out = Masquer
 clue-uncross = Annuler
 clue-highlight = Surligner
 clue-unhighlight = Retirer le surlignage
-clue-used = fait
+clue-used = masqué
 clue-broken = enfreint
 
 setup-heading = Nouveau puzzle

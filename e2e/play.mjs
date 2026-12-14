@@ -204,7 +204,7 @@ await check('a clue opens a popup to cross it out or light its tiles, by keyboar
   assert.equal(await opener.getAttribute('aria-expanded'), 'true');
   await page.waitForFunction(() => document.activeElement?.id === 'clue-pop-primary');
   const names = await popup.getByRole('button').allTextContents();
-  assert.deepEqual(names, ['Done', 'Highlight', 'Close']);
+  assert.deepEqual(names, ['Hide', 'Highlight']);
   // Crossing out closes the popup, marks the clue, and returns focus to it.
   await page.keyboard.press('Enter');
   await popup.waitFor({ state: 'detached' });
@@ -244,7 +244,7 @@ await check('only one popup is open at a time, whether it belongs to a clue or a
 await check('clues crossed out stay crossed out after a reload', async (page) => {
   await page.goto(`${base}/?${settings}&failure=warning`);
   await page.waitForSelector('.clue');
-  await clueAction(page, page.locator('.clue').first(), 'Done');
+  await clueAction(page, page.locator('.clue').first(), 'Hide');
   await page.reload();
   await page.waitForSelector('.clue');
   assert.equal(await page.locator('.clue').first().getAttribute('data-used'), 'true');

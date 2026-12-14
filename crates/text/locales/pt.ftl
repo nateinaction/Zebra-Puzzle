@@ -84,11 +84,11 @@ clue-kind-open = Pista aberta
 clue-view-label = Exibição das pistas
 clue-view-pictures = Imagens
 clue-view-words = Palavras
-clue-cross-out = Feito
+clue-cross-out = Ocultar
 clue-uncross = Desfazer
 clue-highlight = Destacar
 clue-unhighlight = Remover destaque
-clue-used = feita
+clue-used = oculta
 clue-broken = violada
 
 setup-heading = Novo quebra-cabeça

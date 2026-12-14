@@ -82,11 +82,11 @@ clue-kind-open = Pista abierta
 clue-view-label = Vista de pistas
 clue-view-pictures = Imágenes
 clue-view-words = Palabras
-clue-cross-out = Hecho
+clue-cross-out = Ocultar
 clue-uncross = Deshacer
 clue-highlight = Resaltar
 clue-unhighlight = Quitar resaltado
-clue-used = hecha
+clue-used = oculta
 clue-broken = rota
 
 setup-heading = Nuevo rompecabezas

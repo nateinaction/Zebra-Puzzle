@@ -70,11 +70,11 @@ clue-kind-open = Open clue
 clue-view-label = Clue view
 clue-view-pictures = Pictures
 clue-view-words = Words
-clue-cross-out = Done
+clue-cross-out = Hide
 clue-uncross = Undo
 clue-highlight = Highlight
 clue-unhighlight = Remove highlight
-clue-used = done
+clue-used = hidden
 clue-broken = broken
 
 setup-heading = New puzzle
