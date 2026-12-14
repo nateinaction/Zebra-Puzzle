@@ -268,7 +268,10 @@ mod tests {
         let sets = builtin();
         move |t: Tile| {
             let id = EMOJI_FAMILIES.get(usize::from(t.category))?;
-            let family = sets.iter().flat_map(|s| s.families.iter()).find(|f| f.id == *id)?;
+            let family = sets
+                .iter()
+                .flat_map(|s| s.families.iter())
+                .find(|f| f.id == *id)?;
             Some(
                 family
                     .tiles
