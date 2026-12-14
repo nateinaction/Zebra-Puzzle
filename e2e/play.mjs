@@ -545,6 +545,22 @@ await check('under Quiet no cue marks a single move, but the end still sounds', 
   assert.ok((await tones(page)) >= 4, 'the end cue played');
 });
 
+await check('an answered cell can be reset to its candidates, even if one candidate is left', async (page) => {
+  await page.goto(`${base}/?${settings}&failure=quiet`);
+  await page.waitForSelector('[role=grid]');
+  const cell = page.locator('[role=gridcell][data-state=open]').first();
+  const id = await cell.getAttribute('id');
+  // Rule tiles out until one is left: the game then answers the cell itself.
+  for (let i = 0; i < 6 && (await page.locator(`#${id}`).getAttribute('data-state')) === 'open'; i++) {
+    await page.locator(`#${id} button.cand[data-status=candidate]`).first().click();
+    await page.locator('[role=dialog] button').nth(1).click();
+  }
+  assert.equal(await page.locator(`#${id}`).getAttribute('data-state'), 'answered');
+  await page.locator(`#${id}`).click({ position: { x: 3, y: 3 } });
+  await page.locator('#pop-primary').click();
+  assert.equal(await page.locator(`#${id}`).getAttribute('data-state'), 'open', 'the reset stuck');
+});
+
 // A phone: touch input, a narrow portrait screen, and the mobile viewport rules.
 async function onPhone(name, fn, size = { width: 390, height: 844 }) {
   const context = await browser.newContext({ viewport: size, hasTouch: true, isMobile: true });
