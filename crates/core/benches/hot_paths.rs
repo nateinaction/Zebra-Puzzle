@@ -1,0 +1,138 @@
+//! What a player waits for: making a puzzle, the deduction the generator and
+//! the hint run, and the work behind each move. Every input is built from a
+//! fixed seed, so a run times the same puzzles every time.
+//!
+//! Native numbers only: the site runs the same code as wasm at `opt-level = "z"`,
+//! so compare one native run against another, not against the browser.
+
+// Criterion's `criterion_group!` expands to an undocumented `pub fn`, which the
+// workspace's `missing_docs` and `unreachable_pub` lints refuse. Bench setup
+// builds fixed inputs, so a failed unwrap is a failed bench, like a failed test.
+#![allow(
+    missing_docs,
+    unreachable_pub,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic
+)]
+
+use std::hint::black_box;
+
+use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion};
+use zebra_core::deduce::{deduce, solves};
+use zebra_core::generate::generate;
+use zebra_core::grid::Tile;
+use zebra_core::params::{recommended_open_cap, Params};
+use zebra_core::play::{Action, CellId, Failure, Outcome, Play};
+use zebra_core::puzzle::Puzzle;
+use zebra_core::solver::count_solutions;
+
+/// Board sizes (categories, positions) from the smallest offered up to a large one.
+const SIZES: [(u8, u8); 4] = [(3, 4), (4, 5), (5, 6), (6, 6)];
+/// The sizes small enough for the brute-force solver to answer in a bench.
+const SOLVER_SIZES: [(u8, u8); 2] = [(3, 4), (4, 4)];
+
+fn name(categories: u8, positions: u8) -> String {
+    format!("{categories}x{positions}")
+}
+
+fn seed() -> [u8; 32] {
+    std::array::from_fn(|i| u8::try_from(i).unwrap().wrapping_mul(31).wrapping_add(7))
+}
+
+/// Half the most Open clues offered, which every size measured can reach.
+fn params(categories: u8, positions: u8) -> Params {
+    let open = recommended_open_cap(categories, positions) / 2;
+    Params::new(categories, positions, open, seed()).unwrap()
+}
+
+fn puzzle(categories: u8, positions: u8) -> Puzzle {
+    generate(&params(categories, positions)).unwrap()
+}
+
+/// A move that applies: the first tile of the first category that the board accepts.
+fn applying_move(play: &Play, puzzle: &Puzzle) -> Action {
+    let board = puzzle.board();
+    (0..board.positions())
+        .filter_map(|index| {
+            let tile = Tile { category: 0, index };
+            let position = puzzle.solution().position_of(tile)?;
+            Some(Action::Choose {
+                cell: CellId {
+                    category: 0,
+                    position,
+                },
+                tile: index,
+            })
+        })
+        .find(|action| matches!(play.step(*action).1, Outcome::Applied | Outcome::Won))
+        .unwrap()
+}
+
+fn generation(c: &mut Criterion) {
+    let mut group = c.benchmark_group("generate");
+    for (categories, positions) in SIZES {
+        let params = params(categories, positions);
+        group.bench_with_input(
+            BenchmarkId::from_parameter(name(categories, positions)),
+            &params,
+            |b, params| b.iter(|| generate(black_box(params))),
+        );
+    }
+    group.finish();
+}
+
+fn deduction(c: &mut Criterion) {
+    let mut group = c.benchmark_group("deduce");
+    for (categories, positions) in SIZES {
+        let puzzle = puzzle(categories, positions);
+        let id = name(categories, positions);
+        group.bench_with_input(BenchmarkId::new("deduce", &id), &puzzle, |b, p| {
+            b.iter(|| deduce(black_box(p.board()), black_box(p.clues())));
+        });
+        group.bench_with_input(BenchmarkId::new("solves", &id), &puzzle, |b, p| {
+            b.iter(|| solves(black_box(p.board()), black_box(p.clues())));
+        });
+    }
+    group.finish();
+}
+
+fn solver(c: &mut Criterion) {
+    let mut group = c.benchmark_group("count_solutions");
+    for (categories, positions) in SOLVER_SIZES {
+        let puzzle = puzzle(categories, positions);
+        // Two is all the generator and the tests ever ask for: unique or not.
+        group.bench_with_input(
+            BenchmarkId::from_parameter(name(categories, positions)),
+            &puzzle,
+            |b, p| b.iter(|| count_solutions(black_box(p.board()), black_box(p.clues()), 2)),
+        );
+    }
+    group.finish();
+}
+
+fn playing(c: &mut Criterion) {
+    let mut group = c.benchmark_group("play");
+    for (categories, positions) in SIZES {
+        let puzzle = puzzle(categories, positions);
+        let id = name(categories, positions);
+        let play = Play::new(puzzle.clone(), Failure::WarningOnly);
+        let action = applying_move(&play, &puzzle);
+        group.bench_with_input(BenchmarkId::new("step", &id), &play, |b, play| {
+            b.iter(|| play.step(black_box(action)));
+        });
+        group.bench_with_input(BenchmarkId::new("forced", &id), &play, |b, play| {
+            b.iter(|| black_box(play).forced());
+        });
+        group.bench_with_input(BenchmarkId::new("view", &id), &play, |b, play| {
+            b.iter(|| black_box(play).view());
+        });
+        group.bench_with_input(BenchmarkId::new("check", &id), &puzzle, |b, p| {
+            b.iter(|| p.check(black_box(p.solution().cells())));
+        });
+    }
+    group.finish();
+}
+
+criterion_group!(benches, generation, deduction, solver, playing);
+criterion_main!(benches);
