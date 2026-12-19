@@ -4,8 +4,9 @@
 //! the page keeps working with in-memory data and says so.
 
 use leptos::prelude::*;
+use web_sys::wasm_bindgen::JsValue;
 use zebra_core::play::Failure;
-use zebra_data::{from_json, to_json, PlayerData};
+use zebra_data::{from_json, to_json, DataError, PlayerData};
 
 const KEY: &str = "zebra.player";
 /// Progress in the puzzle being played, kept under two keys as
@@ -51,11 +52,29 @@ fn saved(key: &str, puzzle: &str) -> Option<String> {
 }
 
 /// Saves `text` for `puzzle`. A failed write only means progress is not
-/// remembered after a reload; play goes on, so the error is not surfaced.
+/// remembered after a reload; play goes on, so the player is not told, and the
+/// failure is only logged.
 fn keep(key: &str, puzzle: &str, text: &str) {
     if let Some(store) = storage() {
-        // Not remembering progress is harmless; see the doc comment above.
-        let _ = store.set_item(key, &format!("{puzzle}|{text}"));
+        if let Err(e) = store.set_item(key, &format!("{puzzle}|{text}")) {
+            tracing::warn!(key, error = ?e, "could not remember progress");
+        }
+    }
+}
+
+/// Logs a refused storage call and returns the notice that tells the player.
+fn refused(action: &'static str, error: &JsValue, notice: Notice) -> Notice {
+    tracing::warn!(action, error = ?error, "storage refused");
+    notice
+}
+
+/// What kind of problem a document had, without any of its content.
+const fn reason(error: &DataError) -> &'static str {
+    match error {
+        DataError::Malformed(_) => "malformed",
+        DataError::WrongFormat(_) => "wrong format",
+        DataError::UnknownVersion { .. } => "unknown version",
+        DataError::Invalid(_) => "invalid value",
     }
 }
 
@@ -173,9 +192,15 @@ pub fn load() -> (PlayerData, Option<Notice>) {
         Ok(None) => (PlayerData::default(), None),
         Ok(Some(text)) => match from_json(&text) {
             Ok(data) => (data, None),
-            Err(_) => (PlayerData::default(), Some(Notice::Unreadable)),
+            Err(e) => {
+                tracing::warn!(reason = reason(&e), "stored data is unreadable");
+                (PlayerData::default(), Some(Notice::Unreadable))
+            }
         },
-        Err(_) => (PlayerData::default(), Some(Notice::Unavailable)),
+        Err(e) => {
+            tracing::warn!(error = ?e, "could not read stored data");
+            (PlayerData::default(), Some(Notice::Unavailable))
+        }
     }
 }
 
@@ -184,9 +209,14 @@ pub fn load() -> (PlayerData, Option<Notice>) {
 /// # Errors
 /// Returns the [`Notice`] to show when the data could not be written.
 pub fn save(data: &PlayerData) -> Result<(), Notice> {
-    let text = to_json(data).map_err(|_| Notice::SaveFailed)?;
+    let text = to_json(data).map_err(|e| {
+        tracing::error!(reason = reason(&e), "player data could not be written out");
+        Notice::SaveFailed
+    })?;
     let store = storage().ok_or(Notice::Unavailable)?;
-    store.set_item(KEY, &text).map_err(|_| Notice::SaveFailed)
+    store
+        .set_item(KEY, &text)
+        .map_err(|e| refused("write", &e, Notice::SaveFailed))
 }
 
 /// Removes the stored data.
@@ -195,13 +225,12 @@ pub fn save(data: &PlayerData) -> Result<(), Notice> {
 /// Returns the [`Notice`] to show when storage refused.
 pub fn erase() -> Result<(), Notice> {
     let store = storage().ok_or(Notice::Unavailable)?;
-    store.remove_item(MARKS).map_err(|_| Notice::SaveFailed)?;
-    store.remove_item(MOVES).map_err(|_| Notice::SaveFailed)?;
-    store
-        .remove_item(FEEDBACK)
-        .map_err(|_| Notice::SaveFailed)?;
-    store.remove_item(SETUP).map_err(|_| Notice::SaveFailed)?;
-    store.remove_item(KEY).map_err(|_| Notice::SaveFailed)
+    for key in [MARKS, MOVES, FEEDBACK, SETUP, KEY] {
+        store
+            .remove_item(key)
+            .map_err(|e| refused("remove", &e, Notice::SaveFailed))?;
+    }
+    Ok(())
 }
 
 /// Replaces the in-memory data and writes it. A failed write leaves the

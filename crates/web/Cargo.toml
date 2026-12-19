@@ -11,7 +11,10 @@ zebra-text = { path = "../text" }
 zebra-data = { path = "../data" }
 leptos = { version = "0.8", features = ["csr"] }
 console_error_panic_hook = "0.1"
-web-sys = { version = "0.3", features = ["Window", "Document", "Element", "HtmlElement", "Crypto", "Location", "KeyboardEvent", "EventTarget", "Storage", "Navigator", "AudioContext", "AudioDestinationNode", "AudioNode", "AudioParam", "GainNode", "OscillatorNode", "OscillatorType", "AudioContextState", "MediaQueryList", "MediaQueryListEvent"] }
+# Events only, to the console; see log.rs. A release build keeps warnings and
+# errors, so the debug events cost nothing in the shipped wasm.
+tracing = { version = "0.1", default-features = false, features = ["std", "release_max_level_warn"] }
+web-sys = { version = "0.3", features = ["console", "Window", "Document", "Element", "HtmlElement", "Crypto", "Location", "KeyboardEvent", "EventTarget", "Storage", "Navigator", "AudioContext", "AudioDestinationNode", "AudioNode", "AudioParam", "GainNode", "OscillatorNode", "OscillatorType", "AudioContextState", "MediaQueryList", "MediaQueryListEvent"] }
 
 [lints]
 workspace = true
