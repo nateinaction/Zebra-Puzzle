@@ -56,72 +56,105 @@ async function clueAction(page, clue, name) {
   await page.getByRole('dialog').getByRole('button', { name }).click();
 }
 
-// Reads the revealed solution as rows of tile names.
-async function solutionRows(page) {
-  return page.$$eval('table.solution tr', (rows) =>
-    rows.map((r) => [...r.querySelectorAll('td')].map((td) => td.textContent)));
+// Chooses `cand` in its cell through the popup.
+async function choose(page, cand) {
+  await cand.click();
+  await page.locator('#pop-primary').click();
 }
 
-// Loses on purpose (loss-on-fail) and returns the solution.
-async function loseAndRead(page) {
-  await page.goto(`${base}/?${settings}&failure=loss`);
-  await page.waitForSelector('[role=grid]');
+// Solves the puzzle by trial under warning-only: a wrong choice is refused and
+// leaves the cell open, so trying each candidate in turn finds the answer.
+async function solve(page) {
   for (let r = 0; r < 3; r++) {
     for (let c = 0; c < 4; c++) {
-      if (await page.$('table.solution')) return solutionRows(page);
       const cell = page.locator(`#cell-${r}-${c}`);
-      if ((await cell.getAttribute('data-state')) !== 'open') continue;
       for (let t = 0; t < 4; t++) {
-        if (await page.$('table.solution')) return solutionRows(page);
+        if ((await cell.getAttribute('data-state')) !== 'open') break;
         const cand = page.locator(`#cand-${r}-${c}-${t}`);
         if ((await cand.getAttribute('data-status')) !== 'candidate') continue;
-        await cand.click();
-        await page.locator('#pop-primary').click();
-        break;
+        await choose(page, cand);
       }
     }
   }
-  await page.waitForSelector('table.solution');
-  return solutionRows(page);
+}
+
+// Reads the tile name out of a settled cell's label: "Family, position 1: Tile." or
+// "..., Tile, open clue."
+async function settledName(page, r, c) {
+  const label = await page.locator(`#cell-${r}-${c}`).getAttribute('aria-label');
+  return label.split(': ').slice(1).join(': ').replace(/(, open clue)?\.$/, '');
+}
+
+// Finds the answer of every cell, as rows of tile names, on a page of its own,
+// by trial under warning-only: a wrong choice is refused and leaves the cell open.
+async function readAnswers(context) {
+  const page = await context.browser().newContext().then((c) => c.newPage());
+  try {
+    await page.goto(`${base}/?${settings}&failure=warning`);
+    await page.waitForSelector('[role=grid]');
+    const rows = [];
+    for (let r = 0; r < 3; r++) {
+      rows.push([]);
+      for (let c = 0; c < 4; c++) {
+        const cell = page.locator(`#cell-${r}-${c}`);
+        for (let t = 0; t < 4; t++) {
+          if ((await cell.getAttribute('data-state')) !== 'open') break;
+          const cand = page.locator(`#cand-${r}-${c}-${t}`);
+          if ((await cand.getAttribute('data-status')) !== 'candidate') continue;
+          await cand.click();
+          await page.locator('#pop-primary').click();
+        }
+        rows[r].push(await settledName(page, r, c));
+      }
+    }
+    return rows;
+  } finally {
+    await page.context().close();
+  }
+}
+
+// Loses on purpose (loss-on-fail), then returns the answers read elsewhere.
+async function loseAndRead(page) {
+  await page.goto(`${base}/?${settings}&failure=loss`);
+  await page.waitForSelector('[role=grid]');
+  for (let i = 0; i < 40 && !(await page.locator('.status-lost').count()); i += 1) {
+    await choose(page, page.locator('[data-state=open] button.cand[data-status=candidate]').first());
+  }
+  await page.locator('.status-lost').waitFor();
+  return readAnswers(page.context());
 }
 
 await check('a puzzle can be played to a Win by mouse', async (page) => {
-  const rows = await loseAndRead(page);
-  assert.equal(rows.length, 3);
   await page.goto(`${base}/?${settings}&failure=warning`);
   await page.waitForSelector('[role=grid]');
-  for (let r = 0; r < 3; r++) {
-    for (let c = 0; c < 4; c++) {
-      const cell = page.locator(`#cell-${r}-${c}`);
-      if ((await cell.getAttribute('data-state')) !== 'open') continue;
-      await cell.locator(`button[aria-label^="${rows[r][c]},"]`).click();
-      await page.locator('#pop-primary').click();
-    }
-  }
+  await solve(page);
   await page.getByText('You solved it.').first().waitFor();
   assert.equal(await page.locator('[data-state=open]').count(), 0);
 });
 
-await check('a wrong move under loss-on-fail ends in a Loss and reveals the solution', async (page) => {
-  const rows = await loseAndRead(page);
-  assert.ok(rows.every((r) => r.length === 4));
+await check('a wrong move under loss-on-fail ends in a Loss, offers a new puzzle, and shows no solution', async (page) => {
+  await page.goto(`${base}/?${settings}&failure=loss`);
+  await page.waitForSelector('[role=grid]');
+  for (let i = 0; i < 40 && !(await page.locator('.status-lost').count()); i += 1) {
+    await choose(page, page.locator('[data-state=open] button.cand[data-status=candidate]').first());
+  }
+  await page.locator('.status-lost').waitFor();
   await page.getByText('The puzzle is lost.').first().waitFor();
+  assert.equal(await page.locator('table.solution').count(), 0);
+  // The loss notification stays, past the two seconds an ordinary one lasts.
+  await page.waitForTimeout(2500);
+  await page.locator('.toast .toast-new').waitFor();
 });
 
-await check('warning-only refuses a wrong move and names a clue', async (page) => {
-  const rows = await loseAndRead(page);
+await check('warning-only refuses a wrong move with a message that does not name the clue', async (page) => {
   await page.goto(`${base}/?${settings}&failure=warning`);
   await page.waitForSelector('[role=grid]');
-  // Find an open cell and choose a tile that is not its answer.
-  const cell = page.locator('[data-state=open]').first();
-  const id = await cell.getAttribute('id');
-  const [, r, c] = id.split('-').map(Number);
-  const wrong = rows[r].find((_, i) => i !== c);
-  await cell.locator(`button[aria-label^="${wrong},"]`).click();
-  await page.locator('#pop-primary').click();
+  const id = await page.locator('[data-state=open]').first().getAttribute('id');
+  for (let t = 0; t < 4 && !(await page.locator('.toast.warn').count()); t++) {
+    await choose(page, page.locator(`#${id} button.cand[data-status=candidate]`).nth(t));
+  }
   await page.locator('.toast.warn').waitFor();
-  assert.match(await page.locator('.toast.warn').textContent(), /breaks this clue/);
-  assert.equal(await page.locator(`#cell-${r}-${c}`).getAttribute('data-state'), 'open');
+  assert.match(await page.locator('.toast.warn').textContent(), /not right/);
 });
 
 await check('the board can be played by keyboard alone', async (page) => {
@@ -289,7 +322,7 @@ await check('moves survive a reload, a lost puzzle stays lost, and bad saved mov
   assert.equal(await page.locator('.cand[data-status=hidden]').count(), 0);
 });
 
-await check('a warning highlights the clue it names', async (page) => {
+await check('a warning highlights the clue without quoting it', async (page) => {
   const rows = await loseAndRead(page);
   await page.goto(`${base}/?${settings}&failure=warning`);
   await page.waitForSelector('[role=grid]');
@@ -302,10 +335,10 @@ await check('a warning highlights the clue it names', async (page) => {
   const marked = page.locator('.clue[data-broken=true]');
   await marked.first().waitFor();
   assert.equal(await marked.count(), 1);
-  // Clues have no numbers, so the warning quotes the clue it names, and the
-  // card says "broken" in words.
+  // The warning is generic, so it never gives the clue away; the card says
+  // "broken" in words.
   const sentence = await marked.locator('[role=img]').getAttribute('aria-label');
-  assert.ok(text.includes(sentence), `${text} should quote ${sentence}`);
+  assert.ok(!text.includes(sentence), `${text} should not quote ${sentence}`);
   assert.equal(await marked.locator('.flag', { hasText: 'broken' }).isVisible(), true);
 });
 
@@ -719,7 +752,7 @@ await check('sound is on by default, cues go with text, and no audio files are f
   })();
   await cell.locator(`button[aria-label^="${rows[r][c]},"]`).click();
   await page.locator('#pop-primary').click();
-  await page.locator('.toast', { hasText: 'chosen for' }).waitFor();
+  await page.locator('.announcer p', { hasText: 'chosen for' }).waitFor();
   assert.equal(await tones(page), 2);
   // A wrong move sounds the Wrong cue and shows a warning.
   const next = page.locator('[data-state=open]').first();
@@ -769,11 +802,11 @@ await check('under Quiet no cue marks a single move, but the end still sounds', 
       if (!(await cand.count())) continue;
       await cand.click();
       await page.locator('#pop-primary').click();
-      if (await page.$('table.solution')) break;
+      if (await page.$('.status-lost, .status-won')) break;
       assert.equal(await tones(page), 0, 'no per-move cue under Quiet');
     }
   }
-  await page.waitForSelector('table.solution');
+  await page.waitForSelector('.status-lost, .status-won');
   assert.ok((await tones(page)) >= 4, 'the end cue played');
 });
 
@@ -1238,13 +1271,28 @@ await check('the tile popup shows a picture of the tile it changes', async (page
   await reset.getByRole('button', { name: 'Clear' }).waitFor();
 });
 
+await check('a player\'s own move shows no notification, only the live region', async (page) => {
+  await page.goto(`${base}/?${settings}&failure=warning`);
+  await page.waitForSelector('[role=grid]');
+  // Hiding one of several candidates is the player's own act and forces nothing.
+  await page.locator('[data-state=open] button.cand[data-status=candidate]').first().click();
+  await page.locator('[role=dialog] button').nth(1).click();
+  await page.locator('.announcer p', { hasText: 'hidden' }).waitFor();
+  assert.equal(await page.locator('.toast').count(), 0);
+});
+
 await check('the play-by-play drops in as a notification, goes after two seconds, and can be swiped away', async (page) => {
+  const rows = await loseAndRead(page);
   await page.goto(`${base}/?${settings}&failure=warning`);
   await page.waitForSelector('[role=grid]');
   // No permanent message line any more.
   assert.equal(await page.locator('p.message').count(), 0);
+  // A wrong move is refused with a warning, which is a notification.
   const choose = async () => {
-    await page.locator('[data-state=open] button.cand[data-status=candidate]').first().click();
+    const cell = page.locator('[data-state=open]').first();
+    const [, r, c] = (await cell.getAttribute('id')).split('-').map(Number);
+    const wrong = rows[r].find((name, i) => i !== c && name !== rows[r][c]);
+    await cell.locator(`button[aria-label^="${wrong},"]`).click();
     await page.locator('#pop-primary').click();
   };
   await choose();
@@ -1265,13 +1313,13 @@ await check('the play-by-play drops in as a notification, goes after two seconds
   const lasted = Date.now() - shown;
   assert.ok(lasted > 1000 && lasted < 3500, `lasted ${lasted} ms`);
   // A swipe sideways takes it away at once; so does a swipe up.
-  for (const [dx, dy] of [[140, 0], [0, -40]]) {
+  for (const [dx, dy] of [[140, 0], [0, -28]]) {
     await choose();
     await toast.waitFor();
     await settled();
     const b = await toast.boundingBox();
     // Start near the bottom edge so an upward drag stays on the screen.
-    const [x, y] = [b.x + b.width / 2, b.y + b.height - 8];
+    const [x, y] = [b.x + b.width / 2, b.y + b.height - 3];
     await page.mouse.move(x, y);
     await page.mouse.down();
     await page.mouse.move(x + dx / 2, y + dy / 2, { steps: 3 });
