@@ -400,3 +400,19 @@ form button.primary { background: var(--acc); color: var(--bg); border-color: va
 /* The ? buttons inside the setup form stay round: the form's own button rules
    would otherwise stretch them to the form button height and square the corners. */
 form button.help { width: 2.5rem; height: 2.5rem; min-width: 2.5rem; min-height: 2.5rem; padding: 0; margin-right: 0; border: 2px solid var(--fg); border-radius: 50%; }
+
+/* PROTOTYPE, throwaway: clue visibility layouts (see prototype_clues.rs). */
+.proto-bar { position: fixed; z-index: 50; left: 50%; bottom: 4px; transform: translateX(-50%); display: flex; gap: 2px; padding: 3px; background: #111; border-radius: 999px; box-shadow: 0 2px 10px #0008; font-size: 0.8rem; }
+.proto-bar a { white-space: nowrap; color: #fff; padding: 4px 10px; border-radius: 999px; text-decoration: none; }
+.proto-bar a[aria-current] { background: #fff; color: #111; }
+
+/* A: the clues are a panel pinned to the bottom third of the screen with its own scroll. */
+[data-clues="dock"] main { padding-bottom: 42vh; }
+[data-clues="dock"] .clue-panel { position: fixed; z-index: 10; left: 0; right: 0; bottom: 0; height: 38vh; margin: 0; overflow-y: auto; overscroll-behavior: contain; box-shadow: 0 -4px 14px #0006; }
+[data-clues="dock"] .clue-panel h2 { display: none; }
+[data-clues="dock"] .clue-group h3 { margin: 4px 0 2px; }
+
+/* B: the board stays at the top of the screen and the clues scroll beneath it. */
+[data-clues="sticky"] .board-wrap { position: sticky; top: 0; z-index: 10; max-height: 55vh; overflow: auto; background: var(--bg); padding-bottom: 6px; border-bottom: 2px solid var(--acc); }
+[data-clues="sticky"] .clue-panel { margin-top: 0; }
+[data-clues="sticky"] main { padding-bottom: 3rem; }
