@@ -524,6 +524,7 @@ fn Game(
         clue_pop.set(None);
         popover.set(Some(Pop { r, c, t }));
         focus_soon("pop-primary".to_string());
+        crate::dom::keep_popover_in_view();
     };
 
     let origin_id = move |p: Pop| match p.t {

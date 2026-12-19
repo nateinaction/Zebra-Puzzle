@@ -207,7 +207,7 @@ form button.primary { background: var(--acc); color: var(--bg); border-color: va
 .clue[data-broken="true"] { border: 2px dashed var(--bad); outline: 3px solid var(--bad); }
 
 /* Popover: a square panel with an accent border. */
-.popover { background: var(--bg); border: 2px solid var(--acc); border-radius: 0; box-shadow: 0 6px 20px #0006; }
+.popover { background: var(--bg); border: 2px solid var(--acc); border-radius: 0; box-shadow: 0 6px 20px #0006; transform: translateX(var(--shift, 0px)); }
 .popover button { border: 1px solid var(--line); border-radius: 0; }
 
 /* Hover glow on mouse only; it fades out slowly and nothing flashes. */

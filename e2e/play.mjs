@@ -949,6 +949,22 @@ await onPhone('the tile popover is a sheet that is fully visible, labelled and e
   await page.locator('.announcer p').first().waitFor();
 });
 
+// Above the phone sheet breakpoint the popover hangs under its cell, so the
+// rightmost column must pull it back onto the screen.
+await onPhone('the tile popover beside the rightmost column stays on the screen', async (page) => {
+  await page.goto(`${base}/?c=4&p=5&o=0&seed=3&failure=warning`);
+  await page.waitForSelector('[role=grid]');
+  const cand = page.locator('#cand-3-4-0');
+  await cand.scrollIntoViewIfNeeded();
+  await cand.tap();
+  const dialog = page.locator('[role=dialog]');
+  await dialog.waitFor();
+  await page.waitForFunction(() => document.activeElement?.id === 'pop-primary');
+  const view = page.viewportSize();
+  const d = await dialog.boundingBox();
+  assert.ok(d.x >= 0 && d.x + d.width <= view.width, `popover inside the width (${d.x}..${d.x + d.width} of ${view.width})`);
+}, { width: 700, height: 900 });
+
 await check('the How to play page explains every topic with a sentence, a picture and text', async (page) => {
   await page.goto(`${base}/`);
   // How to play is in the hamburger menu.
