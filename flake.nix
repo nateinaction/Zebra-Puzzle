@@ -8,10 +8,22 @@
       url = "github:oxalica/rust-overlay";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    git-hooks = {
+      url = "github:cachix/git-hooks.nix";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
-  outputs = { self, nixpkgs, flake-utils, rust-overlay }:
-    flake-utils.lib.eachDefaultSystem (system:
+  outputs =
+    {
+      nixpkgs,
+      flake-utils,
+      rust-overlay,
+      git-hooks,
+      ...
+    }:
+    flake-utils.lib.eachDefaultSystem (
+      system:
       let
         pkgs = import nixpkgs {
           inherit system;
@@ -23,6 +35,81 @@
           cargo = rust;
           rustc = rust;
         };
+        # The repo's lint and format hooks, defined once. The dev shell installs
+        # them as Git hooks and `checks.pre-commit` runs the same set over the
+        # whole tree (CI and `nix flake check`). The hook framework writes
+        # `.pre-commit-config.yaml` (ignored) and takes every tool from this
+        # flake's nixpkgs, so the hooks and the dev shell cannot disagree.
+        #
+        # Hooks that read repository state have nothing to read inside the
+        # sandbox `checks.pre-commit` runs in, so `withRepo` adds them to the
+        # installed hook only.
+        hooksFor =
+          { withRepo }:
+          let
+            shared = {
+              # These default to stages that include pre-push, where a fixer
+              # would rewrite files mid-push; they run at commit only.
+              trim-trailing-whitespace = {
+                enable = true;
+                stages = [ "pre-commit" ];
+              };
+              end-of-file-fixer.enable = true;
+              mixed-line-endings.enable = true;
+              check-yaml.enable = true;
+              check-json.enable = true;
+              check-merge-conflicts.enable = true;
+              check-case-conflicts.enable = true;
+              check-symlinks.enable = true;
+              detect-private-keys.enable = true;
+              check-added-large-files = {
+                enable = true;
+                stages = [ "pre-commit" ];
+              };
+              shellcheck = {
+                enable = true;
+                # direnv syntax, not shell.
+                excludes = [ "^\\.envrc$" ];
+              };
+              actionlint.enable = true;
+              nixfmt.enable = true;
+              statix.enable = true;
+              deadnix.enable = true;
+              # Spelling in code, comments and docs. _typos.toml holds the
+              # allowed terms.
+              typos.enable = true;
+              # The toolchain CI uses, from rust-toolchain.toml; the nixpkgs
+              # one could format differently.
+              rustfmt = {
+                enable = true;
+                packageOverrides = {
+                  cargo = rust;
+                  rustfmt = rust;
+                };
+              };
+            };
+            repoOnly = {
+              # Work lands on master through a pull request.
+              no-commit-to-branch = {
+                enable = true;
+                settings.branch = [ "master" ];
+              };
+              # Scans what is staged, so a secret is stopped before history.
+              gitleaks.enable = true;
+            };
+          in
+          git-hooks.lib.${system}.run {
+            src = ./.;
+            default_stages = [ "pre-commit" ];
+            # The original jQuery page, kept as it was written.
+            excludes = [
+              "^js/"
+              "^styles/"
+              "^index\\.html$"
+            ];
+            hooks = shared // pkgs.lib.optionalAttrs withRepo repoOnly;
+          };
+        hooks = hooksFor { withRepo = true; };
         # The static site: built from the locked sources with no network, so
         # building twice gives the same bytes.
         site = rustPlatform.buildRustPackage {
@@ -40,7 +127,11 @@
             ];
           };
           cargoLock.lockFile = ./Cargo.lock;
-          nativeBuildInputs = [ pkgs.wasm-bindgen-cli pkgs.binaryen pkgs.perl ];
+          nativeBuildInputs = [
+            pkgs.wasm-bindgen-cli
+            pkgs.binaryen
+            pkgs.perl
+          ];
           doCheck = false;
           auditable = false;
           dontCargoInstall = true;
@@ -90,7 +181,9 @@
             runHook postInstall
           '';
         };
-      in {
+      in
+      {
+        checks.pre-commit = hooksFor { withRepo = false; };
         packages.site = site;
         packages.default = site;
         devShells.default = pkgs.mkShell {
@@ -103,7 +196,16 @@
             pkgs.binaryen
             pkgs.nodejs
             pkgs.gh
-          ];
+          ]
+          ++ hooks.enabledPackages;
+          # Installs the hooks on entry; a no-op outside a checkout. CI runs
+          # the checks itself, so it skips the install.
+          shellHook = ''
+            if [ -z "''${CI:-}" ]; then
+              ${hooks.shellHook}
+            fi
+          '';
         };
-      });
+      }
+    );
 }
