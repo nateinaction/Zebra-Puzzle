@@ -2269,6 +2269,7 @@ dependencies = [
 name = "zebra-data"
 version = "0.0.0"
 dependencies = [
+ "criterion",
  "serde",
  "serde_json",
  "wasm-bindgen-test",
@@ -2290,6 +2291,7 @@ dependencies = [
 name = "zebra-text"
 version = "0.0.0"
 dependencies = [
+ "criterion",
  "fluent-bundle",
  "unic-langid",
  "wasm-bindgen-test",

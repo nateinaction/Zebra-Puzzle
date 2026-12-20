@@ -26,6 +26,7 @@ use zebra_core::params::{recommended_open_cap, Params};
 use zebra_core::play::{Action, CellId, Failure, Outcome, Play};
 use zebra_core::puzzle::Puzzle;
 use zebra_core::solver::count_solutions;
+use zebra_core::tiles::{builtin, draw_families};
 
 /// Board sizes (categories, positions) from the smallest offered up to a large one.
 const SIZES: [(u8, u8); 4] = [(3, 4), (4, 5), (5, 6), (6, 6)];
@@ -134,5 +135,139 @@ fn playing(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, generation, deduction, solver, playing);
+/// How many seeds the spread benches try.
+const SPREAD_SEEDS: u8 = 8;
+
+/// The same board size over several seeds. Generation retries a failed attempt,
+/// so its time varies with the seed; one seed per size (`generate`) is a
+/// sample, and this shows the spread around it.
+fn generation_spread(c: &mut Criterion) {
+    let mut group = c.benchmark_group("generate_seeds");
+    let (categories, positions) = (5, 6);
+    let open = recommended_open_cap(categories, positions) / 2;
+    for n in 0..SPREAD_SEEDS {
+        let seed =
+            std::array::from_fn(|i| u8::try_from(i).unwrap().wrapping_add(n.wrapping_mul(53)));
+        let params = Params::new(categories, positions, open, seed).unwrap();
+        group.bench_with_input(
+            BenchmarkId::new(name(categories, positions), n),
+            &params,
+            |b, params| b.iter(|| generate(black_box(params))),
+        );
+    }
+    group.finish();
+}
+
+/// A move the puzzle's solution contradicts: a tile into a cell whose answer
+/// is another tile. `None` if the board has no such cell.
+fn wrong_move(puzzle: &Puzzle) -> Option<Action> {
+    let board = puzzle.board();
+    (0..board.positions()).find_map(|index| {
+        let tile = Tile { category: 0, index };
+        let answer = puzzle.solution().position_of(tile)?;
+        let position = (answer + 1) % board.positions();
+        Some(Action::Choose {
+            cell: CellId {
+                category: 0,
+                position,
+            },
+            tile: index,
+        })
+    })
+}
+
+/// Every answer in the solution, as the moves a player makes to finish.
+fn winning_moves(puzzle: &Puzzle) -> Vec<Action> {
+    let board = puzzle.board();
+    (0..board.categories())
+        .flat_map(|category| (0..board.positions()).map(move |index| Tile { category, index }))
+        .filter_map(|tile| {
+            let position = puzzle.solution().position_of(tile)?;
+            Some(Action::Choose {
+                cell: CellId {
+                    category: tile.category,
+                    position,
+                },
+                tile: tile.index,
+            })
+        })
+        .collect()
+}
+
+/// The paths `play` does not cover: a wrong move under each failure setting,
+/// and a whole game replayed move by move, which is what a reload of a saved
+/// game does.
+fn playing_more(c: &mut Criterion) {
+    let mut group = c.benchmark_group("play");
+    for (categories, positions) in SIZES {
+        let puzzle = puzzle(categories, positions);
+        let id = name(categories, positions);
+        if let Some(wrong) = wrong_move(&puzzle) {
+            for failure in Failure::ALL {
+                let play = Play::new(puzzle.clone(), failure);
+                // The bench must time the path it names: Quiet takes a wrong
+                // move without a check; the others answer it.
+                let outcome = play.step(wrong).1;
+                let expected = match failure {
+                    Failure::Quiet => matches!(outcome, Outcome::Applied),
+                    Failure::WarningOnly => matches!(outcome, Outcome::Warning { .. }),
+                    Failure::LossOnFail => matches!(outcome, Outcome::Lost { .. }),
+                };
+                assert!(
+                    expected,
+                    "{} {id}: unexpected outcome for a wrong move: {outcome:?}",
+                    failure.token()
+                );
+                group.bench_with_input(
+                    BenchmarkId::new(format!("wrong/{}", failure.token()), &id),
+                    &play,
+                    |b, play| b.iter(|| play.step(black_box(wrong))),
+                );
+            }
+        }
+        let moves = winning_moves(&puzzle);
+        let start = Play::new(puzzle, Failure::WarningOnly);
+        group.bench_with_input(BenchmarkId::new("replay", &id), &moves, |b, moves| {
+            b.iter(|| {
+                moves.iter().fold(start.clone(), |play, action| {
+                    play.step(black_box(*action)).0
+                })
+            });
+        });
+    }
+    group.finish();
+}
+
+/// The set-up form validates its settings on every keystroke, and the page
+/// reads the puzzle code from the address on load.
+fn setup(c: &mut Criterion) {
+    let mut group = c.benchmark_group("setup");
+    let sets = builtin();
+    let ids: Vec<&str> = sets.iter().map(|s| s.id.as_str()).collect();
+    for (categories, positions) in SIZES {
+        group.bench_with_input(
+            BenchmarkId::new("draw_families", name(categories, positions)),
+            &categories,
+            |b, categories| b.iter(|| draw_families(black_box(&sets), &ids, *categories, 0)),
+        );
+    }
+    let params = params(5, 6);
+    let bytes = params.encode();
+    group.bench_function("params_encode", |b| b.iter(|| black_box(&params).encode()));
+    group.bench_function("params_decode", |b| {
+        b.iter(|| Params::decode(black_box(&bytes)));
+    });
+    group.finish();
+}
+
+criterion_group!(
+    benches,
+    generation,
+    generation_spread,
+    deduction,
+    solver,
+    playing,
+    playing_more,
+    setup
+);
 criterion_main!(benches);

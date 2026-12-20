@@ -31,7 +31,7 @@ jobs:
       # fails here instead of timing an error path. Timing is manual: see
       # docs/benchmarks.md.
       - name: Benches run
-        run: nix develop --command cargo test -p zebra-core --benches
+        run: nix develop --command cargo test -p zebra-core -p zebra-text -p zebra-data --benches
       - name: Test wasm32
         run: nix develop --command cargo test -p zebra-core -p zebra-text -p zebra-data --target wasm32-unknown-unknown
 
