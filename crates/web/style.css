@@ -416,3 +416,19 @@ form button.help { width: 2.5rem; height: 2.5rem; min-width: 2.5rem; min-height:
 [data-clues="sticky"] .board-wrap { position: sticky; top: 0; z-index: 10; max-height: 55vh; overflow: auto; background: var(--bg); padding-bottom: 6px; border-bottom: 2px solid var(--acc); }
 [data-clues="sticky"] .clue-panel { margin-top: 0; }
 [data-clues="sticky"] main { padding-bottom: 3rem; }
+.proto-cells { bottom: 36px; }
+.proto-bar a { white-space: nowrap; }
+
+/* A: visible lines around every cell and a clear gap between categories. */
+[data-cells="lines"] .board { gap: 10px; }
+[data-cells="lines"] .cell { box-shadow: inset 0 0 0 2px var(--muted); }
+[data-cells="lines"] .cell[data-state="answered"], [data-cells="lines"] .cell[data-state="given"] { box-shadow: inset 0 0 0 3px var(--fg); }
+[data-cells="lines"] .row .cell + .cell { margin-left: 0; }
+@media (orientation: portrait) { [data-cells="lines"] .row .cell + .cell { margin-top: 0; } }
+
+/* B: alternating bands for categories and positions, and the row and column
+   under the cursor or focus light up. */
+[data-cells="bands"] .row:nth-child(odd) .cell { background-color: color-mix(in srgb, var(--cellbg) 80%, var(--acc)); }
+[data-cells="bands"] .row .cell:nth-child(even) { background-image: linear-gradient(#0000001c, #0000001c); }
+[data-cells="bands"] .row:has(.cell:hover, .cell:focus-within) .cell { outline: 2px solid var(--acc); outline-offset: -2px; }
+[data-cells="bands"] .cell { border-right: 2px solid var(--bg); }
