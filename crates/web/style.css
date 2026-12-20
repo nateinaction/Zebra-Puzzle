@@ -406,3 +406,25 @@ form button.help { width: 2.5rem; height: 2.5rem; min-width: 2.5rem; min-height:
 
 /* The way back to the puzzle carries an arrow, so it reads as "back" without the words. */
 #screen-back::before { content: "\2190\00A0"; }
+
+/* PROTOTYPE, throwaway: the clue pager (see prototype_clues.rs). The dock holds
+   the filter chips and the arrows. The clues sit just above it, as tall as the
+   clues on the page, up to a limit. */
+.proto-dock { position: fixed; z-index: 50; left: 0; right: 0; bottom: 0; background: var(--panel); border-top: 2px solid var(--acc); }
+.proto-filters { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 10px 0; font-size: 0.8rem; }
+.proto-filters:empty { display: none; }
+.proto-filters button { font: inherit; padding: 4px 10px; background: var(--box); color: var(--fg); border: 1px solid var(--line); border-radius: 999px; min-height: 0; }
+.proto-filters button[aria-pressed="true"] { background: var(--acc); color: var(--bg); border-color: var(--acc); font-weight: 700; }
+.proto-pager { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 12px; font-weight: 700; }
+.proto-pager button { font-size: 1.3rem; line-height: 1; padding: 4px 20px; background: var(--acc); color: var(--bg); border: 0; border-radius: 8px; }
+.proto-pager .proto-fold { background: var(--box); color: var(--fg); border: 1px solid var(--line); padding: 4px 14px; }
+main { padding-bottom: var(--pad, 14rem); }
+.clue-panel { position: fixed; z-index: 45; left: 0; right: 0; bottom: var(--dock-h, 6rem); height: auto; max-height: 38vh; margin: 0; padding: 4px; box-sizing: border-box; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 6px; overflow: visible; }
+.clue-panel h2, .clue-group h3 { display: none; }
+.clue-group, .clue-group ul { display: contents; }
+.clue:not([data-cur]), .clue[data-hide] { display: none; }
+.clue-panel .popover { top: auto; bottom: 100%; }
+html[data-collapsed="true"] .clue-panel, html[data-collapsed="true"] .proto-filters { display: none; }
+/* The tile popup is a sheet at the bottom of the screen; it goes over the dock. */
+.cell .popover { z-index: 60; }
+html[data-noclues="true"] .proto-dock { display: none; }

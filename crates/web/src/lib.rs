@@ -9,6 +9,7 @@ pub mod data_panel;
 pub mod dom;
 pub mod feedback;
 pub mod game;
+pub mod prototype_clues;
 pub mod i18n;
 pub mod log;
 pub mod settings;
