@@ -27,8 +27,12 @@ pub fn follow_portrait(turned: RwSignal<bool>) {
         move |e: web_sys::MediaQueryListEvent| turned.set(e.matches()),
     );
     // A failed registration leaves the wording as it was at load, which is
-    // correct until the next rotation.
-    let _ = list.add_event_listener_with_callback("change", on_change.as_ref().unchecked_ref());
+    // correct until the next rotation, so it is only logged.
+    if let Err(e) =
+        list.add_event_listener_with_callback("change", on_change.as_ref().unchecked_ref())
+    {
+        tracing::warn!(error = ?e, "could not follow screen rotation");
+    }
     // The listener lives as long as the page.
     on_change.forget();
 }
@@ -41,7 +45,9 @@ pub fn focus_id(id: &str) {
         .and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok());
     if let Some(element) = found {
         // A failed focus leaves focus where it was, which is the safe place.
-        let _ = element.focus();
+        if let Err(e) = element.focus() {
+            tracing::warn!(id, error = ?e, "could not move focus");
+        }
     }
 }
 
@@ -95,12 +101,16 @@ pub fn keep_popover_in_view() {
             // property through the style object is allowed. Clearing it first
             // measures the unshifted position.
             let style = pop.style();
-            let _ = style.remove_property("--shift");
+            if let Err(e) = style.remove_property("--shift") {
+                tracing::warn!(error = ?e, "could not reset the popover shift");
+            }
             let rect = pop.get_bounding_client_rect();
             let dx = shift_into_view(rect.left(), rect.right(), width);
             if dx != 0.0 {
                 // A refused property leaves the popover where it was.
-                let _ = style.set_property("--shift", &format!("{dx}px"));
+                if let Err(e) = style.set_property("--shift", &format!("{dx}px")) {
+                    tracing::warn!(error = ?e, "could not shift the popover");
+                }
             }
         },
         Duration::from_millis(0),

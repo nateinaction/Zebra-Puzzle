@@ -46,9 +46,31 @@ impl Notice {
 /// The text saved under `key` for `puzzle`, if it is for that puzzle. A failed
 /// read is the same as nothing saved: this is a convenience, not player data.
 fn saved(key: &str, puzzle: &str) -> Option<String> {
-    let text = storage()?.get_item(key).ok().flatten()?;
+    let text = read(key)?;
     let (id, rest) = text.split_once('|')?;
     (id == puzzle).then(|| rest.to_string())
+}
+
+/// The text stored under `key`, if any. A refused read is logged and treated
+/// as nothing stored; the callers are conveniences, not player data.
+fn read(key: &str) -> Option<String> {
+    match storage()?.get_item(key) {
+        Ok(text) => text,
+        Err(e) => {
+            tracing::warn!(key, error = ?e, "could not read storage");
+            None
+        }
+    }
+}
+
+/// Writes `text` under `key`, logging a refusal. The callers decide that a
+/// lost write costs the player nothing, so it is not surfaced further.
+fn write(key: &str, text: &str) {
+    if let Some(store) = storage() {
+        if let Err(e) = store.set_item(key, text) {
+            tracing::warn!(key, error = ?e, "could not write storage");
+        }
+    }
 }
 
 /// Saves `text` for `puzzle`. A failed write only means progress is not
@@ -109,18 +131,13 @@ pub fn save_moves(puzzle: &str, text: &str) {
 /// The saved feedback notes, or empty when there are none or storage is blocked.
 #[must_use]
 pub fn load_feedback() -> String {
-    storage()
-        .and_then(|s| s.get_item(FEEDBACK).ok().flatten())
-        .unwrap_or_default()
+    read(FEEDBACK).unwrap_or_default()
 }
 
 /// Saves the feedback notes. A failed write loses only what was typed since
-/// the last good one, and the text stays in the box, so it is not surfaced.
+/// the last good one, and the text stays in the box, so it is only logged.
 pub fn save_feedback(text: &str) {
-    if let Some(store) = storage() {
-        // See the doc comment above for why the error is dropped.
-        let _ = store.set_item(FEEDBACK, text);
-    }
+    write(FEEDBACK, text);
 }
 
 /// The new-puzzle form values the player last started a puzzle with.
@@ -157,23 +174,20 @@ fn parse_setup(text: &str) -> Option<SavedSetup> {
 /// The last form values, if any were saved and still make sense.
 #[must_use]
 pub fn load_setup() -> Option<SavedSetup> {
-    parse_setup(&storage()?.get_item(SETUP).ok().flatten()?)
+    parse_setup(&read(SETUP)?)
 }
 
 /// Remembers the form values. A failed write only means the form starts from
-/// its defaults next time, so the error is not surfaced.
+/// its defaults next time, so the error is only logged.
 pub fn save_setup(setup: &SavedSetup) {
-    if let Some(store) = storage() {
-        let text = format!(
-            "{}|{}|{}|{}",
-            setup.categories,
-            setup.positions,
-            setup.open.as_deref().unwrap_or(""),
-            setup.failure.token()
-        );
-        // See the doc comment above for why the error is dropped.
-        let _ = store.set_item(SETUP, &text);
-    }
+    let text = format!(
+        "{}|{}|{}|{}",
+        setup.categories,
+        setup.positions,
+        setup.open.as_deref().unwrap_or(""),
+        setup.failure.token()
+    );
+    write(SETUP, &text);
 }
 
 /// The browser's storage, or `None` when it is blocked or missing. A blocked
