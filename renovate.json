@@ -1,0 +1,39 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
+  "timezone": "America/Chicago",
+  "nix": { "enabled": true },
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": ["before 2am on sunday"],
+    "automerge": true
+  },
+  "packageRules": [
+    {
+      "description": "Patch and minor updates, and digest pins, merge once CI passes; a major version waits for a person",
+      "matchUpdateTypes": ["minor", "patch", "pin", "digest"],
+      "automerge": true
+    },
+    {
+      "description": "The wasm-bindgen crate has to match the wasm-bindgen-cli that nixpkgs provides (flake.lock), or the site build fails on a schema mismatch. Bump both by hand, then approve it on the dashboard",
+      "matchManagers": ["cargo"],
+      "matchPackageNames": ["/^wasm-bindgen/", "js-sys", "web-sys"],
+      "groupName": "wasm-bindgen",
+      "dependencyDashboardApproval": true,
+      "automerge": false
+    },
+    {
+      "description": "The Leptos crates share types, so they move together",
+      "matchManagers": ["cargo"],
+      "matchPackageNames": ["/^leptos/", "/^reactive_/", "/^tachys/"],
+      "groupName": "leptos"
+    },
+    {
+      "description": "The browser test tooling under e2e is a dev dependency; one update a week is enough",
+      "matchManagers": ["npm"],
+      "matchFileNames": ["e2e/package.json"],
+      "groupName": "e2e tooling",
+      "schedule": ["before 2am on monday"]
+    }
+  ]
+}
