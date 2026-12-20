@@ -10,7 +10,7 @@ use std::time::Duration;
 use leptos::prelude::*;
 use leptos::wasm_bindgen::JsCast;
 use zebra_core::clue::Clue;
-use zebra_core::generate::generate;
+use zebra_core::generate::{generate, GenerateError};
 use zebra_core::grid::Tile;
 use zebra_core::params::Params;
 use zebra_core::play::{Action, CellContent, CellId, Failure, Outcome, Play, Status};
@@ -101,7 +101,19 @@ fn setup(enabled: &[String]) -> Result<Setup, String> {
         config.seed,
     )
     .map_err(|e| format!("{e:?}"))?;
-    let puzzle = generate(&params).map_err(|e| format!("{e:?}"))?;
+    let puzzle = generate(&params).map_err(|e| {
+        // The settings, not the seed or anything the player chose.
+        let (categories, positions, open) = (config.categories, config.positions, config.open);
+        match e {
+            GenerateError::NoPuzzleFound => {
+                tracing::warn!(categories, positions, open, "no puzzle fits these settings");
+            }
+            GenerateError::Unverified(reason) => {
+                tracing::error!(?reason, "a generated puzzle failed its own verification");
+            }
+        }
+        format!("{e:?}")
+    })?;
     let key = config
         .seed
         .iter()
@@ -384,14 +396,6 @@ fn Game(
         announce(msg);
     };
 
-    let broken_text = move |broken: Option<usize>| -> String {
-        let clues = view.with_untracked(|v| v.clues.clone());
-        match broken.and_then(|i| clues.get(i)) {
-            Some(cv) => say("warning-broken", &[("clue", &clue_sentence(&cv.clue))]),
-            None => say("warning-unknown", &[]),
-        }
-    };
-
     let describe = move |action: Action| -> String {
         match action {
             Action::Choose { cell, tile } => say(
@@ -429,7 +433,7 @@ fn Game(
         }
     };
 
-    let apply_one = move |action: Action| -> Outcome {
+    let apply_one = move |action: Action, auto: bool| -> Outcome {
         let (next, outcome) = play.get_untracked().step(action);
         play.set(next);
         if matches!(
@@ -444,7 +448,13 @@ fn Game(
         match outcome {
             Outcome::Applied => {
                 broken.set(None);
-                show(describe(action), false);
+                // The player's own move is announced to a screen reader but not
+                // shown: they just did it. A move the game made for them is shown.
+                if auto {
+                    show(describe(action), false);
+                } else {
+                    announce(describe(action));
+                }
                 // Under Quiet nothing marks a single move, or it would say
                 // whether the move was right.
                 let judged = matches!(action, Action::Choose { .. } | Action::Hide { .. });
@@ -456,7 +466,9 @@ fn Game(
                 cue(Cue::Wrong);
                 warned.set(true);
                 broken.set(clue);
-                show(broken_text(clue), true);
+                // Generic on purpose: naming the clue would give the answer away. The
+                // broken clue is still marked in the clue panel.
+                show(say("warning-unknown", &[]), true);
             }
             Outcome::Refused(_) => show(say("announce-refused", &[]), false),
             Outcome::Won => {
@@ -468,19 +480,14 @@ fn Game(
                 cue(Cue::Loss);
                 broken.set(clue);
                 failed.set(lost_at(action));
-                show(
-                    format!(
-                        "{} {} {}",
-                        say("lost", &[]),
-                        describe(action),
-                        if clue.is_some() {
-                            broken_text(clue)
-                        } else {
-                            say("lost-stuck", &[])
-                        }
-                    ),
-                    true,
-                );
+                let text = if clue.is_some() {
+                    say("lost", &[])
+                } else {
+                    format!("{} {}", say("lost", &[]), say("lost-stuck", &[]))
+                };
+                // Stays up, with a way to start over, until the player dismisses it.
+                toaster.post_loss(text.clone());
+                announce(text);
             }
         }
         outcome
@@ -492,7 +499,7 @@ fn Game(
     // a cell: resetting a cell or restoring a tile is the player backing out,
     // and answering the cell again at once would undo the reset.
     let apply = move |action: Action| {
-        let mut outcome = apply_one(action);
+        let mut outcome = apply_one(action, false);
         if matches!(action, Action::Clear { .. } | Action::Restore { .. }) {
             return;
         }
@@ -504,7 +511,7 @@ fn Game(
             let Some(next) = play.get_untracked().forced() else {
                 break;
             };
-            outcome = apply_one(next);
+            outcome = apply_one(next, true);
         }
     };
 
@@ -524,6 +531,7 @@ fn Game(
         clue_pop.set(None);
         popover.set(Some(Pop { r, c, t }));
         focus_soon("pop-primary".to_string());
+        crate::dom::keep_popover_in_view();
     };
 
     let origin_id = move |p: Pop| match p.t {
@@ -858,27 +866,6 @@ fn Game(
         Status::Won => "status-won",
         Status::Lost => "status-lost",
     };
-    let solution = move || {
-        view.with(|v| v.solution.clone()).map(|rows| {
-            let body = rows
-                .iter()
-                .enumerate()
-                .map(|(r, row)| {
-                    let cells = row
-                        .iter()
-                        .map(|&t| view! { <td>{tile_name(r, usize::from(t))}</td> })
-                        .collect_view();
-                    view! { <tr><th scope="row">{family_label(r)}</th>{cells}</tr> }
-                })
-                .collect_view();
-            view! {
-                <section>
-                    <h2>{move || say("solution-heading", &[])}</h2>
-                    <table class="solution"><tbody>{body}</tbody></table>
-                </section>
-            }
-        })
-    };
     let code = format!(
         "{}x{} / {} open / v{} / {}",
         config.categories,
@@ -890,7 +877,7 @@ fn Game(
 
     view! {
         <main>
-            <Toasts toaster />
+            <Toasts toaster i18n />
             <p role="status" class="notice">
                 {move || notice.get().map(|n| say(n.message(), &[]))}
             </p>
@@ -907,7 +894,6 @@ fn Game(
                 <h2>{move || say("clues-heading", &[])}</h2>
                 <clues::Panel items=clue_items mode=clue_mode used=clues_used broken highlight popup=clue_pop say=say_plain open i18n />
             </section>
-            {solution}
             <p class="code">{move || say("puzzle-code", &[])}": " {code}</p>
             <div class="announcer" role="log" aria-live="polite" aria-relevant="additions">
                 <For each=move || log.get() key=|(i, _)| *i children=|(_, m)| view! { <p>{m}</p> } />

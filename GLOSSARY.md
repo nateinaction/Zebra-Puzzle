@@ -79,7 +79,7 @@ The puzzle is finished with every cell correctly answered.
 How the game responds to a wrong guess: warning only, loss on fail, or quiet. It is fixed when a puzzle starts.
 
 **Loss**:
-The puzzle ends unsolved: on a wrong guess under "loss on fail", or when the board is full and wrong under "quiet". The solution is then shown.
+The puzzle ends unsolved: on a wrong guess under "loss on fail", or when the board is full and wrong under "quiet".
 _Avoid_: Game over
 
 **Warning**:

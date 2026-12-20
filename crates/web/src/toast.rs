@@ -9,6 +9,10 @@
 use std::time::Duration;
 
 use leptos::prelude::*;
+use leptos::wasm_bindgen::JsCast;
+
+use crate::i18n::I18n;
+use crate::toolbar::new_puzzle;
 
 /// How long a notification stays before it goes away on its own.
 pub const LIFETIME: Duration = Duration::from_secs(2);
@@ -32,6 +36,8 @@ pub struct Toast {
     pub text: String,
     /// True for a warning, which looks different.
     pub warn: bool,
+    /// True for a loss: it stays until dismissed and offers a new puzzle.
+    pub new_game: bool,
 }
 
 /// Whether a drag of `(dx, dy)` CSS pixels, with y growing downward, is a
@@ -67,12 +73,30 @@ impl Toaster {
     /// Shows `text`, replacing any notification already showing, and takes it
     /// down after [`LIFETIME`] unless a newer one has replaced it by then.
     pub fn post(self, text: String, warn: bool) {
+        self.show(text, warn, false);
+    }
+
+    /// Shows the loss: a warning that stays until swiped away, with a button
+    /// for a new puzzle, so the player is never left at a dead end.
+    pub fn post_loss(self, text: String) {
+        self.show(text, true, true);
+    }
+
+    fn show(self, text: String, warn: bool, new_game: bool) {
         let id = self.issued.get_untracked().wrapping_add(1);
         self.issued.set(id);
         self.entered.set(false);
-        self.current.set(Some(Toast { id, text, warn }));
+        self.current.set(Some(Toast {
+            id,
+            text,
+            warn,
+            new_game,
+        }));
         // A moment later, so the browser has drawn it above the screen first.
         set_timeout(move || self.entered.set(true), ENTER_DELAY);
+        if new_game {
+            return;
+        }
         set_timeout(
             move || {
                 self.current.update(|shown| {
@@ -101,6 +125,8 @@ impl Default for Toaster {
 pub fn Toasts(
     /// The page's toaster.
     toaster: Toaster,
+    /// The language in force, for the new-puzzle button.
+    i18n: I18n,
 ) -> impl IntoView {
     let current = toaster.current;
     let entered = toaster.entered;
@@ -114,9 +140,16 @@ pub fn Toasts(
                 }
                 data-id=move || current.with(|t| t.as_ref().map(|t| t.id.to_string()))
                 data-entered=move || if entered.get() { "true" } else { "false" }
-                // The live region carries the words for assistive technology.
-                aria-hidden="true"
+                // The live region carries the words for assistive technology. A
+                // toast with a button stays visible to it so the button can be reached.
+                aria-hidden=move || if current.with(|t| t.as_ref().is_some_and(|t| t.new_game)) { "false" } else { "true" }
                 on:pointerdown=move |ev| {
+                    // Keep the drag, so a mouse that leaves a narrow notification still
+                    // ends it here. A touch already does. If capture fails the drag
+                    // simply ends where the pointer is released, as before.
+                    if let Some(el) = ev.current_target().and_then(|t| t.dyn_into::<web_sys::Element>().ok()) {
+                        let _captured = el.set_pointer_capture(ev.pointer_id());
+                    }
                     start.set_value(Some((ev.client_x(), ev.client_y())));
                 }
                 on:pointerup=move |ev| {
@@ -131,6 +164,11 @@ pub fn Toasts(
                 on:pointercancel=move |_| start.set_value(None)
             >
                 {move || current.with(|t| t.as_ref().map(|t| t.text.clone()))}
+                <Show when=move || current.with(|t| t.as_ref().is_some_and(|t| t.new_game))>
+                    <button type="button" class="toast-new" on:click=move |_| new_puzzle()>
+                        {move || i18n.say("new-puzzle", &[])}
+                    </button>
+                </Show>
             </div>
         </Show>
     }

@@ -171,7 +171,14 @@ pub fn DataPanel(
         notice.set(result.err());
         feedback.set(say("data-erased", &[]));
     };
-    let export = move || to_json(&data.get()).unwrap_or_default();
+    // A failed serialization shows an empty box rather than stale text, and is
+    // logged so an empty export is not a mystery.
+    let export = move || {
+        to_json(&data.get()).unwrap_or_else(|e| {
+            tracing::error!(error = ?e, "player data could not be exported");
+            String::new()
+        })
+    };
 
     view! {
         <main class="settings data" id="data">
