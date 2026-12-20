@@ -1,11 +1,11 @@
 //! PROTOTYPE, throwaway: layout experiments chosen from the address.
 //!
-//! `?clues=ticker|drawer|float|pager` tries ways of keeping the clues in view.
-//! `?cells=lines|bands` makes rows and columns easier to tell apart. They
+//! `?clues=drawer|pager` tries ways of keeping the clues in view, both with
+//! filter chips. `?cells=lines|bands` makes cells easier to tell apart. They
 //! combine, and no parameter is today's look. Bars at the bottom switch.
 #![allow(clippy::all, clippy::pedantic, clippy::nursery, clippy::restriction)]
 
-use std::cell::Cell;
+use std::cell::{RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -13,18 +13,26 @@ use leptos::prelude::set_interval;
 use leptos::wasm_bindgen::closure::Closure;
 use leptos::wasm_bindgen::convert::FromWasmAbi;
 use leptos::wasm_bindgen::JsCast;
-use web_sys::{Document, Element, HtmlElement, PointerEvent};
+use web_sys::{Document, Element};
 
 type Variants = [(&'static str, &'static str)];
 
-const CLUES: &Variants = &[
-    ("", "Today"),
-    ("ticker", "A: Ticker"),
-    ("drawer", "B: Drawer"),
-    ("float", "C: Floating"),
-    ("pager", "D: One at a time"),
-];
+const CLUES: &Variants = &[("", "Today"), ("drawer", "A: Drawer"), ("pager", "B: Pager")];
 const CELLS: &Variants = &[("", "Today"), ("lines", "A: Lines"), ("bands", "B: Bands")];
+
+/// Which clues show, and where the pager is.
+#[derive(Default)]
+struct State {
+    off_kinds: Vec<String>,
+    hide_used: bool,
+    only_lit: bool,
+    paged: bool,
+    start: usize,
+    size: usize,
+    history: Vec<usize>,
+}
+
+type Shared = Rc<RefCell<State>>;
 
 fn param(search: &str, name: &str) -> String {
     let prefix = format!("{name}=");
@@ -50,7 +58,115 @@ fn on<E: JsCast + FromWasmAbi + 'static>(target: &Element, event: &str, f: impl 
     cb.forget();
 }
 
-/// The drawer: a tab on the right edge that slides the clues over the board.
+fn clues(document: &Document) -> Vec<Element> {
+    let Ok(list) = document.query_selector_all(".clue-panel .clue") else {
+        return Vec::new();
+    };
+    (0..list.length())
+        .filter_map(|i| list.item(i).and_then(|n| n.dyn_into::<Element>().ok()))
+        .collect()
+}
+
+/// Hides the clues the filters rule out and, when paged, shows the page.
+fn apply(document: &Document, state: &Shared) {
+    let all = clues(document);
+    let mut s = state.borrow_mut();
+    let passing: Vec<&Element> = all
+        .iter()
+        .filter(|el| {
+            let kind = el.get_attribute("data-kind").unwrap_or_default();
+            let used = el.get_attribute("data-used").as_deref() == Some("true");
+            let lit = el.get_attribute("data-lit").as_deref() == Some("true");
+            !s.off_kinds.contains(&kind) && !(s.hide_used && used) && !(s.only_lit && !lit)
+        })
+        .collect();
+    for el in &all {
+        let _ = el.remove_attribute("data-hide");
+        let _ = el.remove_attribute("data-cur");
+    }
+    for el in &all {
+        if !passing.iter().any(|p| *p == el) {
+            let _ = el.set_attribute("data-hide", "1");
+        }
+    }
+    if !s.paged {
+        return;
+    }
+    if s.start >= passing.len() {
+        s.start = 0;
+        s.history.clear();
+    }
+    let panel = document.query_selector(".clue-panel").ok().flatten();
+    let mut shown = 0;
+    for el in passing.iter().skip(s.start) {
+        let _ = el.set_attribute("data-cur", "1");
+        shown += 1;
+        let overflow = panel.as_ref().is_some_and(|p| p.scroll_height() > p.client_height());
+        if overflow && shown > 1 {
+            let _ = el.remove_attribute("data-cur");
+            shown -= 1;
+            break;
+        }
+    }
+    s.size = shown.max(1);
+    if let Ok(Some(label)) = document.query_selector(".proto-count") {
+        let text = if passing.is_empty() {
+            "no clues match".to_string()
+        } else {
+            format!("{}-{} of {}", s.start + 1, s.start + shown, passing.len())
+        };
+        label.set_text_content(Some(&text));
+    }
+}
+
+fn chip(document: &Document, bar: &Element, label: &str, pressed: bool, state: &Shared, toggle: impl Fn(&mut State) + 'static) {
+    let Ok(button) = document.create_element("button") else {
+        return;
+    };
+    button.set_text_content(Some(label));
+    let _ = button.set_attribute("aria-pressed", if pressed { "true" } else { "false" });
+    let (doc, st, b) = (document.clone(), state.clone(), button.clone());
+    on::<web_sys::Event>(&button, "click", move |_| {
+        toggle(&mut st.borrow_mut());
+        st.borrow_mut().start = 0;
+        st.borrow_mut().history.clear();
+        let now = b.get_attribute("aria-pressed").as_deref() != Some("true");
+        let _ = b.set_attribute("aria-pressed", if now { "true" } else { "false" });
+        apply(&doc, &st);
+    });
+    let _ = bar.append_child(&button);
+}
+
+/// Builds the chips once the clues are on the page: one per kind of clue
+/// (pressed means shown), plus "hide crossed out" and "highlighted only".
+fn build_chips(document: &Document, bar: &Element, state: &Shared) {
+    if bar.child_element_count() > 0 {
+        return;
+    }
+    let mut kinds: Vec<String> = Vec::new();
+    for el in clues(document) {
+        let k = el.get_attribute("data-kind").unwrap_or_default();
+        if !kinds.contains(&k) {
+            kinds.push(k);
+        }
+    }
+    if kinds.is_empty() {
+        return;
+    }
+    for k in kinds {
+        let k2 = k.clone();
+        chip(document, bar, &k, true, state, move |s| {
+            if let Some(i) = s.off_kinds.iter().position(|x| *x == k2) {
+                s.off_kinds.remove(i);
+            } else {
+                s.off_kinds.push(k2.clone());
+            }
+        });
+    }
+    chip(document, bar, "hide crossed out", false, state, |s| s.hide_used = !s.hide_used);
+    chip(document, bar, "highlighted only", false, state, |s| s.only_lit = !s.only_lit);
+}
+
 fn drawer(document: &Document) {
     let Some(tab) = make(document, "button", "proto-tab", "Clues") else {
         return;
@@ -64,60 +180,7 @@ fn drawer(document: &Document) {
     });
 }
 
-/// The floating window: drag the handle anywhere.
-fn float(document: &Document) {
-    let Some(handle) = make(document, "div", "proto-drag", "&#x2807; Clues - drag me") else {
-        return;
-    };
-    let grab = Rc::new(Cell::new(None::<(f64, f64)>));
-    let h = handle.clone();
-    let g = grab.clone();
-    on::<PointerEvent>(&handle, "pointerdown", move |e| {
-        let r = h.get_bounding_client_rect();
-        g.set(Some((f64::from(e.client_x()) - r.left(), f64::from(e.client_y()) - r.top())));
-        let _ = h.set_pointer_capture(e.pointer_id());
-    });
-    let doc = document.clone();
-    let g = grab.clone();
-    on::<PointerEvent>(&handle, "pointermove", move |e| {
-        let Some((ox, oy)) = g.get() else {
-            return;
-        };
-        if let Some(root) = doc.document_element().and_then(|r| r.dyn_into::<HtmlElement>().ok()) {
-            let s = root.style();
-            let _ = s.set_property("--fx", &format!("{}px", f64::from(e.client_x()) - ox));
-            let _ = s.set_property("--fy", &format!("{}px", f64::from(e.client_y()) - oy));
-        }
-    });
-    on::<PointerEvent>(&handle, "pointerup", move |_| grab.set(None));
-}
-
-/// Shows one clue at a time; returns the index it settled on.
-fn show(document: &Document, wanted: isize) -> isize {
-    let Ok(list) = document.query_selector_all(".clue-panel .clue") else {
-        return 0;
-    };
-    let n = list.length() as isize;
-    if n == 0 {
-        return 0;
-    }
-    let i = wanted.rem_euclid(n);
-    for k in 0..n {
-        if let Some(el) = list.item(k as u32).and_then(|x| x.dyn_into::<Element>().ok()) {
-            if k == i {
-                let _ = el.set_attribute("data-cur", "1");
-            } else {
-                let _ = el.remove_attribute("data-cur");
-            }
-        }
-    }
-    if let Ok(Some(label)) = document.query_selector(".proto-count") {
-        label.set_text_content(Some(&format!("clue {} of {n}", i + 1)));
-    }
-    i
-}
-
-fn pager(document: &Document) {
+fn pager(document: &Document, state: &Shared) {
     let Some(bar) = make(
         document,
         "div",
@@ -126,17 +189,26 @@ fn pager(document: &Document) {
     ) else {
         return;
     };
-    let at = Rc::new(Cell::new(0isize));
-    for (sel, step) in [(".prev", -1isize), (".next", 1)] {
+    for (sel, forward) in [(".prev", false), (".next", true)] {
         let Ok(Some(button)) = bar.query_selector(sel) else {
             continue;
         };
-        let (doc, at) = (document.clone(), at.clone());
-        on::<web_sys::Event>(&button, "click", move |_| at.set(show(&doc, at.get() + step)));
+        let (doc, st) = (document.clone(), state.clone());
+        on::<web_sys::Event>(&button, "click", move |_| {
+            {
+                let mut s = st.borrow_mut();
+                if forward {
+                    let next = s.start + s.size;
+                    let here = s.start;
+                    s.history.push(here);
+                    s.start = next;
+                } else if let Some(back) = s.history.pop() {
+                    s.start = back;
+                }
+            }
+            apply(&doc, &st);
+        });
     }
-    // Crossing a clue out redraws the list, so the choice is applied again.
-    let (doc, at) = (document.clone(), at);
-    let _ = set_interval(move || at.set(show(&doc, at.get())), Duration::from_millis(400));
 }
 
 /// Reads the variants from the address and puts the switchers on the page.
@@ -148,29 +220,44 @@ pub fn install() {
         return;
     };
     let search = window.location().search().unwrap_or_default();
-    let clues = param(&search, "clues");
+    let clue_variant = param(&search, "clues");
     let cells = param(&search, "cells");
     if let Some(root) = document.document_element() {
-        let _ = root.set_attribute("data-clues", &clues);
+        let _ = root.set_attribute("data-clues", &clue_variant);
         let _ = root.set_attribute("data-cells", &cells);
     }
-    match clues.as_str() {
-        "drawer" => drawer(&document),
-        "float" => float(&document),
-        "pager" => pager(&document),
-        _ => {}
+    let state: Shared = Rc::new(RefCell::new(State {
+        paged: clue_variant == "pager",
+        ..State::default()
+    }));
+    if clue_variant == "drawer" || clue_variant == "pager" {
+        if clue_variant == "drawer" {
+            drawer(&document);
+        } else {
+            pager(&document, &state);
+        }
+        if let Some(bar) = make(&document, "div", "proto-filters", "") {
+            let (doc, st) = (document.clone(), state.clone());
+            // Crossing a clue out redraws the list, so the filters are applied again.
+            let _ = set_interval(
+                move || {
+                    build_chips(&doc, &bar, &st);
+                    apply(&doc, &st);
+                },
+                Duration::from_millis(400),
+            );
+        }
     }
-    for (name, variants, current) in [("clues", CLUES, &clues), ("cells", CELLS, &cells)] {
+    for (name, variants, current) in [("clues", CLUES, &clue_variant), ("cells", CELLS, &cells)] {
         let links: String = variants
             .iter()
             .map(|(key, label)| {
                 let sel = if key == current { " aria-current=\"true\"" } else { "" };
-                let (c, k) = if name == "clues" { (*key, cells.as_str()) } else { (clues.as_str(), *key) };
+                let (c, k) = if name == "clues" { (*key, cells.as_str()) } else { (clue_variant.as_str(), *key) };
                 let href = format!("?c=4&p=5&o=0&seed=3&failure=warning&clues={c}&cells={k}");
                 format!("<a href=\"{href}\"{sel}>{label}</a>")
             })
             .collect();
         make(&document, "nav", &format!("proto-bar proto-{name}"), &links);
     }
-
 }
