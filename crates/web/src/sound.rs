@@ -156,11 +156,18 @@ pub fn play(cue: Cue, volume: u8) {
     }
     let played = context().and_then(|ctx| {
         // A context made before a gesture starts suspended; ask it to run.
-        let _ = ctx.resume();
+        // The promise it returns is dropped: a refusal shows up as silence.
+        // Failing to even ask is routine before a gesture, so only debug.
+        if let Err(e) = ctx.resume() {
+            tracing::debug!(error = ?e, "the audio context would not resume");
+        }
         schedule(&ctx, cue, volume)
     });
-    // Ignoring the error is correct here: see above.
-    let _ = played;
+    if let Err(error) = played {
+        // Not an error for the player (see above), so only a debug event: a
+        // browser refusing audio before a gesture is routine.
+        tracing::debug!(error, "a cue was not played");
+    }
 }
 
 #[cfg(test)]

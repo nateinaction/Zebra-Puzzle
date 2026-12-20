@@ -45,20 +45,29 @@ pub fn apply_to_document(i18n: I18n, data: RwSignal<PlayerData>) {
             return;
         };
         // A failed attribute write leaves the previous theme, which is safe.
-        let _ = match theme_attr(theme) {
+        if let Err(e) = match theme_attr(theme) {
             Some(value) => root.set_attribute("data-theme", value),
             None => root.remove_attribute("data-theme"),
-        };
-        let _ = root.set_attribute("lang", lang);
+        } {
+            tracing::warn!(error = ?e, "could not apply the theme");
+        }
+        if let Err(e) = root.set_attribute("lang", lang) {
+            tracing::warn!(lang, error = ?e, "could not set the page language");
+        }
     });
 }
 
 /// Reloads the page at its own path, which drops the puzzle code and shows the form.
-fn new_puzzle() {
+pub fn new_puzzle() {
     if let Some(w) = web_sys::window() {
-        let path = w.location().pathname().unwrap_or_default();
+        let path = w.location().pathname().unwrap_or_else(|e| {
+            tracing::warn!(error = ?e, "could not read the page path");
+            String::new()
+        });
         // A failed navigation leaves the current puzzle on screen.
-        let _ = w.location().set_href(&path);
+        if let Err(e) = w.location().set_href(&path) {
+            tracing::warn!(error = ?e, "could not open a new puzzle");
+        }
     }
 }
 

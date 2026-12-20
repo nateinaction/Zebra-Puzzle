@@ -35,6 +35,18 @@ jobs:
       - name: Test wasm32
         run: nix develop --command cargo test -p zebra-core -p zebra-text -p zebra-data --target wasm32-unknown-unknown
 
+  hooks:
+    # The hooks from flake.nix over the whole tree. The ones that read commit
+    # state (branch, staged diff) run from the installed Git hook only.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: DeterminateSystems/nix-installer-action@v16
+      - uses: DeterminateSystems/magic-nix-cache-action@v8
+      - name: Lint and format
+        run: nix build --print-build-logs .#checks.x86_64-linux.pre-commit
+
   deny:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -87,4 +99,3 @@ jobs:
           name: visual-linux
           path: e2e/visual/out
           if-no-files-found: ignore
-

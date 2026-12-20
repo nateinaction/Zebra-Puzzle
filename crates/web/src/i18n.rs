@@ -77,7 +77,10 @@ impl I18n {
         self.texts.with_value(|t| {
             t.get(language)
                 .clue_turned(clue, turned, name)
-                .unwrap_or_else(|e| format!("[{e:?}]"))
+                .unwrap_or_else(|e| {
+                    tracing::error!(error = ?e, "a clue could not be worded");
+                    format!("[{e:?}]")
+                })
         })
     }
     /// The current language. Reading it inside a closure subscribes to changes.
@@ -106,7 +109,12 @@ impl I18n {
             } else {
                 id
             };
-            text.format(id, args).unwrap_or_else(|e| format!("[{e:?}]"))
+            // Only the message id is logged; the arguments may hold what the
+            // player typed.
+            text.format(id, args).unwrap_or_else(|e| {
+                tracing::error!(id, error = ?e, "a message could not be formatted");
+                format!("[{e:?}]")
+            })
         })
     }
 

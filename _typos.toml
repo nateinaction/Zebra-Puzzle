@@ -1,0 +1,18 @@
+[default]
+# Hex ids and hashes are not words.
+extend-ignore-re = ["[0-9a-f]{16,}"]
+
+[files]
+# Lock files hold hashes. The text crate holds the game's wording in German,
+# Spanish, French, Portuguese and Russian, which an English spell checker
+# cannot read; so do the tile names in core. The jQuery page is kept as it was written.
+extend-exclude = [
+  "flake.lock",
+  "Cargo.lock",
+  "e2e/package-lock.json",
+  "crates/text",
+  "crates/core/src/tile_data.rs",
+  "js",
+  "styles",
+  "index.html",
+]
