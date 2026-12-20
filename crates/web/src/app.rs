@@ -10,7 +10,7 @@ use std::time::Duration;
 use leptos::prelude::*;
 use leptos::wasm_bindgen::JsCast;
 use zebra_core::clue::Clue;
-use zebra_core::generate::generate;
+use zebra_core::generate::{generate, GenerateError};
 use zebra_core::grid::Tile;
 use zebra_core::params::Params;
 use zebra_core::play::{Action, CellContent, CellId, Failure, Outcome, Play, Status};
@@ -101,7 +101,19 @@ fn setup(enabled: &[String]) -> Result<Setup, String> {
         config.seed,
     )
     .map_err(|e| format!("{e:?}"))?;
-    let puzzle = generate(&params).map_err(|e| format!("{e:?}"))?;
+    let puzzle = generate(&params).map_err(|e| {
+        // The settings, not the seed or anything the player chose.
+        let (categories, positions, open) = (config.categories, config.positions, config.open);
+        match e {
+            GenerateError::NoPuzzleFound => {
+                tracing::warn!(categories, positions, open, "no puzzle fits these settings");
+            }
+            GenerateError::Unverified(reason) => {
+                tracing::error!(?reason, "a generated puzzle failed its own verification");
+            }
+        }
+        format!("{e:?}")
+    })?;
     let key = config
         .seed
         .iter()

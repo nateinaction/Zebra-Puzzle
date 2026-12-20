@@ -10,6 +10,7 @@ pub mod dom;
 pub mod feedback;
 pub mod game;
 pub mod i18n;
+pub mod log;
 pub mod settings;
 pub mod setup;
 pub mod setup_screen;

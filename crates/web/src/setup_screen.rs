@@ -125,7 +125,9 @@ pub fn SetupScreen(
                 });
                 if let Some(w) = web_sys::window() {
                     // A failed navigation leaves the form on screen.
-                    let _ = w.location().set_search(&query);
+                    if let Err(e) = w.location().set_search(&query) {
+                        tracing::warn!(error = ?e, "could not start the puzzle");
+                    }
                 }
             }
             Err(message) => error.set(Some(message)),
