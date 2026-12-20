@@ -204,7 +204,8 @@ impl Play {
         if self.status != Status::InProgress {
             return None;
         }
-        self.view()
+        let view = self.view();
+        let one_left = view
             .cells
             .iter()
             .flatten()
@@ -214,7 +215,32 @@ impl Play {
                     _ => None,
                 },
                 _ => None,
+            });
+        one_left.or_else(|| Self::only_place(&view))
+    }
+
+    /// A tile that every other cell of its category has hidden or lost to an
+    /// answer, so the one cell still holding it must take it.
+    fn only_place(view: &View) -> Option<Action> {
+        view.cells.iter().find_map(|row| {
+            (0..view.board.positions()).find_map(|tile| {
+                let mut places = row.iter().filter(|cv| match &cv.content {
+                    CellContent::Open(open) => open.contains(&tile),
+                    CellContent::Given(t) | CellContent::Answered(t) => *t == tile,
+                });
+                match (places.next(), places.next()) {
+                    (
+                        Some(CellView {
+                            cell,
+                            content: CellContent::Open(_),
+                            ..
+                        }),
+                        None,
+                    ) => Some(Action::Choose { cell: *cell, tile }),
+                    _ => None,
+                }
             })
+        })
     }
 
     fn refuse(&self, refusal: Refusal) -> (Self, Outcome) {
@@ -573,6 +599,28 @@ mod tests {
             p = next;
         }
         assert_eq!(p.forced(), Some(Action::Choose { cell, tile: answer }));
+    }
+
+    #[test]
+    fn a_tile_hidden_in_every_other_cell_is_forced_into_the_last() {
+        let mut p = play(Failure::WarningOnly);
+        let positions = p.puzzle.board().positions();
+        let target = CellId {
+            category: 0,
+            position: 0,
+        };
+        let tile = truth(&p, 0, 0);
+        for position in (1..positions).map(|q| CellId {
+            category: 0,
+            position: q,
+        }) {
+            let (next, _) = p.step(Action::Hide {
+                cell: position,
+                tile,
+            });
+            p = next;
+        }
+        assert_eq!(p.forced(), Some(Action::Choose { cell: target, tile }));
     }
 
     /// Cells the player still has to answer.
