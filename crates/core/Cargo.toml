@@ -17,3 +17,10 @@ workspace = true
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 # Not built for wasm32: its default features need threads and a clock.
 proptest = { version = "1", default-features = false, features = ["std"] }
+# Native only, for the same reason. No plots or parallel analysis: the numbers
+# on the terminal are what is read.
+criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
+
+[[bench]]
+name = "hot_paths"
+harness = false
