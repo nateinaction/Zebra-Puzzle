@@ -54,7 +54,7 @@ pub fn apply_to_document(i18n: I18n, data: RwSignal<PlayerData>) {
 }
 
 /// Reloads the page at its own path, which drops the puzzle code and shows the form.
-fn new_puzzle() {
+pub fn new_puzzle() {
     if let Some(w) = web_sys::window() {
         let path = w.location().pathname().unwrap_or_default();
         // A failed navigation leaves the current puzzle on screen.

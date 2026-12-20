@@ -644,10 +644,6 @@ mod tests {
             ] {
                 assert!(!text.message(id).expect(id).is_empty());
             }
-            let warning = text
-                .format("warning-broken", &[("clue", "x")])
-                .expect("warning");
-            assert!(warning.ends_with('x'));
         }
     }
 

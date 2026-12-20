@@ -41,7 +41,7 @@ style, a marker or a mark, not a color), **Color** or tone (never the only one),
 |---|---|
 | Warning (wrong move refused) | Text (a notification quotes the clue; the card says "broken"), Announcement, Sound (wrong cue), Color (red text), clue marked |
 | Win | Text ("You solved it."), Announcement, Sound (win cue), Color (green text) |
-| Loss | Text ("The puzzle is lost.", with the broken clue), Shape (the solution table appears), Announcement, Sound (loss cue), Color (red text) |
+| Loss | Text ("The puzzle is lost.", on a notification that stays and offers a new puzzle), Announcement, Sound (loss cue), Color (red text) |
 | Storage notice | Text (a status paragraph), Color (red) |
 | First-sight tip | Text, Shape (bordered note with a "Got it" button) |
 | Play-by-play notification | Text (it drops in from the top for two seconds, and can be swiped away), Announcement (the same words go to the live region, which is the copy assistive technology reads), Shape (a ⚠ mark on a warning) |
@@ -60,7 +60,7 @@ style, a marker or a mark, not a color), **Color** or tone (never the only one),
 |---|---|
 | Correct | The "chosen for" or "hidden" message and its announcement |
 | Wrong | The warning message, its announcement and the marked clue |
-| Win / Loss | The status line, its announcement, and for a loss the revealed solution |
+| Win / Loss | The status line, its announcement |
 
 Under the Quiet failure setting no cue marks a single move, since that would
 reveal whether the move was right.
