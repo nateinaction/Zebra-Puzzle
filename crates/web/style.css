@@ -46,7 +46,6 @@ h1, h2 { margin: 0 0 8px; }
 .clues { padding-left: 1.4rem; max-width: 40rem; }
 .code { font-family: ui-monospace, monospace; font-size: 0.75rem; color: var(--muted); word-break: break-all; }
 .announcer { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-table.solution { border-collapse: collapse; } table.solution td, table.solution th { border: 1px solid var(--line); padding: 4px 8px; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 
 .clue-group h3 { margin: 12px 0 4px; font-size: 1rem; }
@@ -400,3 +399,10 @@ form button.primary { background: var(--acc); color: var(--bg); border-color: va
 /* The ? buttons inside the setup form stay round: the form's own button rules
    would otherwise stretch them to the form button height and square the corners. */
 form button.help { width: 2.5rem; height: 2.5rem; min-width: 2.5rem; min-height: 2.5rem; padding: 0; margin-right: 0; border: 2px solid var(--fg); border-radius: 50%; }
+
+/* The loss notification stays up and carries a button to start a new puzzle. */
+.toast-new { display: block; margin: 8px auto 0; font: inherit; padding: 4px 12px; min-height: 2.75rem; background: var(--cell); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+.toast-new:focus { outline: 3px solid var(--focus); outline-offset: 1px; }
+
+/* The way back to the puzzle carries an arrow, so it reads as "back" without the words. */
+#screen-back::before { content: "\2190\00A0"; }
