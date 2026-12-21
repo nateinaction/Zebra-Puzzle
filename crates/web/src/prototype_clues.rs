@@ -31,7 +31,11 @@ struct State {
 
 type Shared = Rc<RefCell<State>>;
 
-fn on<E: JsCast + FromWasmAbi + 'static>(target: &Element, event: &str, f: impl FnMut(E) + 'static) {
+fn on<E: JsCast + FromWasmAbi + 'static>(
+    target: &Element,
+    event: &str,
+    f: impl FnMut(E) + 'static,
+) {
     let cb = Closure::<dyn FnMut(E)>::new(f);
     let _ = target.add_event_listener_with_callback(event, cb.as_ref().unchecked_ref());
     cb.forget();
@@ -47,7 +51,10 @@ fn clues(document: &Document) -> Vec<Element> {
 }
 
 fn set_var(document: &Document, name: &str, px: i32) {
-    if let Some(root) = document.document_element().and_then(|r| r.dyn_into::<HtmlElement>().ok()) {
+    if let Some(root) = document
+        .document_element()
+        .and_then(|r| r.dyn_into::<HtmlElement>().ok())
+    {
         let _ = root.style().set_property(name, &format!("{px}px"));
     }
 }
@@ -67,7 +74,10 @@ fn apply(document: &Document, state: &Shared) {
     let mut s = state.borrow_mut();
     if let Some(root) = document.document_element() {
         let _ = root.set_attribute("data-collapsed", if s.collapsed { "true" } else { "false" });
-        let _ = root.set_attribute("data-noclues", if all.is_empty() { "true" } else { "false" });
+        let _ = root.set_attribute(
+            "data-noclues",
+            if all.is_empty() { "true" } else { "false" },
+        );
     }
     let passing: Vec<&Element> = all
         .iter()
@@ -95,7 +105,9 @@ fn apply(document: &Document, state: &Shared) {
         let _ = el.set_attribute("data-cur", "1");
         shown += 1;
         // The panel is as tall as its clues up to a limit; past it, they overflow.
-        let overflow = panel.as_ref().is_some_and(|p| p.scroll_height() > p.client_height());
+        let overflow = panel
+            .as_ref()
+            .is_some_and(|p| p.scroll_height() > p.client_height());
         if overflow && shown > 1 {
             let _ = el.remove_attribute("data-cur");
             shown -= 1;
@@ -107,22 +119,53 @@ fn apply(document: &Document, state: &Shared) {
     let at_start = s.start == 0;
     let at_end = s.start + shown >= passing.len();
     let folded = s.collapsed;
-    for (sel, off) in [(".prev", folded || at_start), (".next", folded || at_end)] {
+    let flag = |name: &str| {
+        document
+            .document_element()
+            .and_then(|r| r.get_attribute(name))
+            .as_deref()
+            == Some("true")
+    };
+    for (sel, off) in [
+        (".undo", !flag("data-undo")),
+        (".proto-reset", !flag("data-reset")),
+        (".prev", folded || at_start),
+        (".next", folded || at_end),
+    ] {
         if let Ok(Some(button)) = document.query_selector(sel) {
-            let _ = if off { button.set_attribute("disabled", "") } else { button.remove_attribute("disabled") };
+            let _ = if off {
+                button.set_attribute("disabled", "")
+            } else {
+                button.remove_attribute("disabled")
+            };
         }
     }
     if let Ok(Some(fold)) = document.query_selector(".proto-fold") {
-        fold.set_text_content(Some(if s.collapsed { "show clues \u{25B4}" } else { "hide clues \u{25BE}" }));
+        fold.set_text_content(Some(if s.collapsed {
+            "show clues \u{25B4}"
+        } else {
+            "hide clues \u{25BE}"
+        }));
     }
     drop(s);
     // The page leaves room for the dock and the clues above it.
     set_var(document, "--dock-h", height(document, ".proto-dock"));
     let panel_h = height(document, ".clue-panel");
-    set_var(document, "--pad", height(document, ".proto-dock") + panel_h + 12);
+    set_var(
+        document,
+        "--pad",
+        height(document, ".proto-dock") + panel_h + 12,
+    );
 }
 
-fn chip(document: &Document, bar: &Element, label: &str, pressed: bool, state: &Shared, toggle: impl Fn(&mut State) + 'static) {
+fn chip(
+    document: &Document,
+    bar: &Element,
+    label: &str,
+    pressed: bool,
+    state: &Shared,
+    toggle: impl Fn(&mut State) + 'static,
+) {
     let Ok(button) = document.create_element("button") else {
         return;
     };
@@ -182,7 +225,31 @@ fn build_chips(document: &Document, bar: &Element, state: &Shared) {
             }
         });
     }
-    chip(document, bar, "show hidden", false, state, |s| s.show_hidden = !s.show_hidden);
+    chip(document, bar, "show hidden", false, state, |s| {
+        s.show_hidden = !s.show_hidden
+    });
+    if let Ok(reset) = document.create_element("button") {
+        reset.set_text_content(Some("reset puzzle"));
+        let _ = reset.set_attribute("class", "proto-reset");
+        on::<web_sys::Event>(&reset, "click", |_| {
+            let sure = web_sys::window()
+                .and_then(|w| {
+                    w.confirm_with_message("Start this puzzle over? All moves are lost.")
+                        .ok()
+                })
+                .unwrap_or(false);
+            if sure {
+                fire("proto-reset");
+            }
+        });
+        let _ = bar.append_child(&reset);
+    }
+}
+
+fn fire(name: &str) {
+    if let (Some(w), Ok(e)) = (web_sys::window(), web_sys::Event::new(name)) {
+        let _ = w.dispatch_event(&e);
+    }
 }
 
 fn page(document: &Document, state: &Shared, forward: bool) {
@@ -215,6 +282,7 @@ pub fn install() {
     dock.set_inner_html(
         "<div class=\"proto-filters\"></div>\
          <div class=\"proto-pager\">\
+         <button class=\"undo\" aria-label=\"Undo the last move\">&#x21B6; undo</button>\
          <button class=\"prev\" aria-label=\"Previous clues\">&larr;</button>\
          <button class=\"proto-fold\" aria-label=\"Fold the clues away or bring them back\"></button>\
          <button class=\"next\" aria-label=\"Next clues\">&rarr;</button>\
@@ -239,6 +307,9 @@ pub fn install() {
     let Ok(Some(bar)) = dock.query_selector(".proto-filters") else {
         return;
     };
+    if let Ok(Some(undo)) = dock.query_selector(".undo") {
+        on::<web_sys::Event>(&undo, "click", |_| fire("proto-undo"));
+    }
     // Crossing a clue out redraws the list, so the filters are applied again.
     let _ = set_interval(
         move || {

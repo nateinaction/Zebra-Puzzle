@@ -241,6 +241,38 @@ pub fn replay(start: &Play, moves: &[Action]) -> Option<(Play, Option<Outcome>)>
     Some((play, last))
 }
 
+/// The moves that remain after taking back the player's latest move, along
+/// with the moves the game made for them as a result. `None` if there is
+/// nothing to take back or the record does not replay.
+#[must_use]
+pub fn without_last_move(start: &Play, moves: &[Action]) -> Option<Vec<Action>> {
+    let mut play = start.clone();
+    let mut head = 0;
+    // True while the previous move may have forced the next one.
+    let mut chained = false;
+    for (i, &action) in moves.iter().enumerate() {
+        let auto = chained && play.forced() == Some(action);
+        if !auto {
+            head = i;
+        }
+        let (next, outcome) = play.step(action);
+        if !matches!(
+            outcome,
+            Outcome::Applied | Outcome::Won | Outcome::Lost { .. }
+        ) {
+            return None;
+        }
+        chained = outcome == Outcome::Applied
+            && (auto || !matches!(action, Action::Clear { .. } | Action::Restore { .. }));
+        play = next;
+    }
+    if moves.is_empty() {
+        None
+    } else {
+        Some(moves[..head].to_vec())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{band, decode_moves, encode_move, reach, replay};

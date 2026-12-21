@@ -45,6 +45,24 @@ struct Setup {
     families: Vec<Family>,
 }
 
+/// PROTOTYPE: marks the page so the dock knows whether undo has anything to do.
+fn sync_undo(in_progress: bool, has_moves: bool) {
+    if let Some(root) = web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.document_element())
+    {
+        let _ = root.set_attribute(
+            "data-undo",
+            if in_progress && has_moves {
+                "true"
+            } else {
+                "false"
+            },
+        );
+        let _ = root.set_attribute("data-reset", if in_progress { "true" } else { "false" });
+    }
+}
+
 /// An index as the core's `u8`; boards are far smaller than 256, so the
 /// saturating fallback is never reached and could only fail to match.
 fn small(n: usize) -> u8 {
@@ -249,6 +267,7 @@ fn Game(
     ));
     // The moves made so far are saved, and replayed on a reload of the same
     // puzzle. Saved text is untrusted: anything the core refuses starts fresh.
+    let start = StoredValue::new(play.clone());
     let (play, moves, restored) = {
         let saved = puzzle_id
             .with_value(|id| storage::load_moves(id))
@@ -433,6 +452,45 @@ fn Game(
         }
     };
 
+    // PROTOTYPE: the dock's undo and reset buttons send these events.
+    let rewind = move |kept: Vec<Action>| {
+        let Some((p, _)) = start.with_value(|s| game::replay(s, &kept)) else {
+            return;
+        };
+        let text: String = kept.iter().map(|&a| game::encode_move(a)).collect();
+        puzzle_id.with_value(|id| storage::save_moves(id, &text));
+        sync_undo(true, !kept.is_empty());
+        moves.set_value(kept);
+        play.set(p);
+        broken.set(None);
+        failed.set(None);
+        highlight.set(None);
+        popover.set(None);
+        clue_pop.set(None);
+    };
+    sync_undo(
+        play.with_untracked(|p| p.status() == Status::InProgress),
+        moves.with_value(|m| !m.is_empty()),
+    );
+    let undo_handle = window_event_listener_untyped("proto-undo", move |_| {
+        if play.with_untracked(|p| p.status()) != Status::InProgress {
+            return;
+        }
+        let kept = moves.with_value(|m| start.with_value(|s| game::without_last_move(s, m)));
+        if let Some(kept) = kept {
+            rewind(kept);
+        }
+    });
+    let reset_handle = window_event_listener_untyped("proto-reset", move |_| {
+        if play.with_untracked(|p| p.status()) == Status::InProgress {
+            rewind(Vec::new());
+        }
+    });
+    on_cleanup(move || {
+        undo_handle.remove();
+        reset_handle.remove();
+    });
+
     let apply_one = move |action: Action, auto: bool| -> Outcome {
         let (next, outcome) = play.get_untracked().step(action);
         play.set(next);
@@ -444,6 +502,11 @@ fn Game(
             let text: String =
                 moves.with_value(|m| m.iter().map(|&a| game::encode_move(a)).collect());
             puzzle_id.with_value(|id| storage::save_moves(id, &text));
+            // PROTOTYPE: tells the dock whether there is a move to take back.
+            sync_undo(
+                play.with_untracked(|p| p.status() == Status::InProgress),
+                true,
+            );
         }
         match outcome {
             Outcome::Applied => {
