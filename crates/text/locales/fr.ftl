@@ -115,6 +115,7 @@ clue-cross-out = Masquer
 clue-uncross = Afficher
 clue-highlight = Surligner
 clue-unhighlight = Retirer le surlignage
+clue-explain = Quel est ce type ?
 clue-used = masqué
 clue-broken = enfreint
 

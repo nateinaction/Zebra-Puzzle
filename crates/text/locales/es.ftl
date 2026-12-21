@@ -110,6 +110,7 @@ clue-cross-out = Ocultar
 clue-uncross = Mostrar
 clue-highlight = Resaltar
 clue-unhighlight = Quitar resaltado
+clue-explain = ¿Qué tipo es?
 clue-used = oculta
 clue-broken = rota
 

@@ -119,6 +119,7 @@ clue-cross-out = Ausblenden
 clue-uncross = Einblenden
 clue-highlight = Hervorheben
 clue-unhighlight = Hervorhebung entfernen
+clue-explain = Was für ein Hinweis ist das?
 clue-used = ausgeblendet
 clue-broken = verletzt
 

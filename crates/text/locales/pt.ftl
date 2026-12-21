@@ -112,6 +112,7 @@ clue-cross-out = Ocultar
 clue-uncross = Mostrar
 clue-highlight = Destacar
 clue-unhighlight = Remover destaque
+clue-explain = Que tipo é este?
 clue-used = oculta
 clue-broken = violada
 

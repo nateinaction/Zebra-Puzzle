@@ -268,7 +268,7 @@ where
         .map(|(kind, group)| {
             let cards = group
                 .into_iter()
-                .map(|item| card(item, mode, used, broken, highlight, popup, say))
+                .map(|item| card(item, mode, used, broken, highlight, popup, say, open))
                 .collect_view();
             view! {
                 <section class="clue-group">
@@ -293,6 +293,7 @@ fn card<S>(
     highlight: RwSignal<Option<usize>>,
     popup: RwSignal<Option<usize>>,
     say: S,
+    open: RwSignal<Option<Topic>>,
 ) -> impl IntoView
 where
     S: Fn(&str) -> String + Copy + Send + Sync + 'static,
@@ -310,6 +311,12 @@ where
     let close = move || {
         popup.set(None);
         focus_soon(button_id(index));
+    };
+    // PROTOTYPE: the clue's popup also leads to the explanation of its kind.
+    let explain = move |_| {
+        popup.set(None);
+        open.set(Some(kind.topic()));
+        focus_soon("explain-close".to_string());
     };
     let cross_out = move |_| {
         // A hidden clue is out of play, so it stops lighting the board.
@@ -379,6 +386,7 @@ where
                         {move || say(if is_lit() { "clue-unhighlight" } else { "clue-highlight" })}
                     </button>
                     </Show>
+                    <button type="button" on:click=explain>{move || say("clue-explain")}</button>
                 </div>
             </Show>
         </li>

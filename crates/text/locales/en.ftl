@@ -98,6 +98,7 @@ clue-cross-out = Hide
 clue-uncross = Show
 clue-highlight = Highlight
 clue-unhighlight = Remove highlight
+clue-explain = What is this kind?
 clue-used = hidden
 clue-broken = broken
 

@@ -103,6 +103,7 @@ clue-cross-out = Скрыть
 clue-uncross = Показать
 clue-highlight = Выделить
 clue-unhighlight = Снять выделение
+clue-explain = Что это за подсказка?
 clue-used = скрыто
 clue-broken = нарушена
 
