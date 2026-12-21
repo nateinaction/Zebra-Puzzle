@@ -481,7 +481,10 @@ html[data-collapsed="true"] .proto-empty { display: none; }
 /* Landscape: the cards are short and wide, so they fill the drawer top to bottom
    and then start another column, instead of sharing the height of the tallest. */
 @media (orientation: landscape) {
-  .clue-panel { flex-direction: column; height: 38vh; }
+  .clue-panel { flex-direction: column; }
+  /* Same-position cards are tall, so they sit side by side as one block. */
+  .clue-group:has(.clue[data-kind="vertical"]) ul { display: flex; flex-direction: row; gap: 6px; align-self: flex-start; }
+  .clue-group ul:not(:has(.clue[data-cur]:not([data-hide]))) { display: none; }
   /* A same-position card keeps its own narrow width rather than its column's. */
   .clue-panel .clue[data-kind="vertical"] { align-self: flex-start; }
 }
