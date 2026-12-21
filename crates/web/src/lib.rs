@@ -3,6 +3,7 @@
 
 pub mod app;
 pub mod art;
+pub mod clue_dock;
 pub mod clues;
 pub mod config;
 pub mod data_panel;
@@ -11,6 +12,7 @@ pub mod feedback;
 pub mod game;
 pub mod i18n;
 pub mod log;
+pub mod pager;
 pub mod settings;
 pub mod setup;
 pub mod setup_screen;

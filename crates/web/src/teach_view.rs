@@ -12,7 +12,7 @@ use zebra_data::PlayerData;
 
 use crate::art::art_view;
 use crate::clues;
-use crate::dom::{focus_id, focus_soon};
+use crate::dom::{focus_back, focus_id, focus_soon};
 use crate::i18n::I18n;
 use crate::storage::{commit, Notice};
 use crate::teach::{tip_visible, Topic, ALL, STRIP_POSITIONS, STRIP_ROWS};
@@ -172,7 +172,7 @@ pub fn Explainer(
     let close = move || {
         if let Some(topic) = open.get_untracked() {
             open.set(None);
-            focus_soon(format!("help-{}", topic.id()));
+            focus_back(&format!("help-{}", topic.id()));
         }
     };
     view! {

@@ -129,7 +129,7 @@ button.help { font: inherit; font-weight: 700; width: 2rem; height: 2rem; min-wi
 button.help:focus, #explain-close:focus, .feedback-close:focus, .note button:focus, #menu-button:focus, .menu button:focus, #screen-back:focus { outline: 3px solid var(--focus); outline-offset: 1px; }
 /* The help dialog is a modal: a dimmed backdrop, a centred card, and a large
    close button in its top right corner that stays put while the text scrolls. */
-.scrim { position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgb(0 0 0 / 0.55); }
+.scrim { position: fixed; inset: 0; z-index: 80; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgb(0 0 0 / 0.55); }
 .explainer { position: relative; display: flex; width: min(36rem, 100%); max-height: 100%; background: var(--cell); color: var(--fg); border: 3px solid var(--fg); border-radius: 12px; }
 .explain-scroll { overflow: auto; padding: 16px 64px 16px 16px; }
 #explain-close { position: absolute; top: 4px; right: 4px; width: 3rem; height: 3rem; min-width: 3rem; padding: 0; font-size: 0; border-radius: 50%; background: var(--bg); color: var(--fg); border: 2px solid var(--fg); cursor: pointer; }
@@ -202,11 +202,32 @@ form button.primary { background: var(--acc); color: var(--bg); border-color: va
 .shape { stroke-width: 1.2; }
 .cell:focus, .cand:focus { outline: 3px solid var(--focus); outline-offset: -3px; }
 
-/* Clue panel, groups and cards. */
-.clue-panel { background: var(--panel); margin-top: 8px; padding: 6px 8px 12px; border-top: 2px solid var(--acc); }
-.clue-panel h2 { font-size: 1.1rem; }
-.clue-group h3 { font-size: 0.8rem; font-weight: 600; color: var(--muted); margin: 10px 0 4px; }
-.clue-group ul { gap: 8px; }
+/* The clue dock: the clues on the current page above a bar with the filters, the
+   page arrows, the fold button and undo. It stays at the bottom of the screen
+   while the board scrolls, and ends the page. The headings are for screen readers. */
+.clue-dock { position: sticky; bottom: 0; z-index: 50; margin: 8px calc(50% - 50vw) 0; background: var(--panel); border-top: 2px solid var(--acc); }
+.clue-dock button { font: inherit; min-width: 2.75rem; min-height: 2.75rem; border-radius: 0; }
+.clue-dock button:disabled { opacity: 0.3; cursor: default; }
+.clue-dock[data-folded="true"] :is(.clue-panel, .dock-filters, .dock-note) { display: none; }
+.clue-panel { max-height: 38vh; margin: 0; padding: 4px; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 6px; }
+.clue-panel h2, .clue-group h3 { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip: rect(0 0 0 0); }
+.clue-group, .clue-group ul { display: contents; }
+.clue:not([data-cur]), .clue[data-hide] { display: none; }
+.dock-note { margin: 0; padding: 10px 12px 0; font-weight: 600; }
+.dock-note:empty { display: none; }
+.dock-filters { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 10px 0; font-size: 0.8rem; }
+.dock-filters button { padding: 4px 14px; background: var(--box); color: var(--fg); border: 1px solid var(--line); }
+.dock-filters button[aria-pressed="true"] { background: var(--acc); color: var(--bg); border-color: var(--acc); font-weight: 700; }
+.dock-bar { display: flex; align-items: center; gap: 8px; padding: 6px 12px; font-weight: 700; }
+.dock-bar button { padding: 4px 20px; font-size: 1.3rem; line-height: 1; background: var(--acc); color: var(--bg); border: 0; }
+.dock-bar .dock-undo, .dock-bar .dock-fold { background: var(--box); color: var(--fg); border: 1px solid var(--line); font-size: 0.95rem; }
+.dock-bar .dock-undo { padding: 4px 14px; }
+.dock-bar .dock-fold { flex: 1; }
+/* A clue's popup opens above the card, over the dock. */
+.clue-panel .popover { position: absolute; left: 0; right: auto; top: auto; bottom: calc(100% + 4px); z-index: 70; width: max-content; }
+.clue-panel .popover .explain { flex: 0 0 auto; min-width: 2.75rem; font-weight: 700; }
+/* The tile popup is a sheet at the bottom of the screen, and goes over the dock. */
+.cell .popover { z-index: 60; }
 .clue { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 4px; border: 2px solid transparent; border-radius: 0; background: var(--tint, var(--cell)); }
 .clue .picture-wrap { position: relative; display: flex; flex-direction: column; align-items: center; }
 .clue .tile, .example .tile { width: 2.9rem; height: 2.9rem; border: 0; border-radius: 0; background: var(--tilebg); font-size: 1.9rem; line-height: 1; }
@@ -339,8 +360,8 @@ form button.primary { background: var(--acc); color: var(--bg); border-color: va
 /* Three drawn bars, not a text glyph: a glyph sits wherever its font puts it, and bars centre exactly. */
 #menu-button::before { content: ""; display: block; width: 1.5rem; height: 1.125rem; background: linear-gradient(currentColor 0 0) top / 100% 3px no-repeat, linear-gradient(currentColor 0 0) center / 100% 3px no-repeat, linear-gradient(currentColor 0 0) bottom / 100% 3px no-repeat; }
 #menu-button[aria-expanded="true"] { background: var(--cellbg); border-color: var(--acc); }
-.menu-scrim { position: fixed; inset: 0; z-index: 14; }
-.menu { position: absolute; top: 100%; left: 0; z-index: 15; display: flex; flex-direction: column; min-width: 12rem; margin-top: 4px; background: var(--bg); border: 2px solid var(--acc); border-radius: 8px; box-shadow: 0 6px 20px #0006; overflow: hidden; }
+.menu-scrim { position: fixed; inset: 0; z-index: 90; }
+.menu { position: absolute; top: 100%; left: 0; z-index: 91; display: flex; flex-direction: column; min-width: 12rem; margin-top: 4px; background: var(--bg); border: 2px solid var(--acc); border-radius: 8px; box-shadow: 0 6px 20px #0006; overflow: hidden; }
 .menu button { font: inherit; text-align: left; min-height: 3rem; padding: 8px 16px; background: var(--bg); color: var(--fg); border: 0; border-radius: 0; cursor: pointer; }
 .menu button + button { border-top: 1px solid var(--line); }
 .menu button:focus, #menu-button:focus { outline: 3px solid var(--focus); outline-offset: -3px; }
@@ -365,7 +386,7 @@ form button.primary { background: var(--acc); color: var(--bg); border-color: va
 
 /* The play-by-play notification drops in from the top, and is swiped away or
    goes by itself. A warning also carries a mark, so colour is never the only cue. */
-.toast { position: fixed; z-index: 20; top: 8px; left: 50%; max-width: min(32rem, calc(100% - 16px)); padding: 10px 16px; transform: translate(-50%, -150%); opacity: 0; background: var(--bg); color: var(--fg); border: 2px solid var(--acc); font-weight: 600; border-radius: 8px; box-shadow: 0 6px 20px #0006; touch-action: none; user-select: none; }
+.toast { position: fixed; z-index: 100; top: 8px; left: 50%; max-width: min(32rem, calc(100% - 16px)); padding: 10px 16px; transform: translate(-50%, -150%); opacity: 0; background: var(--bg); color: var(--fg); border: 2px solid var(--acc); font-weight: 600; border-radius: 8px; box-shadow: 0 6px 20px #0006; touch-action: none; user-select: none; }
 /* It starts above the screen and a moment later is marked as entered, so it drops
    down by a transition. Reduced motion switches every transition off, and it then
    simply appears. */
@@ -383,7 +404,7 @@ form button.primary { background: var(--acc); color: var(--bg); border-color: va
 #screen-back { padding: 4px 12px; min-height: 2.75rem; background: var(--cell); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
 
 /* Feedback: a button fixed at the lower right opens a notes form. */
-#feedback-button { position: fixed; right: 12px; bottom: 12px; z-index: 1; font: inherit; min-height: 2.75rem; padding: 4px 16px; background: var(--cell); color: var(--fg); border: 2px solid var(--acc); border-radius: 999px; box-shadow: 0 2px 8px #0004; cursor: pointer; }
+#feedback-button { position: absolute; top: 12px; right: 12px; z-index: 1; font: inherit; min-height: 3rem; padding: 4px 16px; background: var(--cell); color: var(--fg); border: 2px solid var(--acc); border-radius: 999px; box-shadow: 0 2px 8px #0004; cursor: pointer; }
 #feedback-button:focus, #feedback-notes:focus { outline: 3px solid var(--focus); outline-offset: 1px; }
 .feedback { width: min(36rem, 100%); }
 .feedback-body { flex: 1; }
@@ -418,3 +439,41 @@ form button.help { width: 2.5rem; height: 2.5rem; min-width: 2.5rem; min-height:
 
 /* The way back to the puzzle carries an arrow, so it reads as "back" without the words. */
 #screen-back::before { content: "\2190\00A0"; }
+
+/* Cards are stretched to the height of their row (turned) or the width of their
+   column (landscape), and their arrows grow with them. The arrow is drawn again
+   as a line the card can stretch; the drawn one is hidden meanwhile. */
+.stretch-arrow { display: none; }
+@media (orientation: portrait) {
+  .clue-panel .clue-btn, .clue-panel .picture-wrap, .clue-panel .picture-wrap > span, .clue-panel .picture { flex: 1; align-self: stretch; }
+  .clue-panel .picture-wrap, .clue-panel .picture-wrap > span { display: flex; flex-direction: column; align-items: center; }
+  .clue-panel .picture { justify-content: center; }
+  .clue-panel .arrow { display: none; }
+  .clue-panel .stretch-arrow { display: block; flex: 1; align-self: center; position: relative; width: 1.4rem; min-height: 2.25rem; margin: 0; padding: 0.55rem 0; background: linear-gradient(var(--fg), var(--fg)) center / 2.4px 100% no-repeat; background-clip: content-box; background-origin: content-box; }
+  .clue-panel .stretch-arrow[data-dashed="true"] { background: repeating-linear-gradient(to bottom, var(--fg) 0 5px, transparent 5px 8px) center / 2.4px 100% no-repeat; background-clip: content-box; background-origin: content-box; }
+  .clue-panel .stretch-arrow[data-start="true"]::before, .clue-panel .stretch-arrow[data-end="true"]::after { content: ""; position: absolute; left: 50%; width: 0.9rem; height: 0.6rem; margin-left: -0.45rem; background: var(--fg); }
+  .clue-panel .stretch-arrow[data-start="true"]::before { top: 0; clip-path: polygon(50% 0, 0 100%, 100% 100%); }
+  .clue-panel .stretch-arrow[data-end="true"]::after { bottom: 0; clip-path: polygon(50% 100%, 0 0, 100% 0); }
+  /* Same-position cards are short, so those on the page stack in one column. */
+  .clue-group:has(.clue[data-kind="vertical"]) ul { display: flex; flex-direction: column; gap: 6px; }
+  .clue-group ul:not(:has(.clue[data-cur]:not([data-hide]))) { display: none; }
+}
+/* Landscape: the cards are short and wide, so they fill the area top to bottom
+   and then start another column. Same-position cards are tall, so they sit
+   side by side as one block, each as narrow as it is. */
+@media (orientation: landscape) {
+  .clue-panel { flex-direction: column; }
+  .clue-group:has(.clue[data-kind="vertical"]) ul { display: flex; flex-direction: row; gap: 6px; align-self: flex-start; }
+  .clue-group ul:not(:has(.clue[data-cur]:not([data-hide]))) { display: none; }
+  .clue-panel .clue[data-kind="vertical"] { align-self: flex-start; }
+  .clue-panel .clue-btn, .clue-panel .picture-wrap, .clue-panel .picture-wrap > span, .clue-panel .picture { align-self: stretch; }
+  .clue-panel .picture-wrap { align-items: stretch; }
+  .clue-panel .picture-wrap > span { display: flex; flex-direction: column; }
+  .clue-panel .picture:not(.stack) { flex: 1; justify-content: center; }
+  .clue-panel .picture:not(.stack) .arrow { display: none; }
+  .clue-panel .picture:not(.stack) .stretch-arrow { display: block; flex: 1; position: relative; min-width: 2.25rem; height: 1.4rem; margin: 0; padding: 0 0.55rem; background: linear-gradient(var(--fg), var(--fg)) center / 100% 2.4px no-repeat; background-clip: content-box; background-origin: content-box; }
+  .clue-panel .picture:not(.stack) .stretch-arrow[data-dashed="true"] { background: repeating-linear-gradient(to right, var(--fg) 0 5px, transparent 5px 8px) center / 100% 2.4px no-repeat; background-clip: content-box; background-origin: content-box; }
+  .clue-panel .stretch-arrow[data-start="true"]::before, .clue-panel .stretch-arrow[data-end="true"]::after { content: ""; position: absolute; top: 50%; width: 0.6rem; height: 0.9rem; margin-top: -0.45rem; background: var(--fg); }
+  .clue-panel .stretch-arrow[data-start="true"]::before { left: 0; clip-path: polygon(0 50%, 100% 0, 100% 100%); }
+  .clue-panel .stretch-arrow[data-end="true"]::after { right: 0; clip-path: polygon(100% 50%, 0 0, 0 100%); }
+}

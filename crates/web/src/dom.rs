@@ -56,6 +56,31 @@ pub fn focus_soon(id: String) {
     set_timeout(move || focus_id(&id), Duration::from_millis(0));
 }
 
+thread_local! {
+    /// Where focus goes when an explanation closes and the "?" that opened it is
+    /// not on the page, as when it was opened from a clue's popup.
+    static FOCUS_BACK: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Remembers where focus should return to when the open explanation closes.
+pub fn focus_back_to(id: String) {
+    FOCUS_BACK.with(|slot| *slot.borrow_mut() = Some(id));
+}
+
+/// Returns focus after an explanation closes: to `preferred` when that is on
+/// the page, otherwise to the place left by [`focus_back_to`].
+pub fn focus_back(preferred: &str) {
+    let on_page = web_sys::window()
+        .and_then(|w| w.document())
+        .is_some_and(|d| d.get_element_by_id(preferred).is_some());
+    let left = FOCUS_BACK.with(|slot| slot.borrow_mut().take());
+    match (on_page, left) {
+        (true, _) => focus_soon(preferred.to_string()),
+        (false, Some(id)) => focus_soon(id),
+        (false, None) => {}
+    }
+}
+
 /// Gap kept between a popover and the edge of the screen, in pixels.
 const EDGE: f64 = 8.0;
 
@@ -80,14 +105,25 @@ pub fn shift_into_view(left: f64, right: f64, width: f64) -> f64 {
 // Same reason as `shift_into_view`: the rectangle is measured in float pixels.
 #[allow(clippy::float_arithmetic, clippy::float_cmp)]
 pub fn keep_popover_in_view() {
+    keep_in_view(".cell .popover");
+}
+
+/// The same for the popup of a clue card.
+pub fn keep_clue_popover_in_view() {
+    keep_in_view(".clue .popover");
+}
+
+// Same reason as `shift_into_view`: the rectangle is measured in float pixels.
+#[allow(clippy::float_arithmetic, clippy::float_cmp)]
+fn keep_in_view(selector: &'static str) {
     set_timeout(
-        || {
+        move || {
             let Some(window) = web_sys::window() else {
                 return;
             };
             let Some(pop) = window
                 .document()
-                .and_then(|d| d.query_selector(".cell .popover").ok().flatten())
+                .and_then(|d| d.query_selector(selector).ok().flatten())
             else {
                 return;
             };

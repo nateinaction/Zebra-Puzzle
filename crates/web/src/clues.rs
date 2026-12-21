@@ -14,9 +14,7 @@ use zebra_core::clue::Clue;
 use zebra_core::grid::Tile;
 
 use crate::dom::focus_soon;
-use crate::i18n::I18n;
 use crate::teach::Topic;
-use crate::teach_view::HelpButton;
 
 /// The five kinds of clue, in the order the panel groups them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -173,6 +171,15 @@ pub fn arrow(left: bool, both: bool, dashed: bool) -> AnyView {
             {right_head.then(|| view! { <polygon points="40,8 32,3 32,13" /> })}
             {left_head.then(|| view! { <polygon points="0,8 8,3 8,13" /> })}
         </svg>
+        // The clue dock turns a card's arrow into this line when the card is
+        // stretched, so the arrow can grow with it. Hidden otherwise.
+        <span
+            class="stretch-arrow"
+            aria-hidden="true"
+            data-dashed=dashed.to_string()
+            data-start=left_head.to_string()
+            data-end=right_head.to_string()
+        ></span>
     }
     .into_any()
 }
@@ -241,12 +248,17 @@ pub fn Panel<S>(
     say: S,
     /// The open explanation, shared across the page.
     open: RwSignal<Option<Topic>>,
-    /// The language in force.
-    i18n: I18n,
 ) -> impl IntoView
 where
     S: Fn(&str) -> String + Copy + Send + Sync + 'static,
 {
+    let shared = Shared {
+        used,
+        broken,
+        highlight,
+        popup,
+        open,
+    };
     let mut by_kind: Vec<(Kind, Vec<Item>)> = Vec::new();
     for item in items.into_iter().filter(|item| listed(item.kind)) {
         match by_kind.iter_mut().find(|(k, _)| *k == item.kind) {
@@ -260,11 +272,11 @@ where
         .map(|(kind, group)| {
             let cards = group
                 .into_iter()
-                .map(|item| card(item, mode, used, broken, highlight, popup, say))
+                .map(|item| card(item, mode, shared, say))
                 .collect_view();
             view! {
                 <section class="clue-group">
-                    <h3>{move || say(kind.message())}<HelpButton topic=kind.topic() open i18n /></h3>
+                    <h3>{move || say(kind.message())}</h3>
                     <ul>{cards}</ul>
                 </section>
             }
@@ -277,18 +289,32 @@ fn button_id(index: usize) -> String {
     format!("clue-btn-{index}")
 }
 
-fn card<S>(
-    item: Item,
-    mode: Signal<Mode>,
+/// What the cards share with the rest of the page.
+#[derive(Clone, Copy)]
+struct Shared {
+    /// Which clues the player has crossed out.
     used: RwSignal<Vec<bool>>,
+    /// The clue a warning points at.
     broken: RwSignal<Option<usize>>,
+    /// The clue whose tiles are lit on the board.
     highlight: RwSignal<Option<usize>>,
+    /// The clue whose popup is open.
     popup: RwSignal<Option<usize>>,
-    say: S,
-) -> impl IntoView
+    /// The open explanation.
+    open: RwSignal<Option<Topic>>,
+}
+
+fn card<S>(item: Item, mode: Signal<Mode>, shared: Shared, say: S) -> impl IntoView
 where
     S: Fn(&str) -> String + Copy + Send + Sync + 'static,
 {
+    let Shared {
+        used,
+        broken,
+        highlight,
+        popup,
+        open,
+    } = shared;
     let Item {
         index,
         kind,
@@ -302,6 +328,13 @@ where
     let close = move || {
         popup.set(None);
         focus_soon(button_id(index));
+    };
+    // The popup also leads to the explanation of this kind of clue.
+    let explain = move |_| {
+        popup.set(None);
+        crate::dom::focus_back_to(button_id(index));
+        open.set(Some(kind.topic()));
+        focus_soon("explain-close".to_string());
     };
     let cross_out = move |_| {
         // A hidden clue is out of play, so it stops lighting the board.
@@ -347,6 +380,7 @@ where
                     } else {
                         popup.set(Some(index));
                         focus_soon("clue-pop-primary".to_string());
+                        crate::dom::keep_clue_popover_in_view();
                     }
                 }
             >
@@ -371,6 +405,7 @@ where
                         {move || say(if is_lit() { "clue-unhighlight" } else { "clue-highlight" })}
                     </button>
                     </Show>
+                    <button type="button" class="explain" aria-label=move || say("clue-explain") on:click=explain>"?"</button>
                 </div>
             </Show>
         </li>

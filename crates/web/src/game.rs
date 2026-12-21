@@ -241,9 +241,46 @@ pub fn replay(start: &Play, moves: &[Action]) -> Option<(Play, Option<Outcome>)>
     Some((play, last))
 }
 
+/// The moves that remain after taking back the player's latest move together
+/// with the moves the game made for them because of it. `None` when there is
+/// no move to take back or the record does not replay.
+///
+/// The game answers a cell at once when a move leaves it one candidate, so a
+/// move the game would have made at that point is not the player's own.
+#[must_use]
+pub fn without_last_move(start: &Play, moves: &[Action]) -> Option<Vec<Action>> {
+    let mut play = start.clone();
+    // Where the latest move of the player's own is.
+    let mut latest = 0;
+    // Whether the game would make a move now, because of the one before.
+    let mut chained = false;
+    for (i, &action) in moves.iter().enumerate() {
+        let by_game = chained && play.forced() == Some(action);
+        if !by_game {
+            latest = i;
+        }
+        let (next, outcome) = play.step(action);
+        if !matches!(
+            outcome,
+            Outcome::Applied | Outcome::Won | Outcome::Lost { .. }
+        ) {
+            return None;
+        }
+        // Backing out of a cell is not followed by the game answering it again.
+        chained = outcome == Outcome::Applied
+            && (by_game || !matches!(action, Action::Clear { .. } | Action::Restore { .. }));
+        play = next;
+    }
+    if moves.is_empty() {
+        None
+    } else {
+        Some(moves.get(..latest)?.to_vec())
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{band, decode_moves, encode_move, reach, replay};
+    use super::{band, decode_moves, encode_move, reach, replay, without_last_move};
     use zebra_core::play::{Action, CellId, Failure, Outcome, Play};
 
     fn cell(category: u8, position: u8) -> CellId {
@@ -327,6 +364,63 @@ mod tests {
         assert_eq!(last, Some(Outcome::Applied));
         // The same hide twice is refused the second time, so the record is bad.
         assert!(replay(&start, &[hide, hide]).is_none());
+    }
+
+    /// A puzzle, and a record of hides ending on one that makes the game answer
+    /// a cell, followed by that answer.
+    fn record_with_a_forced_move() -> (Play, Vec<Action>) {
+        use zebra_core::generate::generate;
+        use zebra_core::params::Params;
+        let params = Params::new(3, 4, 2, [9; 32]).expect("valid");
+        let start = Play::new(generate(&params).expect("a puzzle"), Failure::WarningOnly);
+        let mut play = start.clone();
+        let mut moves = Vec::new();
+        for _ in 0..200 {
+            if let Some(forced) = play.forced() {
+                moves.push(forced);
+                return (start, moves);
+            }
+            let hide = (0..3u8)
+                .flat_map(|c| (0..4u8).flat_map(move |p| (0..4u8).map(move |t| (c, p, t))))
+                .map(|(c, p, tile)| Action::Hide {
+                    cell: cell(c, p),
+                    tile,
+                })
+                .find(|&a| play.step(a).1 == Outcome::Applied)
+                .expect("something can still be hidden");
+            play = play.step(hide).0;
+            moves.push(hide);
+        }
+        panic!("no hide made the game answer a cell");
+    }
+
+    #[test]
+    fn undo_takes_back_one_move_at_a_time_to_the_beginning() {
+        let (start, record) = record_with_a_forced_move();
+        // Without the game's answer, the record is the player's moves only.
+        let own = &record[..record.len() - 1];
+        let mut left = own.to_vec();
+        while let Some(next) = without_last_move(&start, &left) {
+            assert_eq!(next.len() + 1, left.len());
+            left = next;
+        }
+        assert!(left.is_empty());
+        assert_eq!(without_last_move(&start, &[]), None);
+    }
+
+    #[test]
+    fn undo_takes_back_the_answer_the_game_made_with_the_move_that_caused_it() {
+        let (start, record) = record_with_a_forced_move();
+        // The last two moves are the player's hide and the game's answer to it.
+        let back = without_last_move(&start, &record).expect("something to take back");
+        assert_eq!(back, record[..record.len() - 2].to_vec());
+    }
+
+    #[test]
+    fn undo_refuses_a_record_that_does_not_replay() {
+        let (start, record) = record_with_a_forced_move();
+        let twice = [record[0], record[0]];
+        assert_eq!(without_last_move(&start, &twice), None);
     }
 
     use super::{

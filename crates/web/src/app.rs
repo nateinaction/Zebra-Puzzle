@@ -19,6 +19,7 @@ use zebra_core::tiles::{builtin, draw_families, Family, Name};
 use zebra_data::{record, ClueView, GameResult, PlayerData};
 
 use crate::art::art_view;
+use crate::clue_dock::ClueDock;
 use crate::clues::{self, Mode};
 use crate::config::{parse_query, seed_hex, Config};
 use crate::data_panel::DataPanel;
@@ -29,6 +30,7 @@ use crate::game::{
     candidate_id, cell_id, cell_state, parse_id, step_cell, tile_status, Focused, TileStatus,
 };
 use crate::i18n::{initial_language, I18n, Texts};
+use crate::pager::Pager;
 use crate::settings::SettingsScreen;
 use crate::setup_screen::SetupScreen;
 use crate::sound::{self, Cue};
@@ -249,6 +251,7 @@ fn Game(
     ));
     // The moves made so far are saved, and replayed on a reload of the same
     // puzzle. Saved text is untrusted: anything the core refuses starts fresh.
+    let start = StoredValue::new(play.clone());
     let (play, moves, restored) = {
         let saved = puzzle_id
             .with_value(|id| storage::load_moves(id))
@@ -262,6 +265,12 @@ fn Game(
     let finished_on_load = play.status() != Status::InProgress;
     let moves = StoredValue::new(moves);
     let play = RwSignal::new(play);
+    // Whether there is a move to take back: some move made, and the puzzle still open.
+    let can_undo = RwSignal::new(
+        play.with_untracked(|p| p.status() == Status::InProgress)
+            && moves.with_value(|m| !m.is_empty()),
+    );
+    let pager = RwSignal::new(Pager::default());
     let families = StoredValue::new(families);
     let view = Memo::new(move |_| play.get().view());
     let cursor = RwSignal::new((0usize, 0usize));
@@ -431,6 +440,34 @@ fn Game(
         }
     };
 
+    // Takes back the player's latest move, and the moves the game made for them
+    // because of it, by replaying the rest from the start. Repeating it goes
+    // back to the beginning. A finished puzzle has been recorded, so it stays.
+    let undo = move || {
+        if play.with_untracked(Play::status) != Status::InProgress {
+            return;
+        }
+        let Some(kept) = moves.with_value(|m| start.with_value(|s| game::without_last_move(s, m)))
+        else {
+            return;
+        };
+        let Some((back, _)) = start.with_value(|s| game::replay(s, &kept)) else {
+            tracing::warn!("could not replay the moves left after an undo");
+            return;
+        };
+        let text: String = kept.iter().map(|&a| game::encode_move(a)).collect();
+        puzzle_id.with_value(|id| storage::save_moves(id, &text));
+        can_undo.set(!kept.is_empty());
+        moves.set_value(kept);
+        play.set(back);
+        broken.set(None);
+        failed.set(None);
+        highlight.set(None);
+        popover.set(None);
+        clue_pop.set(None);
+        announce(say("announce-undone", &[]));
+    };
+
     let apply_one = move |action: Action, auto: bool| -> Outcome {
         let (next, outcome) = play.get_untracked().step(action);
         play.set(next);
@@ -442,6 +479,7 @@ fn Game(
             let text: String =
                 moves.with_value(|m| m.iter().map(|&a| game::encode_move(a)).collect());
             puzzle_id.with_value(|id| storage::save_moves(id, &text));
+            can_undo.set(play.with_untracked(|p| p.status() == Status::InProgress));
         }
         match outcome {
             Outcome::Applied => {
@@ -672,6 +710,8 @@ fn Game(
             picture: clues::picture(&cv.clue, tile_art),
         })
         .collect();
+    let dock_clues: Vec<(usize, clues::Kind)> =
+        clue_items.iter().map(|i| (i.index, i.kind)).collect();
     let say_plain = move |id: &str| say(id, &[]);
 
     let cell = move |r: usize, c: usize| {
@@ -887,13 +927,16 @@ fn Game(
                     {rows}
                 </div>
             </div>
-            <section class="clue-panel">
-                <h2>{move || say("clues-heading", &[])}</h2>
-                <clues::Panel items=clue_items mode=clue_mode used=clues_used broken highlight popup=clue_pop say=say_plain open i18n />
-            </section>
             <p class="code">{move || say("puzzle-code", &[])}": " {code}</p>
             <div class="announcer" role="log" aria-live="polite" aria-relevant="additions">
                 <For each=move || log.get() key=|(i, _)| *i children=|(_, m)| view! { <p>{m}</p> } />
+            </div>
+            <div class="clue-dock" data-folded=move || pager.with(Pager::folded).to_string()>
+                <section class="clue-panel">
+                <h2>{move || say("clues-heading", &[])}</h2>
+                <clues::Panel items=clue_items mode=clue_mode used=clues_used broken highlight popup=clue_pop say=say_plain open />
+                </section>
+                <ClueDock clues=dock_clues pager used=clues_used mode=clue_mode can_undo=can_undo.into() on_undo=Callback::new(move |()| undo()) i18n />
             </div>
         </main>
     }
