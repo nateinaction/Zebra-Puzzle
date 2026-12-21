@@ -113,7 +113,7 @@ fn apply(document: &Document, state: &Shared) {
         }
     }
     if let Ok(Some(fold)) = document.query_selector(".proto-fold") {
-        fold.set_text_content(Some(if s.collapsed { "\u{25B4}" } else { "\u{25BE}" }));
+        fold.set_text_content(Some(if s.collapsed { "show clues \u{25B4}" } else { "hide clues \u{25BE}" }));
     }
     drop(s);
     // The page leaves room for the dock and the clues above it.
