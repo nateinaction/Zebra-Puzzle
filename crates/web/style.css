@@ -474,5 +474,12 @@ html[data-collapsed="true"] .proto-empty { display: none; }
 .clue-panel .popover .explain { min-width: 2.75rem; flex: 0 0 auto; font-weight: 700; }
 .scrim { z-index: 80; }
 /* PROTOTYPE: same-position cards are short, so those on the page stack in one column. */
-.clue-group:has(.clue[data-kind="vertical"]) ul { display: flex; flex-direction: column; gap: 6px; }
-.clue-group ul:not(:has(.clue[data-cur]:not([data-hide]))) { display: none; }
+@media (orientation: portrait) {
+  .clue-group:has(.clue[data-kind="vertical"]) ul { display: flex; flex-direction: column; gap: 6px; }
+  .clue-group ul:not(:has(.clue[data-cur]:not([data-hide]))) { display: none; }
+}
+/* Landscape: the cards are short and wide, so they fill the drawer top to bottom
+   and then start another column, instead of sharing the height of the tallest. */
+@media (orientation: landscape) {
+  .clue-panel { flex-direction: column; height: 38vh; }
+}

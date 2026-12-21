@@ -109,9 +109,9 @@ fn apply(document: &Document, state: &Shared) {
         let _ = el.set_attribute("data-cur", "1");
         shown += 1;
         // The panel is as tall as its clues up to a limit; past it, they overflow.
-        let overflow = panel
-            .as_ref()
-            .is_some_and(|p| p.scroll_height() > p.client_height());
+        let overflow = panel.as_ref().is_some_and(|p| {
+            p.scroll_height() > p.client_height() || p.scroll_width() > p.client_width()
+        });
         if overflow && shown > 1 {
             let _ = el.remove_attribute("data-cur");
             shown -= 1;
