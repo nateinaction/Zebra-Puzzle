@@ -103,15 +103,14 @@ fn apply(document: &Document, state: &Shared) {
         }
     }
     s.size = shown.max(1);
-    let text = if passing.is_empty() {
-        "no clues".to_string()
-    } else if s.collapsed {
-        format!("{} clues", passing.len())
-    } else {
-        format!("{}-{} of {}", s.start + 1, s.start + shown, passing.len())
-    };
-    if let Ok(Some(label)) = document.query_selector(".proto-count") {
-        label.set_text_content(Some(&text));
+    // An arrow is off when there is nothing further that way, or the clues are folded.
+    let at_start = s.start == 0;
+    let at_end = s.start + shown >= passing.len();
+    let folded = s.collapsed;
+    for (sel, off) in [(".prev", folded || at_start), (".next", folded || at_end)] {
+        if let Ok(Some(button)) = document.query_selector(sel) {
+            let _ = if off { button.set_attribute("disabled", "") } else { button.remove_attribute("disabled") };
+        }
     }
     if let Ok(Some(fold)) = document.query_selector(".proto-fold") {
         fold.set_text_content(Some(if s.collapsed { "\u{25B4}" } else { "\u{25BE}" }));
@@ -216,9 +215,8 @@ pub fn install() {
     dock.set_inner_html(
         "<div class=\"proto-filters\"></div>\
          <div class=\"proto-pager\">\
-         <button class=\"proto-fold\" aria-label=\"Fold the clues away or bring them back\"></button>\
          <button class=\"prev\" aria-label=\"Previous clues\">&larr;</button>\
-         <span class=\"proto-count\"></span>\
+         <button class=\"proto-fold\" aria-label=\"Fold the clues away or bring them back\"></button>\
          <button class=\"next\" aria-label=\"Next clues\">&rarr;</button>\
          </div>",
     );

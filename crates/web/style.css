@@ -428,3 +428,5 @@ html[data-collapsed="true"] .clue-panel, html[data-collapsed="true"] .proto-filt
 /* The tile popup is a sheet at the bottom of the screen; it goes over the dock. */
 .cell .popover { z-index: 60; }
 html[data-noclues="true"] .proto-dock { display: none; }
+.proto-pager button:disabled { opacity: 0.3; }
+.proto-pager .proto-fold { flex: 1; }
