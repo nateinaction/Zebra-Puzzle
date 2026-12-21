@@ -488,3 +488,16 @@ html[data-collapsed="true"] .proto-empty { display: none; }
   /* A same-position card keeps its own narrow width rather than its column's. */
   .clue-panel .clue[data-kind="vertical"] { align-self: flex-start; }
 }
+/* PROTOTYPE: in landscape a card as wide as its column lets its arrows grow. */
+@media (orientation: landscape) {
+  .clue-panel .clue-btn, .clue-panel .picture-wrap, .clue-panel .picture-wrap > span, .clue-panel .picture { align-self: stretch; }
+  .clue-panel .picture-wrap { align-items: stretch; }
+  .clue-panel .picture-wrap > span { display: flex; flex-direction: column; }
+  .clue-panel .picture:not(.stack) { flex: 1; justify-content: center; }
+  .clue-panel .picture:not(.stack) .arrow { display: none; }
+  .clue-panel .picture:not(.stack) .vline { display: block; flex: 1; position: relative; min-width: 2.25rem; height: 1.4rem; margin: 0; padding: 0 0.55rem; box-sizing: border-box; background: linear-gradient(var(--fg), var(--fg)) center / 100% 2.4px no-repeat; background-clip: content-box; background-origin: content-box; }
+  .clue-panel .picture:not(.stack) .vline[data-dashed="true"] { background: repeating-linear-gradient(to right, var(--fg) 0 5px, transparent 5px 8px) center / 100% 2.4px no-repeat; background-clip: content-box; background-origin: content-box; }
+  .clue-panel .vline[data-start="true"]::before, .clue-panel .vline[data-end="true"]::after { content: ""; position: absolute; top: 50%; width: 0.6rem; height: 0.9rem; margin-top: -0.45rem; background: var(--fg); }
+  .clue-panel .vline[data-start="true"]::before { left: 0; clip-path: polygon(0 50%, 100% 0, 100% 100%); }
+  .clue-panel .vline[data-end="true"]::after { right: 0; clip-path: polygon(100% 50%, 0 0, 0 100%); }
+}
