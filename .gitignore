@@ -10,3 +10,4 @@ dist/
 result
 e2e/node_modules/
 e2e/visual/out/
+.pre-commit-config.yaml

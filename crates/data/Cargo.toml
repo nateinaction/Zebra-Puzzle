@@ -15,3 +15,12 @@ wasm-bindgen-test = "0.3"
 
 [lints]
 workspace = true
+
+# Native only: its default features need threads and a clock. No plots or
+# parallel analysis; the numbers on the terminal are what is read.
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
+
+[[bench]]
+name = "storage"
+harness = false

@@ -183,6 +183,16 @@ form button.primary { background: var(--acc); color: var(--bg); border-color: va
 .row { gap: 0; }
 .cell, .cell[data-state] { margin: 0; border: 0; border-radius: 0; padding: 2px; background: var(--cellbg); }
 .cell[data-state="answered"], .cell[data-state="given"] { background: var(--ok); }
+/* Bands: cells of one category alternate between a plain and a tinted
+   background, so neighbours are easy to tell apart. The stripes run across the
+   board in landscape (a category is a row) and horizontally in portrait (a
+   category is a column and its cells run down). The first child of a row is
+   its hidden header, so the first cell is an even child. Cells with an answer
+   keep their own colour. The category under the pointer or focus is outlined. */
+.row .cell:nth-child(even):not([data-state="answered"], [data-state="given"]) { background: color-mix(in srgb, var(--cellbg) 45%, var(--acc)); }
+.row .cell:nth-child(even):not([data-state="answered"], [data-state="given"]) .cand { background: color-mix(in srgb, var(--box) 62%, var(--acc)); }
+.row:has(.cell:hover, .cell:focus-within) .cell:not(:focus) { outline: 2px solid var(--acc); outline-offset: -2px; }
+.cell { border-right: 2px solid var(--bg); }
 .candidates { gap: 2px; }
 .cand { border: 0; border-radius: 0; background: var(--box); padding: 0; }
 .cand[data-status="hidden"] { opacity: 0.22; border: 0; text-decoration: line-through; }
