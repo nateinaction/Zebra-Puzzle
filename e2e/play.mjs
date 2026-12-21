@@ -56,6 +56,12 @@ async function clueAction(page, clue, name) {
   await page.getByRole('dialog').getByRole('button', { name }).click();
 }
 
+// Opens the explanation of a clue's kind from the ? in the clue's popup.
+async function openClueExplanation(page, how = 'click') {
+  await page.locator('.clue .clue-btn').first()[how]();
+  await page.locator('.clue .popover .explain')[how]();
+}
+
 // Chooses `cand` in its cell through the popup.
 async function choose(page, cand) {
   await cand.click();
@@ -225,6 +231,8 @@ await check('clues are grouped, drawn and unnumbered, and the view is a setting'
 await check('a clue opens a popup to cross it out or light its tiles, by keyboard too', async (page) => {
   await page.goto(`${base}/?${settings}&failure=warning`);
   await page.waitForSelector('.clue');
+  // Crossed-out clues are tucked away unless asked for; this test keeps them in view.
+  await page.getByRole('button', { name: 'show hidden' }).click();
   // There is no checkbox any more: the clue itself opens a popup.
   assert.equal(await page.locator('.clue button.used').count(), 0);
   const first = page.locator('.clue').first();
@@ -237,7 +245,8 @@ await check('a clue opens a popup to cross it out or light its tiles, by keyboar
   assert.equal(await opener.getAttribute('aria-expanded'), 'true');
   await page.waitForFunction(() => document.activeElement?.id === 'clue-pop-primary');
   const names = await popup.getByRole('button').allTextContents();
-  assert.deepEqual(names, ['Hide', 'Highlight']);
+  // The ? leads to the explanation of the clue's kind.
+  assert.deepEqual(names, ['Hide', 'Highlight', '?']);
   // Crossing out closes the popup, marks the clue, and returns focus to it.
   await page.keyboard.press('Enter');
   await popup.waitFor({ state: 'detached' });
@@ -245,7 +254,7 @@ await check('a clue opens a popup to cross it out or light its tiles, by keyboar
   await page.waitForFunction((id) => document.activeElement?.id === id, await opener.getAttribute('id'));
   // A hidden clue offers only Show: there is nothing to highlight.
   await opener.click();
-  assert.deepEqual(await popup.getByRole('button').allTextContents(), ['Show']);
+  assert.deepEqual(await popup.getByRole('button').allTextContents(), ['Show', '?']);
   await opener.click();
   await popup.waitFor({ state: 'detached' });
   // The same popup takes it back.
@@ -279,14 +288,122 @@ await check('only one popup is open at a time, whether it belongs to a clue or a
   assert.equal(await page.getByRole('dialog').count(), 1);
 });
 
+// A puzzle with all four listed kinds of clue, more than one phone screen of them.
+const allKinds = 'c=4&p=6&o=3&seed=7&failure=warning';
+
+await onPhone('the clue dock pages through the clues, filters them by kind, and folds away', async (page) => {
+  await page.goto(`${base}/?${allKinds}`);
+  await page.waitForSelector('.clue[data-cur]');
+  const chips = await page.locator('.dock-filters button').allTextContents();
+  assert.deepEqual(chips, ['Next to', 'Above', 'Same position', 'Between', 'show hidden']);
+  const shown = () => page.locator('.clue[data-cur]').count();
+  const arrow = (name) => page.getByRole('button', { name });
+  // The first page has room for some of the clues; the arrows go from there.
+  const first = await shown();
+  const total = await page.locator('.clue').count();
+  assert.ok(first > 0 && first < total, `${first} of ${total} on the first page`);
+  assert.equal(await arrow('Previous clues').isDisabled(), true);
+  assert.equal(await arrow('Next clues').isDisabled(), false);
+  const firstIds = await page.locator('.clue[data-cur]').evaluateAll((e) => e.map((x) => x.id));
+  await arrow('Next clues').click();
+  await page.waitForFunction((ids) => ![...document.querySelectorAll('.clue[data-cur]')].some((e) => ids.includes(e.id)), firstIds);
+  assert.equal(await arrow('Previous clues').isDisabled(), false);
+  await arrow('Previous clues').click();
+  await page.waitForFunction((ids) => ids.every((id) => document.getElementById(id).hasAttribute('data-cur')), firstIds);
+  // A kind can be switched off, and the page then holds only the others.
+  const between = page.getByRole('button', { name: 'Between', exact: true });
+  assert.equal(await between.getAttribute('aria-pressed'), 'true');
+  await between.click();
+  assert.equal(await between.getAttribute('aria-pressed'), 'false');
+  await page.waitForFunction(() => document.querySelectorAll('.clue[data-kind=between][data-cur]').length === 0);
+  // With every kind off the clue area says so.
+  for (const name of ['Next to', 'Above', 'Same position']) await page.getByRole('button', { name, exact: true }).click();
+  await page.waitForFunction(() => document.querySelector('.dock-note')?.textContent.startsWith('No clues match'));
+  await page.waitForFunction(() => document.querySelectorAll('.clue[data-cur]').length === 0);
+  await between.click();
+  await page.waitForFunction(() => !document.querySelector('.dock-note').textContent);
+  // Folding leaves only the bar, and the arrows rest.
+  const fold = page.getByRole('button', { name: /hide clues/ });
+  assert.equal(await fold.getAttribute('aria-expanded'), 'true');
+  await fold.click();
+  assert.equal(await page.locator('.clue-panel').isVisible(), false);
+  assert.equal(await page.locator('.dock-filters').isVisible(), false);
+  assert.equal(await arrow('Next clues').isDisabled(), true);
+  const unfold = page.getByRole('button', { name: /show clues/ });
+  assert.equal(await unfold.getAttribute('aria-expanded'), 'false');
+  await unfold.click();
+  assert.equal(await page.locator('.clue-panel').isVisible(), true);
+});
+
+await onPhone('every button in the clue dock is a touch-sized target with square corners', async (page) => {
+  await page.goto(`${base}/?${allKinds}`);
+  await page.waitForSelector('.clue[data-cur]');
+  const buttons = await page.locator('.dock-filters button, .dock-bar button').evaluateAll((els) =>
+    els.map((e) => {
+      const r = e.getBoundingClientRect();
+      return { name: e.textContent.trim(), w: r.width, h: r.height, radius: getComputedStyle(e).borderTopLeftRadius };
+    }),
+  );
+  assert.ok(buttons.length >= 7);
+  // The dock spans the screen without making the page wider than it.
+  const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  assert.ok(wide <= 0, `the page is ${wide}px wider than the screen`);
+  for (const b of buttons) {
+    assert.ok(b.w >= 44 && b.h >= 44, `${b.name} is ${b.w}x${b.h}`);
+    assert.equal(b.radius, '0px', `${b.name} has square corners`);
+  }
+});
+
+await onPhone('a clue popup stays on the screen, even for the clue at the right edge', async (page) => {
+  await page.goto(`${base}/?${allKinds}`);
+  await page.waitForSelector('.clue[data-cur]');
+  const last = page.locator('.clue[data-cur] .clue-btn').last();
+  await last.click();
+  // The popup is moved onto the screen just after it opens.
+  await page.waitForFunction(() => document.querySelector('.clue .popover').getBoundingClientRect().left >= 0);
+  const pop = await page.locator('.clue .popover').boundingBox();
+  const width = await page.evaluate(() => window.innerWidth);
+  assert.ok(pop.x >= 0 && pop.x + pop.width <= width, `popup spans ${pop.x}..${pop.x + pop.width} of ${width}`);
+});
+
+await check('undo takes back moves one at a time, all the way to the start', async (page) => {
+  await page.goto(`${base}/?${settings}&failure=warning`);
+  await page.waitForSelector('[role=grid]');
+  const undo = page.getByRole('button', { name: 'Undo the last move' });
+  assert.equal(await undo.isDisabled(), true);
+  const hiddenCount = () => page.locator('.cand[data-status=hidden]').count();
+  // Hide three tiles; a wrong one is refused under warning-only, so keep going until three stick.
+  for (let i = 0; i < 40 && (await hiddenCount()) < 3; i += 1) {
+    await page.locator('[data-state=open] button.cand[data-status=candidate]').nth(i % 5).click();
+    await page.locator('.popover button').nth(1).click();
+  }
+  assert.equal(await hiddenCount(), 3);
+  assert.equal(await undo.isDisabled(), false);
+  for (const left of [2, 1, 0]) {
+    await undo.click();
+    await page.waitForFunction((n) => document.querySelectorAll('.cand[data-status=hidden]').length === n, left);
+  }
+  assert.equal(await undo.isDisabled(), true);
+  // The moves left are saved, so a reload keeps the undo.
+  await page.locator('[data-state=open] button.cand[data-status=candidate]').first().click();
+  await page.locator('.popover button').nth(1).click();
+  await undo.click();
+  await page.reload();
+  await page.waitForSelector('[role=grid]');
+  assert.equal(await hiddenCount(), 0);
+});
+
 await check('clues crossed out stay crossed out after a reload', async (page) => {
   await page.goto(`${base}/?${settings}&failure=warning`);
   await page.waitForSelector('.clue');
   await clueAction(page, page.locator('.clue').first(), 'Hide');
   await page.reload();
-  await page.waitForSelector('.clue');
-  assert.equal(await page.locator('.clue').first().getAttribute('data-used'), 'true');
+  await page.waitForSelector('.clue', { state: 'attached' });
+  // The crossed-out clue stays tucked away until it is asked for.
   assert.equal(await page.locator('.clue[data-used=true]').count(), 1);
+  assert.equal(await page.locator('.clue[data-used=true]').isVisible(), false);
+  await page.getByRole('button', { name: 'show hidden' }).click();
+  await page.locator('.clue[data-used=true]').waitFor();
 });
 
 await check('moves survive a reload, a lost puzzle stays lost, and bad saved moves start fresh', async (page) => {
@@ -935,7 +1052,7 @@ await onPhone('the help dialog is a modal with a big close button in its top rig
   await page.goto(`${base}/?c=4&p=5&o=0&seed=3&failure=warning`);
   await page.waitForSelector('.clue-group');
   const open = async () => {
-    await page.locator('.clue-group .help').first().tap();
+    await openClueExplanation(page, 'tap');
     await page.getByRole('dialog').waitFor();
   };
   await open();
@@ -1029,25 +1146,27 @@ await check('the How to play page explains every topic with a sentence, a pictur
 await check('a ? opens its explanation, takes focus, and gives it back on Escape or Close', async (page) => {
   await page.goto(`${base}/?${settings}&failure=warning`);
   await page.waitForSelector('.clue-group');
-  const button = page.locator('.clue-group .help').first();
-  const id = await button.getAttribute('id');
-  const label = await button.getAttribute('aria-label');
-  assert.match(label, /^Help: .+/);
+  const opener = page.locator('.clue .clue-btn').first();
+  const id = await opener.getAttribute('id');
+  await opener.focus();
+  await page.keyboard.press('Enter');
+  const button = page.locator('.clue .popover .explain');
+  assert.equal(await button.getAttribute('aria-label'), 'What kind of clue is this?');
   await button.focus();
   await page.keyboard.press('Enter');
   const dialog = page.getByRole('dialog');
   await dialog.waitFor();
   await page.waitForFunction(() => document.activeElement?.id === 'explain-close');
   const title = await dialog.getByRole('heading').textContent();
-  assert.equal(label, `Help: ${title}`);
+  assert.ok(title.length > 0);
   assert.ok((await dialog.locator('.example-sentence').textContent()).endsWith('.'));
   assert.ok((await dialog.locator('.picture, .strip').count()) > 0);
   await page.keyboard.press('Escape');
   await page.waitForFunction((want) => document.activeElement?.id === want, id);
   assert.equal(await page.getByRole('dialog').count(), 0);
-  await page.locator('.clue-group .help').first().click();
+  await openClueExplanation(page);
   await page.locator('#explain-close').click();
-  await page.waitForFunction(() => document.activeElement?.classList.contains('help'));
+  await page.waitForFunction((want) => document.activeElement?.id === want, id);
 });
 
 await check('failure options and open clues are explained where they are chosen', async (page) => {
@@ -1176,12 +1295,12 @@ await check('the new-puzzle form starts from the values used last', async (page)
   assert.equal(await page.locator('#f-loss').isChecked(), true);
 });
 
-await check('a feedback button at the lower right opens notes that persist across reloads', async (page) => {
+await check('a feedback button at the top right opens notes that persist across reloads', async (page) => {
   await page.goto(`${base}/?${settings}&failure=warning`);
   await page.waitForSelector('[role=grid]');
   const vp = page.viewportSize();
   const box = await page.locator('#feedback-button').boundingBox();
-  assert.ok(box.x + box.width > vp.width - 40 && box.y + box.height > vp.height - 40, `lower right, got ${box.x},${box.y}`);
+  assert.ok(box.x + box.width > vp.width - 40 && box.y < 40, `top right, got ${box.x},${box.y}`);
   assert.ok(box.height >= 44, 'a touch-sized target');
   await page.locator('#feedback-button').click();
   await page.waitForFunction(() => document.activeElement?.id === 'feedback-notes');
@@ -1374,7 +1493,7 @@ await check('the page works under its Content Security Policy and talks only to 
   await page.locator('[data-state=open] button.cand[data-status=candidate]').first().click();
   await page.locator('#pop-primary').click();
   await chooseLanguage(page, 'Español');
-  await page.locator('.clue-group .help').first().click();
+  await openClueExplanation(page);
   await page.goto(`${base}/`);
   await openDataPage(page);
   assert.deepEqual(await page.evaluate(() => window.__csp), []);
@@ -1448,7 +1567,7 @@ await check('an automated accessibility audit finds nothing on the main pages, i
     await page.locator('.clue [role=dialog]').waitFor();
     await audit(page, `game with a clue popup open (${theme}, ${lang})`);
     await page.keyboard.press('Escape');
-    await page.locator('.clue-group .help').first().click();
+    await openClueExplanation(page);
     await page.getByRole('dialog').waitFor();
     await audit(page, `game with an explanation open (${theme}, ${lang})`);
     await page.goto(`${base}/?help=1`);
