@@ -128,7 +128,6 @@ fn apply(document: &Document, state: &Shared) {
     };
     for (sel, off) in [
         (".undo", !flag("data-undo")),
-        (".proto-reset", !flag("data-reset")),
         (".prev", folded || at_start),
         (".next", folded || at_end),
     ] {
@@ -228,22 +227,6 @@ fn build_chips(document: &Document, bar: &Element, state: &Shared) {
     chip(document, bar, "show hidden", false, state, |s| {
         s.show_hidden = !s.show_hidden
     });
-    if let Ok(reset) = document.create_element("button") {
-        reset.set_text_content(Some("reset puzzle"));
-        let _ = reset.set_attribute("class", "proto-reset");
-        on::<web_sys::Event>(&reset, "click", |_| {
-            let sure = web_sys::window()
-                .and_then(|w| {
-                    w.confirm_with_message("Start this puzzle over? All moves are lost.")
-                        .ok()
-                })
-                .unwrap_or(false);
-            if sure {
-                fire("proto-reset");
-            }
-        });
-        let _ = bar.append_child(&reset);
-    }
 }
 
 fn fire(name: &str) {

@@ -59,7 +59,6 @@ fn sync_undo(in_progress: bool, has_moves: bool) {
                 "false"
             },
         );
-        let _ = root.set_attribute("data-reset", if in_progress { "true" } else { "false" });
     }
 }
 
@@ -450,7 +449,7 @@ fn Game(
         }
     };
 
-    // PROTOTYPE: the dock's undo and reset buttons send these events.
+    // PROTOTYPE: the dock's undo button sends this event.
     let rewind = move |kept: Vec<Action>| {
         let Some((p, _)) = start.with_value(|s| game::replay(s, &kept)) else {
             return;
@@ -479,14 +478,8 @@ fn Game(
             rewind(kept);
         }
     });
-    let reset_handle = window_event_listener_untyped("proto-reset", move |_| {
-        if play.with_untracked(|p| p.status()) == Status::InProgress {
-            rewind(Vec::new());
-        }
-    });
     on_cleanup(move || {
         undo_handle.remove();
-        reset_handle.remove();
     });
 
     let apply_one = move |action: Action, auto: bool| -> Outcome {

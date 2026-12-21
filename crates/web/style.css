@@ -442,5 +442,3 @@ html[data-noclues="true"] .proto-dock { display: none; }
 .proto-pager .proto-fold { flex: 1; }
 .proto-pager .undo { padding: 4px 10px; font-size: 1rem; background: var(--box); color: var(--fg); border: 1px solid var(--line); }
 .proto-pager .proto-fold { font-size: 0.95rem; }
-.proto-filters .proto-reset { margin-left: auto; }
-.proto-filters .proto-reset:disabled { opacity: 0.3; }
