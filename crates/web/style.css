@@ -471,8 +471,5 @@ html[data-collapsed="true"] .proto-empty { display: none; }
 .proto-filters { gap: 8px; padding-top: 8px; }
 .proto-filters button { padding: 4px 14px; border-radius: 0; }
 .proto-pager .undo { padding: 4px 14px; }
-.proto-top { display: flex; align-items: flex-start; gap: 8px; padding-right: 10px; }
-.proto-top .proto-filters { flex: 1; }
-.proto-help { margin-top: 8px; font: inherit; font-weight: 700; padding: 0; background: var(--box); color: var(--fg); border: 1px solid var(--line); }
-html[data-collapsed="true"] .proto-top { display: none; }
+.clue-panel .popover .explain { min-width: 2.75rem; flex: 0 0 auto; font-weight: 700; }
 .scrim { z-index: 80; }

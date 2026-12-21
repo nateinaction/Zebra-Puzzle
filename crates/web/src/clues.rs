@@ -386,7 +386,7 @@ where
                         {move || say(if is_lit() { "clue-unhighlight" } else { "clue-highlight" })}
                     </button>
                     </Show>
-                    <button type="button" on:click=explain>{move || say("clue-explain")}</button>
+                    <button type="button" class="explain" aria-label=move || say("clue-explain") on:click=explain>"?"</button>
                 </div>
             </Show>
         </li>

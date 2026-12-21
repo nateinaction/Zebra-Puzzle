@@ -202,12 +202,6 @@ pub fn App() -> impl IntoView {
             Err(e) => view! { <p role="alert">{e}</p> }.into_any(),
         }
     };
-    // PROTOTYPE: the dock's ? button opens the "How to play" page.
-    let help_handle = window_event_listener_untyped("proto-help", move |_| {
-        screen.set(Screen::Help);
-        focus_soon("screen-back".to_string());
-    });
-    on_cleanup(move || help_handle.remove());
     view! {
         <TopBar i18n screen />
         <div hidden=move || screen.get() != Screen::Play>{page}</div>

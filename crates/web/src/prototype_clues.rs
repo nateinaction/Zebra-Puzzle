@@ -283,8 +283,7 @@ pub fn install() {
     let _ = dock.set_attribute("class", "proto-dock");
     dock.set_inner_html(
         "<div class=\"proto-empty\" role=\"status\"></div>\
-         <div class=\"proto-top\"><div class=\"proto-filters\"></div>\
-         <button class=\"proto-help\" aria-label=\"How to play: the kinds of clue\">?</button></div>\
+         <div class=\"proto-filters\"></div>\
          <div class=\"proto-pager\">\
          <button class=\"undo\" aria-label=\"Undo the last move\">&#x21B6; undo</button>\
          <button class=\"prev\" aria-label=\"Previous clues\">&larr;</button>\
@@ -311,9 +310,6 @@ pub fn install() {
     let Ok(Some(bar)) = dock.query_selector(".proto-filters") else {
         return;
     };
-    if let Ok(Some(help)) = dock.query_selector(".proto-help") {
-        on::<web_sys::Event>(&help, "click", |_| fire("proto-help"));
-    }
     if let Ok(Some(undo)) = dock.query_selector(".undo") {
         on::<web_sys::Event>(&undo, "click", |_| fire("proto-undo"));
     }
