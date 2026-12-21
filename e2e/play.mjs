@@ -141,6 +141,8 @@ await check('a wrong move under loss-on-fail ends in a Loss, offers a new puzzle
   await page.locator('.status-lost').waitFor();
   await page.getByText('The puzzle is lost.').first().waitFor();
   assert.equal(await page.locator('table.solution').count(), 0);
+  // No clue is marked as broken; only the failing cell is marked.
+  assert.equal(await page.locator('.clue[data-broken=true]').count(), 0);
   // The loss notification stays, past the two seconds an ordinary one lasts.
   await page.waitForTimeout(2500);
   await page.locator('.toast .toast-new').waitFor();

@@ -333,10 +333,8 @@ fn Game(
     Effect::new(move |_| {
         clues_used.with(|marks| puzzle_id.with_value(|id| storage::save_marks(id, marks)));
     });
-    let broken = RwSignal::new(match restored {
-        Some(Outcome::Lost { broken }) => broken,
-        _ => None,
-    });
+    // Only a warning marks a clue. A lost puzzle marks the failing cell instead.
+    let broken = RwSignal::new(None::<usize>);
     // The move that lost the puzzle: its cell, and the tile for a hide.
     let failed = RwSignal::new(match (restored, moves.with_value(|m| m.last().copied())) {
         (Some(Outcome::Lost { .. }), Some(action)) => lost_at(action),
@@ -541,7 +539,6 @@ fn Game(
             }
             Outcome::Lost { broken: clue } => {
                 cue(Cue::Loss);
-                broken.set(clue);
                 failed.set(lost_at(action));
                 let text = if clue.is_some() {
                     say("lost", &[])
