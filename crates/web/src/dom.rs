@@ -80,14 +80,25 @@ pub fn shift_into_view(left: f64, right: f64, width: f64) -> f64 {
 // Same reason as `shift_into_view`: the rectangle is measured in float pixels.
 #[allow(clippy::float_arithmetic, clippy::float_cmp)]
 pub fn keep_popover_in_view() {
+    keep_in_view(".cell .popover");
+}
+
+/// The same for the popup of a clue card.
+pub fn keep_clue_popover_in_view() {
+    keep_in_view(".clue .popover");
+}
+
+// Same reason as `shift_into_view`: the rectangle is measured in float pixels.
+#[allow(clippy::float_arithmetic, clippy::float_cmp)]
+fn keep_in_view(selector: &'static str) {
     set_timeout(
-        || {
+        move || {
             let Some(window) = web_sys::window() else {
                 return;
             };
             let Some(pop) = window
                 .document()
-                .and_then(|d| d.query_selector(".cell .popover").ok().flatten())
+                .and_then(|d| d.query_selector(selector).ok().flatten())
             else {
                 return;
             };

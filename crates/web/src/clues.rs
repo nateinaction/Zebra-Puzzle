@@ -362,6 +362,7 @@ where
                     } else {
                         popup.set(Some(index));
                         focus_soon("clue-pop-primary".to_string());
+                        crate::dom::keep_clue_popover_in_view();
                     }
                 }
             >
