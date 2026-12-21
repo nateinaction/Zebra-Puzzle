@@ -466,3 +466,8 @@ html[data-noclues="true"] .proto-dock { display: none; }
 .proto-empty { padding: 10px 12px 0; font-weight: 600; }
 .proto-empty:empty { display: none; }
 html[data-collapsed="true"] .proto-empty { display: none; }
+/* PROTOTYPE: every button in the dock is at least 44px each way, with square corners. */
+.proto-dock button { border-radius: 0; min-height: 2.75rem; min-width: 2.75rem; }
+.proto-filters { gap: 8px; padding-top: 8px; }
+.proto-filters button { padding: 4px 14px; border-radius: 0; }
+.proto-pager .undo { padding: 4px 14px; }
