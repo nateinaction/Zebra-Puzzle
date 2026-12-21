@@ -173,6 +173,14 @@ pub fn arrow(left: bool, both: bool, dashed: bool) -> AnyView {
             {right_head.then(|| view! { <polygon points="40,8 32,3 32,13" /> })}
             {left_head.then(|| view! { <polygon points="0,8 8,3 8,13" /> })}
         </svg>
+        // PROTOTYPE: a stretchable copy for turned clue cards in the pager.
+        <span
+            class="vline"
+            aria-hidden="true"
+            data-dashed=dashed.to_string()
+            data-start=left_head.to_string()
+            data-end=right_head.to_string()
+        ></span>
     }
     .into_any()
 }

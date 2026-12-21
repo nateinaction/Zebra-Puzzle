@@ -442,3 +442,22 @@ html[data-noclues="true"] .proto-dock { display: none; }
 .proto-pager .proto-fold { flex: 1; }
 .proto-pager .undo { padding: 4px 10px; font-size: 1rem; background: var(--box); color: var(--fg); border: 1px solid var(--line); }
 .proto-pager .proto-fold { font-size: 0.95rem; }
+
+/* PROTOTYPE: pager fixes. */
+/* A clue's popup opens above the dock, over everything, not as the tile sheet. */
+.clue-panel .popover { position: absolute; left: 0; right: auto; top: auto; bottom: calc(100% + 4px); z-index: 70; width: max-content; }
+/* The feedback button sits beside the title, scrolling away with it. */
+#feedback-button { position: absolute; top: 12px; right: 12px; bottom: auto; min-height: 3rem; }
+/* A clue stretched to its row's height lets its picture grow, and the arrow with it. */
+.vline { display: none; }
+@media (orientation: portrait) {
+  .clue-panel .clue-btn, .clue-panel .picture-wrap, .clue-panel .picture-wrap > span, .clue-panel .picture { flex: 1; align-self: stretch; }
+  .clue-panel .picture-wrap, .clue-panel .picture-wrap > span { display: flex; flex-direction: column; align-items: center; }
+  .clue-panel .picture { justify-content: center; }
+  .clue-panel .arrow { display: none; }
+  .clue-panel .vline { display: block; flex: 1; align-self: center; position: relative; width: 1.4rem; min-height: 2.25rem; margin: 0; padding: 0.55rem 0; box-sizing: border-box; background: linear-gradient(var(--fg), var(--fg)) center / 2.4px 100% no-repeat; background-clip: content-box; background-origin: content-box; }
+  .clue-panel .vline[data-dashed="true"] { background: repeating-linear-gradient(to bottom, var(--fg) 0 5px, transparent 5px 8px) center / 2.4px 100% no-repeat; background-clip: content-box; background-origin: content-box; }
+  .clue-panel .vline[data-start="true"]::before, .clue-panel .vline[data-end="true"]::after { content: ""; position: absolute; left: 50%; width: 0.9rem; height: 0.6rem; margin-left: -0.45rem; background: var(--fg); }
+  .clue-panel .vline[data-start="true"]::before { top: 0; clip-path: polygon(50% 0, 0 100%, 100% 100%); }
+  .clue-panel .vline[data-end="true"]::after { bottom: 0; clip-path: polygon(50% 100%, 0 0, 100% 0); }
+}
