@@ -115,6 +115,21 @@ fn apply(document: &Document, state: &Shared) {
         }
     }
     s.size = shown.max(1);
+    // Say so when the filters leave nothing to show.
+    if let Ok(Some(note)) = document.query_selector(".proto-empty") {
+        let text = if !passing.is_empty() || all.is_empty() {
+            ""
+        } else if all
+            .iter()
+            .all(|el| el.get_attribute("data-used").as_deref() == Some("true"))
+            && !s.show_hidden
+        {
+            "Every clue is crossed out. Turn on \"show hidden\" to see them."
+        } else {
+            "No clues match these filters. Turn a filter back on to see more."
+        };
+        note.set_text_content(Some(text));
+    }
     // An arrow is off when there is nothing further that way, or the clues are folded.
     let at_start = s.start == 0;
     let at_end = s.start + shown >= passing.len();
@@ -263,7 +278,8 @@ pub fn install() {
     };
     let _ = dock.set_attribute("class", "proto-dock");
     dock.set_inner_html(
-        "<div class=\"proto-filters\"></div>\
+        "<div class=\"proto-empty\" role=\"status\"></div>\
+         <div class=\"proto-filters\"></div>\
          <div class=\"proto-pager\">\
          <button class=\"undo\" aria-label=\"Undo the last move\">&#x21B6; undo</button>\
          <button class=\"prev\" aria-label=\"Previous clues\">&larr;</button>\

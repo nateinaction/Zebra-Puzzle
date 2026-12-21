@@ -463,3 +463,6 @@ html[data-noclues="true"] .proto-dock { display: none; }
   .clue-panel .vline[data-start="true"]::before { top: 0; clip-path: polygon(50% 0, 0 100%, 100% 100%); }
   .clue-panel .vline[data-end="true"]::after { bottom: 0; clip-path: polygon(50% 100%, 0 0, 100% 0); }
 }
+.proto-empty { padding: 10px 12px 0; font-weight: 600; }
+.proto-empty:empty { display: none; }
+html[data-collapsed="true"] .proto-empty { display: none; }
