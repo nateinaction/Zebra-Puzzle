@@ -482,4 +482,6 @@ html[data-collapsed="true"] .proto-empty { display: none; }
    and then start another column, instead of sharing the height of the tallest. */
 @media (orientation: landscape) {
   .clue-panel { flex-direction: column; height: 38vh; }
+  /* A same-position card keeps its own narrow width rather than its column's. */
+  .clue-panel .clue[data-kind="vertical"] { align-self: flex-start; }
 }
