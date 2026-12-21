@@ -191,6 +191,8 @@ form button.primary { background: var(--acc); color: var(--bg); border-color: va
    keep their own colour. The category under the pointer or focus is outlined. */
 .row .cell:nth-child(even):not([data-state="answered"], [data-state="given"]) { background: color-mix(in srgb, var(--cellbg) 45%, var(--acc)); }
 .row .cell:nth-child(even):not([data-state="answered"], [data-state="given"]) .cand { background: color-mix(in srgb, var(--box) 62%, var(--acc)); }
+/* A tile a clue lights keeps the same highlight on the tinted bands. */
+.row .cell:nth-child(even):not([data-state="answered"], [data-state="given"]) .cand[data-lit="true"]:not([data-status="ruled-out"]) { background: var(--hi); }
 .row:has(.cell:hover, .cell:focus-within) .cell:not(:focus) { outline: 2px solid var(--acc); outline-offset: -2px; }
 .cell { border-right: 2px solid var(--bg); }
 .candidates { gap: 2px; }

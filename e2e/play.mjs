@@ -256,6 +256,9 @@ await check('a clue opens a popup to cross it out or light its tiles, by keyboar
   await clueAction(page, first, 'Highlight');
   assert.equal(await first.getAttribute('data-lit'), 'true');
   assert.ok((await page.locator('.cand[data-lit=true], .cell[data-lit=true]').count()) > 0);
+  // A lit tile looks the same on the light and the tinted bands.
+  const fills = await page.$$eval('.cand[data-lit=true][data-status=candidate]', (els) => [...new Set(els.map((e) => getComputedStyle(e).backgroundColor))]);
+  assert.equal(fills.length, 1, `lit tiles use one fill, got ${fills}`);
   await opener.click();
   assert.equal(await popup.getByRole('button', { name: 'Remove highlight' }).count(), 1);
   // Escape closes it without changing anything.
