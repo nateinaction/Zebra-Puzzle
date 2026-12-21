@@ -473,3 +473,8 @@ html[data-collapsed="true"] .proto-empty { display: none; }
 .proto-pager .undo { padding: 4px 14px; }
 .clue-panel .popover .explain { min-width: 2.75rem; flex: 0 0 auto; font-weight: 700; }
 .scrim { z-index: 80; }
+/* PROTOTYPE: a same-position clue stacks its two tiles vertically, like the other cards. */
+@media (orientation: portrait) {
+  .clue-panel .picture.stack { flex-direction: column; }
+  .clue-panel .picture.stack .tag { align-self: center; }
+}
