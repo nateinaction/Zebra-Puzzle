@@ -29,13 +29,37 @@ fn active_element_id() -> Option<String> {
 /// The next element id to focus inside a modal's Tab cycle.
 #[must_use]
 pub fn next_focus_id(cycle: &[&'static str], active: Option<&str>) -> Option<&'static str> {
-    if cycle.is_empty() {
+    next_present_focus_id(cycle, active, false, |_| true)
+}
+
+/// The next (or previous, when `backward` is true) present element id in a
+/// modal's Tab cycle, skipping ids that are not currently mounted.
+#[must_use]
+pub fn next_present_focus_id(
+    cycle: &[&'static str],
+    active: Option<&str>,
+    backward: bool,
+    present: impl Fn(&str) -> bool,
+) -> Option<&'static str> {
+    let available: Vec<&'static str> = cycle.iter().copied().filter(|id| present(id)).collect();
+    if available.is_empty() {
         return None;
     }
-    let next_index = active
-        .and_then(|id| cycle.iter().position(|&item| item == id))
-        .map_or(0, |pos| (pos + 1) % cycle.len());
-    cycle.get(next_index).copied()
+    let len = available.len();
+    let next_index = match active.and_then(|id| available.iter().position(|&item| item == id)) {
+        Some(pos) if backward => (pos + len - 1) % len,
+        Some(pos) => (pos + 1) % len,
+        None if backward => len - 1,
+        None => 0,
+    };
+    available.get(next_index).copied()
+}
+
+fn element_present(id: &str) -> bool {
+    web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.get_element_by_id(id))
+        .is_some()
 }
 
 /// The "Back to puzzle" button shared by Settings, Data, and Help screens.
@@ -128,9 +152,12 @@ pub fn ModalDialog(
                             }
                             "Tab" => {
                                 ev.prevent_default();
-                                if let Some(next_id) =
-                                    next_focus_id(focus_cycle, active_element_id().as_deref())
-                                {
+                                if let Some(next_id) = next_present_focus_id(
+                                    focus_cycle,
+                                    active_element_id().as_deref(),
+                                    ev.shift_key(),
+                                    element_present,
+                                ) {
                                     focus_id(next_id);
                                 }
                             }
@@ -156,7 +183,7 @@ pub fn ModalDialog(
 
 #[cfg(test)]
 mod tests {
-    use super::{bool_attr, next_focus_id};
+    use super::{bool_attr, next_focus_id, next_present_focus_id};
 
     #[test]
     fn bool_attr_matches_aria_strings() {
@@ -180,6 +207,19 @@ mod tests {
         assert_eq!(
             next_focus_id(&["close", "notes"], Some("outside")),
             Some("close")
+        );
+        let cycle = &["close", "notes", "hidden", "toggle"];
+        assert_eq!(
+            next_present_focus_id(cycle, Some("notes"), false, |id| id != "hidden"),
+            Some("toggle")
+        );
+        assert_eq!(
+            next_present_focus_id(cycle, Some("toggle"), true, |id| id != "hidden"),
+            Some("notes")
+        );
+        assert_eq!(
+            next_present_focus_id(cycle, None, true, |id| id != "hidden"),
+            Some("toggle")
         );
     }
 }

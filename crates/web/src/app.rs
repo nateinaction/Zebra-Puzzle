@@ -26,6 +26,7 @@ use crate::dom_ids;
 use crate::feedback::FeedbackDialog;
 use crate::game::{self, Step};
 use crate::i18n::{initial_language, I18n, Texts};
+use crate::log::DiagnosticBoard;
 use crate::session::{self, lost_at, step_cue, UndoneStep};
 use crate::settings::SettingsScreen;
 use crate::setup::{family_key, Planned};
@@ -87,6 +88,16 @@ fn setup(enabled: &[String]) -> Result<Setup, String> {
         config,
         families,
     })
+}
+
+fn diagnostic_board(config: &Config) -> DiagnosticBoard {
+    DiagnosticBoard {
+        categories: config.categories,
+        positions: config.positions,
+        open: config.open,
+        failure: config.failure.token(),
+        seed_hex: seed_hex(&config.seed),
+    }
 }
 
 /// Which main view sits behind the settings, data, and help overlays.
@@ -159,6 +170,11 @@ pub fn App() -> impl IntoView {
             Err(e) => (Page::Error(1), Some(Err(e))),
         }
     };
+    let initial_board = initial_pending
+        .as_ref()
+        .and_then(|res| res.as_ref().ok())
+        .map(|s| diagnostic_board(&s.config));
+    let active_board = RwSignal::new(initial_board);
     let page = RwSignal::new(initial_page);
     let pending = StoredValue::new(initial_pending);
     let next_gen = StoredValue::new(1u32);
@@ -168,6 +184,7 @@ pub fn App() -> impl IntoView {
         n
     };
     let on_start = Callback::new(move |planned: Planned| {
+        active_board.set(Some(diagnostic_board(&planned.config)));
         let setup = Setup {
             play: Play::new(planned.puzzle, planned.config.failure),
             config: planned.config,
@@ -191,6 +208,7 @@ pub fn App() -> impl IntoView {
                 .is_some()
         });
         if pushed {
+            active_board.set(None);
             pending.set_value(None);
             screen.set(Screen::Play);
             page.set(Page::Setup(bump()));
@@ -199,12 +217,14 @@ pub fn App() -> impl IntoView {
         }
     });
     let on_restart = Callback::new(move |fresh: Setup| {
+        active_board.set(Some(diagnostic_board(&fresh.config)));
         pending.set_value(Some(Ok(fresh)));
         screen.set(Screen::Play);
         page.set(Page::Game(bump()));
     });
     let on_erase = Callback::new(move |()| {
         feedback_notes.set(String::new());
+        active_board.set(None);
         pending.set_value(None);
         page.set(Page::Setup(bump()));
         if let Some(window) = web_sys::window() {
@@ -229,6 +249,7 @@ pub fn App() -> impl IntoView {
                 .unwrap_or_default();
             let help = query_wants_help(&search);
             if help || search.trim_start_matches('?').is_empty() {
+                active_board.set(None);
                 pending.set_value(None);
                 page.set(Page::Setup(bump()));
                 screen.set(if help { Screen::Help } else { Screen::Play });
@@ -236,11 +257,13 @@ pub fn App() -> impl IntoView {
                 let enabled = data.with_untracked(|d| d.tile_sets.enabled.clone());
                 match setup(&enabled) {
                     Ok(s) => {
+                        active_board.set(Some(diagnostic_board(&s.config)));
                         pending.set_value(Some(Ok(s)));
                         screen.set(Screen::Play);
                         page.set(Page::Game(bump()));
                     }
                     Err(e) => {
+                        active_board.set(None);
                         pending.set_value(Some(Err(e)));
                         screen.set(Screen::Play);
                         page.set(Page::Error(bump()));
@@ -290,7 +313,7 @@ pub fn App() -> impl IntoView {
             <HelpPage i18n screen />
         </Show>
         <Explainer open i18n />
-        <FeedbackDialog i18n open=feedback_open notes=feedback_notes />
+        <FeedbackDialog i18n open=feedback_open notes=feedback_notes board=active_board />
     }
     .into_any()
 }

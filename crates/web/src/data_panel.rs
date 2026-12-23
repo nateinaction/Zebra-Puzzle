@@ -12,11 +12,11 @@ use crate::timer::clock;
 use crate::toolbar::Screen;
 use crate::ui::BackButton;
 
-/// A `data:` address that downloads `json`, percent-encoded.
+/// A `data:` address carrying `content` with `mime`, percent-encoded.
 #[must_use]
-pub fn data_url(json: &str) -> String {
-    let mut out = String::from("data:application/json;charset=utf-8,");
-    for byte in json.bytes() {
+pub fn encode_data_url(mime: &str, content: &str) -> String {
+    let mut out = format!("data:{mime};charset=utf-8,");
+    for byte in content.bytes() {
         if byte.is_ascii_alphanumeric() || b"-_.~".contains(&byte) {
             out.push(char::from(byte));
         } else {
@@ -29,6 +29,12 @@ pub fn data_url(json: &str) -> String {
         }
     }
     out
+}
+
+/// A `data:` address that downloads `json`, percent-encoded.
+#[must_use]
+pub fn data_url(json: &str) -> String {
+    encode_data_url("application/json", json)
 }
 
 /// Turns every tile set on, or every one off.

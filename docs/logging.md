@@ -4,6 +4,11 @@ The web crate logs with [`tracing`](https://docs.rs/tracing) to the browser
 console, through a small subscriber in `crates/web/src/log.rs`. Nothing leaves
 the page (ADR 0005).
 
+The subscriber also keeps the last 50 sanitized `WARN` and `ERROR` events in a
+bounded in-memory ring buffer (`RING_CAPACITY = 50`). `INFO`, `DEBUG`, and
+`TRACE` events are excluded. Players can inspect this buffer only through an
+explicit, collapsed-by-default diagnostic summary inside the Feedback dialog.
+
 ## Where it logs
 
 Only at the edge. `zebra-core` and `zebra-data` return errors as values and
@@ -49,6 +54,38 @@ The plain JavaScript boot and service-worker scripts (`site/start.js` and
 - Fields are key-value (`tracing::warn!(key, error = ?e, "...")`), and the
   message is a plain sentence. The subscriber implements `Visit::record_str` so
   string fields print without escaped quotes.
+
+## In-memory ring buffer and opt-in diagnostic summary
+
+`crates/web/src/log.rs` stores at most `RING_CAPACITY` (50) structured
+`LogEntry` items (`level`, `target`, `message`, sanitized `fields`) in memory.
+When the buffer is full, the oldest entry is evicted. Nothing in the ring
+buffer is written to `localStorage` or sent over the network.
+
+As defense in depth alongside call-site hygiene, `sanitize_entry` enforces:
+
+- **Level filter:** only `WARN` and `ERROR` are stored.
+- **Sensitive field redaction:** fields named `seed`, `puzzle_id`, `puzzle`,
+  `notes`, `feedback`, `text`, `raw`, `data`, `json`, `url`, `query`, `search`,
+  `path`, `href`, `value`, `input`, `payload`, or `entry` are replaced with
+  `[redacted]`.
+- **Pattern redaction:** values or messages containing `seed=`, `puzzle_id=`,
+  `://`, or 16+ contiguous ASCII hex characters are replaced with `[redacted]`.
+- **Resource bounds:** control characters become spaces, each entry keeps at
+  most 16 fields, target/message/field-name/field-value lengths are capped.
+
+The Feedback dialog (`crates/web/src/feedback.rs`) offers a collapsed
+"Diagnostic summary" disclosure showing the exact plain-text summary before the
+player chooses to copy it or download it as `zebra-puzzle-diagnostics.txt` via
+a `data:text/plain` link. The summary includes:
+
+- App version (`CARGO_PKG_VERSION`) and generator version (`GENERATOR_VERSION`),
+  with no device-fingerprinting attributes.
+- Active board settings (`categories`, `positions`, `open`, `failure`). The
+  puzzle seed is omitted unless the player explicitly checks "Include puzzle
+  seed (off by default)", which resets to unchecked whenever the dialog closes.
+- The recent sanitized `WARN`/`ERROR` ring-buffer entries (or a note when none
+  were recorded in this session).
 
 ## Levels in the build
 
