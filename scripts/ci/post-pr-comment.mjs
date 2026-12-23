@@ -501,17 +501,10 @@ function renderComment(unified, urls) {
 function upsertComment(repo, prNumber, body) {
   const commentsJson = execFileSync(
     'gh',
-    ['api', '--paginate', `repos/${repo}/issues/${prNumber}/comments`],
+    ['api', '--paginate', '--slurp', `repos/${repo}/issues/${prNumber}/comments`],
     { encoding: 'utf8' },
   );
-  // --paginate may emit multiple JSON arrays when there are multiple pages.
-  const comments = commentsJson
-    .trim()
-    .split(/\]\s*\[/)
-    .flatMap((chunk, i, arr) => {
-      const normalized = (i > 0 ? '[' : '') + chunk + (i < arr.length - 1 ? ']' : '');
-      return normalized ? JSON.parse(normalized) : [];
-    });
+  const comments = JSON.parse(commentsJson.trim() || '[]').flat();
   const existing = comments.find((c) => typeof c.body === 'string' && c.body.includes(MARKER));
   const payload = JSON.stringify({ body });
   if (existing) {
