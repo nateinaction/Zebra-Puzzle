@@ -1,6 +1,6 @@
 //! A terminal front end. It proves the core's boundary: everything it knows
 //! about a puzzle comes from the [`View`], and everything it does goes
-//! through [`Session`] and [`Action`].
+//! through [`zebra_core::session::Session`] and [`Action`].
 
 use zebra_core::clue::Clue;
 use zebra_core::deduce::solves;
