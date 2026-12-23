@@ -8,3 +8,6 @@ e2e/out/
 e2e/visual/out/
 ci-out/
 .pre-commit-config.yaml
+fuzz/artifacts/
+fuzz/corpus/
+fuzz/target/

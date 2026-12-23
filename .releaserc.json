@@ -1,0 +1,33 @@
+{
+  "branches": ["master"],
+  "tagFormat": "v${version}",
+  "plugins": [
+    [
+      "@semantic-release/commit-analyzer",
+      {
+        "parserOpts": {
+          "headerPattern": "^(\\w*)(?:\\((.*)\\))?(!)?: (.*)$",
+          "headerCorrespondence": ["type", "scope", "bang", "subject"]
+        },
+        "releaseRules": [{ "bang": "!", "release": "major" }]
+      }
+    ],
+    [
+      "@semantic-release/release-notes-generator",
+      {
+        "parserOpts": {
+          "headerPattern": "^(\\w*)(?:\\((.*)\\))?(!)?: (.*)$",
+          "headerCorrespondence": ["type", "scope", "bang", "subject"]
+        }
+      }
+    ],
+    [
+      "@semantic-release/github",
+      {
+        "successComment": false,
+        "failComment": false,
+        "releasedLabels": false
+      }
+    ]
+  ]
+}

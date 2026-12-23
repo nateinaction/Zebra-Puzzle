@@ -1,6 +1,6 @@
 # CI diagnostics and visual baselines
 
-CI runs all Rust, policy, size-budget, browser E2E, and Linux visual regression checks without short-circuiting, then posts one sticky PR comment (`<!-- zebra-ci-report -->`) and uploads structured artifacts.
+CI runs all Rust (`clippy`, `rustdoc`, `cargo-machete`, native/wasm32 tests, benches), policy, fuzz, size-budget, browser E2E, and Linux visual regression checks without short-circuiting, then posts one sticky PR comment (`<!-- zebra-ci-report -->`) and uploads structured artifacts. Docs-only PRs (files under `docs/` or `*.md` other than `GLOSSARY.md`) skip the heavy build/test/browser jobs and still run `hooks` (lint, format, `zizmor`, and commit-range `gitleaks`). Pull request titles are checked by `pr-title.yml` (`cog verify`), and pushes to `master` cut semantic releases via `semantic-release` with the reproducible `zebra-site.tar.gz` archive attached.
 
 ## Reading CI failures on a PR
 
