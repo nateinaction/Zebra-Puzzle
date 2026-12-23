@@ -18,7 +18,7 @@ use crate::dom::focus_soon;
 use crate::dom_ids;
 use crate::i18n::I18n;
 use crate::pager::{swipe, Pager, Turn};
-use crate::ui::bool_attr;
+use crate::ui::{bool_attr, boxed_ev, boxed_fn, say_text};
 
 /// Coalesces bursts of window resize events before re-measuring clue pages.
 const RESIZE_DEBOUNCE: Duration = Duration::from_millis(60);
@@ -432,7 +432,6 @@ fn filters(
     pager: RwSignal<Pager>,
     i18n: I18n,
 ) -> impl IntoView {
-    let say = move |id: &str| i18n.say(id, &[]);
     let chips = kinds
         .into_iter()
         .map(|kind| {
@@ -456,13 +455,13 @@ fn filters(
             view! {
                 <button type="button"
                     data-kind=kind.attr()
-                    aria-pressed=move || bool_attr(pager.with(|p| p.shows_kind(kind)))
+                    aria-pressed=boxed_fn(Box::new(move || bool_attr(pager.with(|p| p.shows_kind(kind)))))
                     aria-describedby=desc_id.clone()
-                    on:click=move |_| pager.update(|p| *p = p.toggled_kind(kind))>
-                    <span class="dock-chip-label">{move || say(kind.message())}</span>
-                    <span class="dock-count" aria-hidden="true">{badge}</span>
+                    on:click=boxed_ev(Box::new(move |_| pager.update(|p| *p = p.toggled_kind(kind))))>
+                    <span class="dock-chip-label">{say_text(i18n, kind.message())}</span>
+                    <span class="dock-count" aria-hidden="true">{boxed_fn(Box::new(badge))}</span>
                 </button>
-                <span id=desc_id class="visually-hidden">{desc}</span>
+                <span id=desc_id class="visually-hidden">{boxed_fn(Box::new(desc))}</span>
             }
         })
         .collect_view();
@@ -479,17 +478,17 @@ fn filters(
         <div class="dock-filters" role="group" aria-labelledby=dom_ids::DOCK_FILTERS_LABEL>
             <span class="dock-filters-label" id=dom_ids::DOCK_FILTERS_LABEL>
                 <svg viewBox="0 0 16 16" aria-hidden="true"><polygon points="1,2 15,2 10,8 10,14 6,12 6,8" /></svg>
-                {move || say("dock-filters")}
+                {say_text(i18n, "dock-filters")}
             </span>
             {chips}
             <button type="button"
-                aria-pressed=move || bool_attr(pager.with(Pager::shows_hidden))
+                aria-pressed=boxed_fn(Box::new(move || bool_attr(pager.with(Pager::shows_hidden))))
                 aria-describedby=dom_ids::DOCK_HIDDEN_COUNT
-                on:click=move |_| pager.update(|p| *p = p.toggled_hidden())>
-                <span class="dock-chip-label">{move || say("dock-hidden-clues")}</span>
-                <span class="dock-count" aria-hidden="true">{hidden_badge}</span>
+                on:click=boxed_ev(Box::new(move |_| pager.update(|p| *p = p.toggled_hidden())))>
+                <span class="dock-chip-label">{say_text(i18n, "dock-hidden-clues")}</span>
+                <span class="dock-count" aria-hidden="true">{boxed_fn(Box::new(hidden_badge))}</span>
             </button>
-            <span id=dom_ids::DOCK_HIDDEN_COUNT class="visually-hidden">{hidden_desc}</span>
+            <span id=dom_ids::DOCK_HIDDEN_COUNT class="visually-hidden">{boxed_fn(Box::new(hidden_desc))}</span>
         </div>
     }
 }
@@ -620,50 +619,50 @@ pub fn ClueDock(
         <div class="clue-dock">
             <div class="clue-area">
                 <button type="button" class="dock-turn" id=dom_ids::DOCK_PREVIOUS
-                    hidden=move || !page.get().before
-                    aria-label=move || say("dock-previous")
-                    on:click=move |_| turn(Turn::Previous)>
+                    hidden=boxed_fn(Box::new(move || !page.get().before))
+                    aria-label=say_text(i18n, "dock-previous")
+                    on:click=boxed_ev(Box::new(move |_| turn(Turn::Previous)))>
                     "\u{2190}"
                 </button>
                 <section class="clue-panel"
-                    on:pointerdown=on_down
-                    on:pointermove=on_move
-                    on:pointerup=on_up
-                    on:pointercancel=on_cancel>
-                    <h2>{move || say("clues-heading")}</h2>
+                    on:pointerdown=boxed_ev(Box::new(on_down))
+                    on:pointermove=boxed_ev(Box::new(on_move))
+                    on:pointerup=boxed_ev(Box::new(on_up))
+                    on:pointercancel=boxed_ev(Box::new(on_cancel))>
+                    <h2>{say_text(i18n, "clues-heading")}</h2>
                     {children()}
-                    <Show when=show_all_visible>
+                    <Show when=boxed_fn(Box::new(show_all_visible))>
                         <button
                             type="button"
                             id=dom_ids::DOCK_SHOW_ALL
                             class="dock-show-all"
-                            on:click=move |_| {
+                            on:click=boxed_ev(Box::new(move |_| {
                                 let include_hidden = used.with_untracked(|marks| {
                                     listed_clues.with_value(|all| {
                                         all.iter().all(|&i| marks.get(i) == Some(&true))
                                     })
                                 });
                                 pager.update(|p| *p = p.show_all(include_hidden));
-                            }
+                            }))
                         >
-                            {move || say("dock-show-all")}
+                            {say_text(i18n, "dock-show-all")}
                         </button>
                     </Show>
                 </section>
                 <button type="button" class="dock-turn" id=dom_ids::DOCK_NEXT
-                    hidden=move || !page.get().after
-                    aria-label=move || say("dock-next")
-                    on:click=move |_| turn(Turn::Next)>
+                    hidden=boxed_fn(Box::new(move || !page.get().after))
+                    aria-label=say_text(i18n, "dock-next")
+                    on:click=boxed_ev(Box::new(move |_| turn(Turn::Next)))>
                     "\u{2192}"
                 </button>
             </div>
-            <Show when=move || page.with(|p| p.total > 1) || highlight.get().is_some()>
+            <Show when=boxed_fn(Box::new(move || page.with(|p| p.total > 1) || highlight.get().is_some()))>
                 <div class="dock-meta">
-                    <Show when=move || page.with(|p| p.total > 1)>
+                    <Show when=boxed_fn(Box::new(move || page.with(|p| p.total > 1)))>
                         <span
                             class="dock-page"
                             id=dom_ids::DOCK_PAGE
-                            aria-label=move || {
+                            aria-label=boxed_fn(Box::new(move || {
                                 let p = page.get();
                                 i18n.say(
                                     "dock-page-label",
@@ -672,9 +671,9 @@ pub fn ClueDock(
                                         ("total", Arg::from(p.total)),
                                     ],
                                 )
-                            }
+                            }))
                         >
-                            {move || {
+                            {boxed_fn(Box::new(move || {
                                 let p = page.get();
                                 i18n.say(
                                     "dock-page",
@@ -683,35 +682,35 @@ pub fn ClueDock(
                                         ("total", Arg::from(p.total)),
                                     ],
                                 )
-                            }}
+                            }))}
                         </span>
                     </Show>
-                    <Show when=move || highlight.get().is_some()>
+                    <Show when=boxed_fn(Box::new(move || highlight.get().is_some()))>
                         <button
                             type="button"
                             id=dom_ids::DOCK_CLEAR_HIGHLIGHT
                             class="dock-clear-highlight"
-                            on:click=move |_| {
+                            on:click=boxed_ev(Box::new(move |_| {
                                 let prev = highlight.get_untracked();
                                 highlight.set(None);
                                 if let Some(idx) = prev {
                                     focus_soon(dom_ids::clue_button_id(idx));
                                 }
-                            }
+                            }))
                         >
-                            {move || say("clue-unhighlight")}
+                            {say_text(i18n, "clue-unhighlight")}
                         </button>
                     </Show>
                 </div>
             </Show>
-            <p class="dock-note" role="status">{note}</p>
+            <p class="dock-note" role="status">{boxed_fn(Box::new(note))}</p>
             <div class="dock-bar">
                 {filters(kinds, clues_meta, used, pager, i18n)}
                 <button type="button" class="dock-undo"
-                    disabled=move || off(!can_undo.get())
-                    aria-label=move || say("dock-undo-label")
-                    on:click=move |_| on_undo.run(())>
-                    {move || say("dock-undo")}
+                    disabled=boxed_fn(Box::new(move || off(!can_undo.get())))
+                    aria-label=say_text(i18n, "dock-undo-label")
+                    on:click=boxed_ev(Box::new(move |_| on_undo.run(())))>
+                    {say_text(i18n, "dock-undo")}
                 </button>
             </div>
         </div>

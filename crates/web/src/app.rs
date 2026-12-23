@@ -3,6 +3,7 @@
 //! puzzle from [`crate::session`], [`crate::board::Board`],
 //! [`crate::announcer::LiveRegion`], and [`crate::clue_dock::ClueDock`].
 
+use leptos::either::{Either, EitherOf3};
 use leptos::prelude::*;
 use leptos::wasm_bindgen::closure::Closure;
 use leptos::wasm_bindgen::{JsCast, JsValue};
@@ -16,7 +17,6 @@ use zebra_data::{time_key, ClueView, PlayerData};
 use zebra_text::Arg;
 
 use crate::announcer::{Announcer, LiveRegion};
-use crate::art::art_view;
 use crate::board::Board;
 use crate::clue_dock::ClueDock;
 use crate::clues::{self, Mode};
@@ -26,6 +26,7 @@ use crate::dom_ids;
 use crate::feedback::FeedbackDialog;
 use crate::game::{self, Step};
 use crate::i18n::{initial_language, I18n, Texts};
+use crate::log::DiagnosticBoard;
 use crate::session::{self, lost_at, step_cue, UndoneStep};
 use crate::settings::SettingsScreen;
 use crate::setup::{family_key, Planned};
@@ -37,6 +38,7 @@ use crate::teach_view::{Explainer, HelpPage, Note};
 use crate::timer::clock;
 use crate::toast::{Toaster, Toasts};
 use crate::toolbar::{apply_to_document, Screen, TopBar};
+use crate::ui::{boxed_ev, boxed_fn, say_text};
 
 /// Everything chosen before the first frame.
 #[derive(Clone)]
@@ -89,8 +91,18 @@ fn setup(enabled: &[String]) -> Result<Setup, String> {
     })
 }
 
+fn diagnostic_board(config: &Config) -> DiagnosticBoard {
+    DiagnosticBoard {
+        categories: config.categories,
+        positions: config.positions,
+        open: config.open,
+        failure: config.failure.token(),
+        seed_hex: seed_hex(&config.seed),
+    }
+}
+
 /// Which main view sits behind the settings, data, and help overlays.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Page {
     Setup(u32),
     Game(u32),
@@ -133,9 +145,10 @@ pub fn App() -> impl IntoView {
     let lang = Memo::new(move |_| data.with(|d| initial_language(d, &browser)));
     let notice = RwSignal::new(loaded_notice);
     let feedback_notes = RwSignal::new(storage::load_feedback());
-    let texts = match crate::perf::measure_scope("zebra:texts-load", Texts::load) {
+    let initial_lang = lang.get_untracked();
+    let texts = match crate::perf::measure_scope("zebra:texts-load", || Texts::load(initial_lang)) {
         Ok(texts) => texts,
-        Err(e) => return view! { <p role="alert">{e}</p> }.into_any(),
+        Err(e) => return Either::Left(view! { <p role="alert">{e}</p> }),
     };
     let turned = RwSignal::new(false);
     crate::dom::follow_portrait(turned);
@@ -158,6 +171,11 @@ pub fn App() -> impl IntoView {
             Err(e) => (Page::Error(1), Some(Err(e))),
         }
     };
+    let initial_board = initial_pending
+        .as_ref()
+        .and_then(|res| res.as_ref().ok())
+        .map(|s| diagnostic_board(&s.config));
+    let active_board = RwSignal::new(initial_board);
     let page = RwSignal::new(initial_page);
     let pending = StoredValue::new(initial_pending);
     let next_gen = StoredValue::new(1u32);
@@ -167,6 +185,7 @@ pub fn App() -> impl IntoView {
         n
     };
     let on_start = Callback::new(move |planned: Planned| {
+        active_board.set(Some(diagnostic_board(&planned.config)));
         let setup = Setup {
             play: Play::new(planned.puzzle, planned.config.failure),
             config: planned.config,
@@ -190,6 +209,7 @@ pub fn App() -> impl IntoView {
                 .is_some()
         });
         if pushed {
+            active_board.set(None);
             pending.set_value(None);
             screen.set(Screen::Play);
             page.set(Page::Setup(bump()));
@@ -198,12 +218,14 @@ pub fn App() -> impl IntoView {
         }
     });
     let on_restart = Callback::new(move |fresh: Setup| {
+        active_board.set(Some(diagnostic_board(&fresh.config)));
         pending.set_value(Some(Ok(fresh)));
         screen.set(Screen::Play);
         page.set(Page::Game(bump()));
     });
     let on_erase = Callback::new(move |()| {
         feedback_notes.set(String::new());
+        active_board.set(None);
         pending.set_value(None);
         page.set(Page::Setup(bump()));
         if let Some(window) = web_sys::window() {
@@ -228,6 +250,7 @@ pub fn App() -> impl IntoView {
                 .unwrap_or_default();
             let help = query_wants_help(&search);
             if help || search.trim_start_matches('?').is_empty() {
+                active_board.set(None);
                 pending.set_value(None);
                 page.set(Page::Setup(bump()));
                 screen.set(if help { Screen::Help } else { Screen::Play });
@@ -235,11 +258,13 @@ pub fn App() -> impl IntoView {
                 let enabled = data.with_untracked(|d| d.tile_sets.enabled.clone());
                 match setup(&enabled) {
                     Ok(s) => {
+                        active_board.set(Some(diagnostic_board(&s.config)));
                         pending.set_value(Some(Ok(s)));
                         screen.set(Screen::Play);
                         page.set(Page::Game(bump()));
                     }
                     Err(e) => {
+                        active_board.set(None);
                         pending.set_value(Some(Err(e)));
                         screen.set(Screen::Play);
                         page.set(Page::Error(bump()));
@@ -256,42 +281,53 @@ pub fn App() -> impl IntoView {
         on_popstate.forget();
     }
     // The puzzle (or the form that starts one) stays mounted behind the settings
-    // and help pages, so coming back finds it as it was.
-    let content = move || match page.get() {
-        Page::Setup(_) => view! { <SetupScreen i18n data notice help=open on_start /> }.into_any(),
-        Page::Game(_) => match pending.try_update_value(Option::take).flatten() {
-            Some(Ok(setup)) => view! {
-                <Game setup i18n data notice open screen feedback_open on_new_puzzle on_restart />
-            }
-            .into_any(),
-            Some(Err(e)) => view! { <p role="alert">{e}</p> }.into_any(),
-            None => view! { <SetupScreen i18n data notice help=open on_start /> }.into_any(),
-        },
-        Page::Error(_) => {
-            let msg = pending
-                .try_update_value(Option::take)
-                .flatten()
-                .and_then(Result::err)
-                .unwrap_or_default();
-            view! { <p role="alert">{msg}</p> }.into_any()
-        }
-    };
-    view! {
+    // and help pages, so coming back finds it as it was. Keying by `Page` mounts
+    // a fresh screen on each transition and drops the previous one cleanly.
+    Either::Right(view! {
         <TopBar i18n screen feedback_open />
-        <div hidden=move || screen.get() != Screen::Play>{content}</div>
-        <Show when=move || screen.get() == Screen::Settings>
-            <SettingsScreen i18n data notice screen />
-        </Show>
-        <Show when=move || screen.get() == Screen::Data>
-            <DataPanel i18n data notice screen on_erase />
-        </Show>
-        <Show when=move || screen.get() == Screen::Help>
-            <HelpPage i18n screen />
-        </Show>
+        <div hidden=boxed_fn(Box::new(move || screen.get() != Screen::Play))>
+            <For
+                each=move || [page.get()]
+                key=|p| *p
+                children=move |current| match current {
+                    Page::Setup(_) => {
+                        EitherOf3::A(view! { <SetupScreen i18n data notice help=open on_start /> })
+                    }
+                    Page::Game(_) => match pending.try_update_value(Option::take).flatten() {
+                        Some(Ok(setup)) => EitherOf3::B(view! {
+                            <Game setup i18n data notice open screen feedback_open on_new_puzzle on_restart />
+                        }),
+                        Some(Err(e)) => EitherOf3::C(view! { <p role="alert">{e}</p> }),
+                        None => {
+                            EitherOf3::A(view! { <SetupScreen i18n data notice help=open on_start /> })
+                        }
+                    },
+                    Page::Error(_) => {
+                        let msg = pending
+                            .try_update_value(Option::take)
+                            .flatten()
+                            .and_then(Result::err)
+                            .unwrap_or_default();
+                        EitherOf3::C(view! { <p role="alert">{msg}</p> })
+                    }
+                }
+            />
+        </div>
+        <For
+            each=move || match screen.get() {
+                Screen::Play => None,
+                overlay => Some(overlay),
+            }
+            key=|s| *s
+            children=move |overlay| match overlay {
+                Screen::Settings => EitherOf3::A(view! { <SettingsScreen i18n data notice screen /> }),
+                Screen::Data => EitherOf3::B(view! { <DataPanel i18n data notice screen on_erase /> }),
+                Screen::Help | Screen::Play => EitherOf3::C(view! { <HelpPage i18n screen /> }),
+            }
+        />
         <Explainer open i18n />
-        <FeedbackDialog i18n open=feedback_open notes=feedback_notes />
-    }
-    .into_any()
+        <FeedbackDialog i18n open=feedback_open notes=feedback_notes board=active_board />
+    })
 }
 
 #[component]
@@ -644,13 +680,6 @@ fn Game(
         });
     on_cleanup(move || on_clear_highlight_key.remove());
 
-    let tile_art = move |tile: Tile| -> AnyView {
-        families.with_value(|f| {
-            f.get(usize::from(tile.category))
-                .and_then(|fam| fam.tiles.get(usize::from(tile.index)))
-                .map_or_else(|| ().into_any(), |d| art_view(&d.art))
-        })
-    };
     let clue_items: Vec<clues::Item> = view
         .get_untracked()
         .clues
@@ -658,11 +687,11 @@ fn Game(
         .map(|cv| clues::Item {
             index: cv.index,
             kind: clues::Kind::of(&cv.clue),
+            clue: cv.clue,
             sentence: {
                 let clue = cv.clue;
                 Signal::derive(move || clue_sentence(&clue))
             },
-            picture: clues::picture(&cv.clue, tile_art),
         })
         .collect();
     let dock_clues: Vec<(usize, clues::Kind)> =
@@ -673,7 +702,6 @@ fn Game(
             _ => None,
         })
     });
-    let say_plain = move |id: &str| say(id, &[]);
 
     let status_text = move || match view.with(|v| v.status) {
         Status::InProgress => String::new(),
@@ -716,38 +744,38 @@ fn Game(
         <main>
             <Toasts toaster i18n />
             <p role="status" class="notice">
-                {move || notice.get().map(|n| say(n.message(), &[]))}
+                {boxed_fn(Box::new(move || notice.get().map(|n| say(n.message(), &[]))))}
             </p>
-            <Show when=move || view.with(|v| v.status != Status::InProgress)>
-                <div class=status_class>
-                    <p class="status-text">{status_text}</p>
+            <Show when=boxed_fn(Box::new(move || view.with(|v| v.status != Status::InProgress)))>
+                <div class=boxed_fn(Box::new(status_class))>
+                    <p class="status-text">{boxed_fn(Box::new(status_text))}</p>
                     <div class="status-actions">
-                        <Show when=move || view.with(|v| v.status == Status::Lost)>
+                        <Show when=boxed_fn(Box::new(move || view.with(|v| v.status == Status::Lost)))>
                             <button
                                 type="button"
                                 id=dom_ids::STATUS_TRY_AGAIN
                                 class="status-retry"
-                                on:click=move |_| {
+                                on:click=boxed_ev(Box::new(move |_| {
                                     puzzle_id.with_value(|id| storage::clear_progress(id));
                                     on_restart.run(fresh_setup.get_value());
-                                }
+                                }))
                             >
-                                {move || say("try-again", &[])}
+                                {say_text(i18n, "try-again")}
                             </button>
                         </Show>
                         <button
                             type="button"
                             id=dom_ids::STATUS_NEW_PUZZLE
                             class="status-new"
-                            on:click=move |_| on_new_puzzle.run(())
+                            on:click=boxed_ev(Box::new(move |_| on_new_puzzle.run(())))
                         >
-                            {move || say("new-puzzle", &[])}
+                            {say_text(i18n, "new-puzzle")}
                         </button>
                     </div>
                 </div>
             </Show>
-            <Show when=move || elapsed.with(Option::is_some)>
-                <p class="timer"><span role="timer">{time_text}</span>" "{average_text}</p>
+            <Show when=boxed_fn(Box::new(move || elapsed.with(Option::is_some)))>
+                <p class="timer"><span role="timer">{boxed_fn(Box::new(time_text))}</span>" "{boxed_fn(Box::new(average_text))}</p>
             </Show>
             <Note id=NOTE_BOARD message="note-first-board" show=Signal::derive(|| true) data notice i18n />
             <Note id=NOTE_WARNING message="note-first-warning" show=warned.into() data notice i18n />
@@ -767,10 +795,10 @@ fn Game(
                 on_show=Callback::new(move |(msg, warn)| show(msg, warn))
                 i18n
             />
-            <p class="code">{move || say("puzzle-code", &[])}": " {code}</p>
+            <p class="code">{say_text(i18n, "puzzle-code")}": " {code}</p>
             <LiveRegion announcer />
             <ClueDock clues=dock_clues used=clues_used broken highlight mode=clue_mode on_screen popup=clue_pop reveal can_undo=can_undo.into() on_undo=Callback::new(move |()| undo()) i18n>
-                <clues::Panel items=clue_items mode=clue_mode used=clues_used broken highlight popup=clue_pop undone=undone_clue on_toggle=Callback::new(toggle_clue) say=say_plain open />
+                <clues::Panel items=clue_items families mode=clue_mode used=clues_used broken highlight popup=clue_pop undone=undone_clue on_toggle=Callback::new(toggle_clue) i18n open />
             </ClueDock>
         </main>
     }

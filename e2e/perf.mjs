@@ -5,10 +5,13 @@
 // saved-move replay on reload using User Timing (performance.mark / measure).
 //
 // Usage:
-//   npm run perf                             # 5 runs per scenario against ../result
-//   node perf.mjs --runs 3                   # fewer runs
-//   node perf.mjs --json                     # print JSON report to stdout
-//   node perf.mjs --out out/perf-report.json # custom JSON output path
+//   npm run perf                                  # 5 runs per scenario against ../result
+//   node perf.mjs --runs 3                        # fewer runs
+//   node perf.mjs --cpu-throttle 4                # 4x CPU slowdown via CDP
+//   node perf.mjs --network slow4g                # Slow 4G network via CDP (none|4g|slow4g|slow3g)
+//   node perf.mjs --mobile                        # 4x CPU + Slow 4G + 390x844 mobile viewport
+//   node perf.mjs --json                          # print JSON report to stdout
+//   node perf.mjs --out out/perf-report.json      # custom JSON output path
 //   BASE_URL=http://127.0.0.1:8080 npm run perf
 import fs from 'node:fs';
 import path from 'node:path';
@@ -20,12 +23,37 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const siteDir = path.resolve(here, process.env.SITE_DIR ?? '../result');
 const DEFAULT_RUNS = 5;
 const MAX_RUNS = 20;
-const VIEWPORT = { width: 1280, height: 800 };
+const MAX_CPU_THROTTLE = 20;
+const DESKTOP_VIEWPORT = { width: 1280, height: 800 };
+const MOBILE_VIEWPORT = { width: 390, height: 844 };
+
+const NETWORK_PRESETS = {
+  none: null,
+  '4g': {
+    offline: false,
+    latency: 70,
+    downloadThroughput: Math.floor((4 * 1024 * 1024) / 8),
+    uploadThroughput: Math.floor((3 * 1024 * 1024) / 8),
+  },
+  slow4g: {
+    offline: false,
+    latency: 150,
+    downloadThroughput: Math.floor((1.6 * 1024 * 1024) / 8),
+    uploadThroughput: Math.floor((750 * 1024) / 8),
+  },
+  slow3g: {
+    offline: false,
+    latency: 400,
+    downloadThroughput: Math.floor((400 * 1024) / 8),
+    uploadThroughput: Math.floor((400 * 1024) / 8),
+  },
+};
 
 const GENERATE_CASES = [
   { id: '5x6', c: 5, p: 6, o: 5, seed: '11' },
   { id: '6x6', c: 6, p: 6, o: 6, seed: '7' },
   { id: '6x8', c: 6, p: 8, o: 9, seed: '7' },
+  { id: '8x8', c: 8, p: 8, o: 12, seed: '7' },
 ];
 
 const LOCALE_LABELS = ['Español', 'Deutsch', 'Русский', 'Français', 'Português', 'English'];
@@ -35,15 +63,30 @@ function parseArgs(argv) {
   let runs = Number(process.env.PERF_RUNS ?? DEFAULT_RUNS);
   let outPath = process.env.PERF_OUT ?? path.join(here, 'out', 'perf-report.json');
   let jsonStdout = false;
+  let mobile = false;
+  let cpuThrottle = null;
+  let network = null;
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--json') {
       jsonStdout = true;
+    } else if (arg === '--mobile') {
+      mobile = true;
     } else if (arg === '--runs' && argv[i + 1]) {
       runs = Number(argv[i + 1]);
       i += 1;
     } else if (arg.startsWith('--runs=')) {
       runs = Number(arg.slice('--runs='.length));
+    } else if (arg === '--cpu-throttle' && argv[i + 1]) {
+      cpuThrottle = Number(argv[i + 1]);
+      i += 1;
+    } else if (arg.startsWith('--cpu-throttle=')) {
+      cpuThrottle = Number(arg.slice('--cpu-throttle='.length));
+    } else if (arg === '--network' && argv[i + 1]) {
+      network = argv[i + 1];
+      i += 1;
+    } else if (arg.startsWith('--network=')) {
+      network = arg.slice('--network='.length);
     } else if (arg === '--out' && argv[i + 1]) {
       outPath = path.resolve(argv[i + 1]);
       i += 1;
@@ -53,7 +96,30 @@ function parseArgs(argv) {
   }
   if (!Number.isFinite(runs) || runs < 1) runs = DEFAULT_RUNS;
   runs = Math.min(Math.floor(runs), MAX_RUNS);
-  return { runs, outPath, jsonStdout };
+
+  const effectiveCpu = cpuThrottle ?? (mobile ? 4 : 1);
+  const clampedCpu =
+    Number.isFinite(effectiveCpu) && effectiveCpu >= 1
+      ? Math.min(effectiveCpu, MAX_CPU_THROTTLE)
+      : 1;
+  const effectiveNetwork = network ?? (mobile ? 'slow4g' : 'none');
+  if (!Object.hasOwn(NETWORK_PRESETS, effectiveNetwork)) {
+    throw new Error(
+      `Unknown --network preset ${JSON.stringify(effectiveNetwork)} (expected one of: ${Object.keys(NETWORK_PRESETS).join(', ')})`,
+    );
+  }
+  const viewport = mobile ? MOBILE_VIEWPORT : DESKTOP_VIEWPORT;
+  return {
+    runs,
+    outPath,
+    jsonStdout,
+    profile: {
+      mobile,
+      cpuThrottle: clampedCpu,
+      network: effectiveNetwork,
+      viewport,
+    },
+  };
 }
 
 function round2(value) {
@@ -107,17 +173,33 @@ async function readNamedMeasures(page, names) {
   }, names);
 }
 
-async function newCleanContext(browser) {
+async function newCleanContext(browser, profile) {
   return browser.newContext({
-    viewport: VIEWPORT,
+    viewport: profile.viewport,
     serviceWorkers: 'block',
   });
 }
 
-async function measureColdBoot(browser, baseURL, runs, samples) {
+async function newEmulatedPage(context, profile) {
+  const page = await context.newPage();
+  const net = NETWORK_PRESETS[profile.network];
+  if (profile.cpuThrottle > 1 || net) {
+    const cdp = await context.newCDPSession(page);
+    if (profile.cpuThrottle > 1) {
+      await cdp.send('Emulation.setCPUThrottlingRate', { rate: profile.cpuThrottle });
+    }
+    if (net) {
+      await cdp.send('Network.enable');
+      await cdp.send('Network.emulateNetworkConditions', net);
+    }
+  }
+  return page;
+}
+
+async function measureColdBoot(browser, baseURL, runs, profile, samples) {
   for (let i = 0; i < runs; i += 1) {
-    const context = await newCleanContext(browser);
-    const page = await context.newPage();
+    const context = await newCleanContext(browser, profile);
+    const page = await newEmulatedPage(context, profile);
     try {
       await page.goto(`${baseURL}/`, { waitUntil: 'domcontentloaded' });
       await page.getByRole('heading', { name: 'New puzzle', level: 2 }).waitFor();
@@ -143,12 +225,12 @@ async function measureColdBoot(browser, baseURL, runs, samples) {
   }
 }
 
-async function measureUrlGeneration(browser, baseURL, runs, samples) {
+async function measureUrlGeneration(browser, baseURL, runs, profile, samples) {
   for (const cfg of GENERATE_CASES) {
     const url = `${baseURL}/?c=${cfg.c}&p=${cfg.p}&o=${cfg.o}&seed=${cfg.seed}&failure=warning`;
     for (let i = 0; i < runs; i += 1) {
-      const context = await newCleanContext(browser);
-      const page = await context.newPage();
+      const context = await newCleanContext(browser, profile);
+      const page = await newEmulatedPage(context, profile);
       try {
         await page.goto(url, { waitUntil: 'domcontentloaded' });
         await page.waitForSelector('[role=grid]');
@@ -171,9 +253,9 @@ async function measureUrlGeneration(browser, baseURL, runs, samples) {
   }
 }
 
-async function measureInAppGeneration(browser, baseURL, runs, samples) {
-  const context = await newCleanContext(browser);
-  const page = await context.newPage();
+async function measureInAppGeneration(browser, baseURL, runs, profile, samples) {
+  const context = await newCleanContext(browser, profile);
+  const page = await newEmulatedPage(context, profile);
   try {
     await page.goto(`${baseURL}/`, { waitUntil: 'domcontentloaded' });
     await page.getByRole('heading', { name: 'New puzzle', level: 2 }).waitFor();
@@ -209,9 +291,9 @@ async function measureInAppGeneration(browser, baseURL, runs, samples) {
   }
 }
 
-async function measureLocaleSwitch(browser, baseURL, runs, samples) {
-  const context = await newCleanContext(browser);
-  const page = await context.newPage();
+async function measureLocaleSwitch(browser, baseURL, runs, profile, samples) {
+  const context = await newCleanContext(browser, profile);
+  const page = await newEmulatedPage(context, profile);
   try {
     await page.goto(`${baseURL}/?c=5&p=6&o=5&seed=11&failure=warning`, {
       waitUntil: 'domcontentloaded',
@@ -236,6 +318,11 @@ async function measureLocaleSwitch(browser, baseURL, runs, samples) {
           return m.duration;
         }, tag);
         pushSample(samples, 'locale/switch', switchMs);
+        if (r === 0 && label !== 'English') {
+          pushSample(samples, 'locale/switch-cold', switchMs);
+        } else {
+          pushSample(samples, 'locale/switch-warm', switchMs);
+        }
       }
 
       await page.locator('#screen-back').click();
@@ -246,11 +333,11 @@ async function measureLocaleSwitch(browser, baseURL, runs, samples) {
   }
 }
 
-async function measureMoveAndReplay(browser, baseURL, runs, samples) {
+async function measureMoveAndReplay(browser, baseURL, runs, profile, samples) {
   const puzzleUrl = `${baseURL}/?c=5&p=6&o=5&seed=11&failure=quiet`;
   for (let r = 0; r < runs; r += 1) {
-    const context = await newCleanContext(browser);
-    const page = await context.newPage();
+    const context = await newCleanContext(browser, profile);
+    const page = await newEmulatedPage(context, profile);
     try {
       await page.goto(puzzleUrl, { waitUntil: 'domcontentloaded' });
       await page.waitForSelector('[role=grid]');
@@ -318,7 +405,7 @@ function formatTable(metrics) {
 }
 
 async function main() {
-  const { runs, outPath, jsonStdout } = parseArgs(process.argv.slice(2));
+  const { runs, outPath, jsonStdout, profile } = parseArgs(process.argv.slice(2));
   let server = null;
   let baseURL = process.env.BASE_URL;
   if (!baseURL) {
@@ -333,11 +420,11 @@ async function main() {
   const browser = await chromium.launch();
   const samples = new Map();
   try {
-    await measureColdBoot(browser, baseURL, runs, samples);
-    await measureLocaleSwitch(browser, baseURL, runs, samples);
-    await measureUrlGeneration(browser, baseURL, runs, samples);
-    await measureInAppGeneration(browser, baseURL, runs, samples);
-    await measureMoveAndReplay(browser, baseURL, runs, samples);
+    await measureColdBoot(browser, baseURL, runs, profile, samples);
+    await measureLocaleSwitch(browser, baseURL, runs, profile, samples);
+    await measureUrlGeneration(browser, baseURL, runs, profile, samples);
+    await measureInAppGeneration(browser, baseURL, runs, profile, samples);
+    await measureMoveAndReplay(browser, baseURL, runs, profile, samples);
   } finally {
     await browser.close();
     if (server) {
@@ -357,6 +444,7 @@ async function main() {
     arch: process.arch,
     baseURL,
     runs,
+    profile,
     metrics,
   };
 
@@ -366,6 +454,11 @@ async function main() {
   if (jsonStdout) {
     console.log(JSON.stringify(report, null, 2));
   } else {
+    if (profile.cpuThrottle > 1 || profile.network !== 'none' || profile.mobile) {
+      console.log(
+        `Profile: cpu=${profile.cpuThrottle}x, network=${profile.network}, viewport=${profile.viewport.width}x${profile.viewport.height}`,
+      );
+    }
     console.log(formatTable(metrics));
     console.log(`\nWrote ${path.relative(process.cwd(), outPath)}`);
   }

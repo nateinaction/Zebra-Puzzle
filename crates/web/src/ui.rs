@@ -18,6 +18,16 @@ pub const fn bool_attr(on: bool) -> &'static str {
     }
 }
 
+/// Reactive lookup for a parameterless interface message. Returning one
+/// concrete closure type across the app lets Leptos share one monomorphization
+/// for every localized text node and label.
+pub fn say_text(
+    i18n: I18n,
+    id: &'static str,
+) -> impl Fn() -> String + Copy + Send + Sync + 'static {
+    move || i18n.say(id, &[])
+}
+
 /// The element id of the currently focused DOM element, if any.
 fn active_element_id() -> Option<String> {
     web_sys::window()
@@ -29,13 +39,53 @@ fn active_element_id() -> Option<String> {
 /// The next element id to focus inside a modal's Tab cycle.
 #[must_use]
 pub fn next_focus_id(cycle: &[&'static str], active: Option<&str>) -> Option<&'static str> {
-    if cycle.is_empty() {
+    next_present_focus_id(cycle, active, false, |_| true)
+}
+
+/// The next (or previous, when `backward` is true) present element id in a
+/// modal's Tab cycle, skipping ids that are not currently mounted.
+#[must_use]
+pub fn next_present_focus_id(
+    cycle: &[&'static str],
+    active: Option<&str>,
+    backward: bool,
+    present: impl Fn(&str) -> bool,
+) -> Option<&'static str> {
+    let available: Vec<&'static str> = cycle.iter().copied().filter(|id| present(id)).collect();
+    if available.is_empty() {
         return None;
     }
-    let next_index = active
-        .and_then(|id| cycle.iter().position(|&item| item == id))
-        .map_or(0, |pos| (pos + 1) % cycle.len());
-    cycle.get(next_index).copied()
+    let len = available.len();
+    let next_index = match active.and_then(|id| available.iter().position(|&item| item == id)) {
+        Some(pos) if backward => (pos + len - 1) % len,
+        Some(pos) => (pos + 1) % len,
+        None if backward => len - 1,
+        None => 0,
+    };
+    available.get(next_index).copied()
+}
+
+fn element_present(id: &str) -> bool {
+    web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.get_element_by_id(id))
+        .is_some()
+}
+
+/// Wraps a boxed DOM event listener in one concrete closure type per event
+/// type `E`, so Leptos shares a single `On<E, F>::attach` monomorphization
+/// across all handlers for `E`.
+pub fn boxed_ev<E: 'static>(mut f: Box<dyn FnMut(E)>) -> impl FnMut(E) + 'static {
+    move |ev| f(ev)
+}
+
+/// Wraps a boxed reactive getter in one concrete closure type per output type
+/// `T`, so Leptos shares a single `Render`/`AttributeValue`/`Property`
+/// monomorphization across all reactive closures returning `T`.
+pub fn boxed_fn<T: 'static>(
+    f: Box<dyn Fn() -> T + Send + Sync>,
+) -> impl Fn() -> T + Send + Sync + 'static {
+    move || f()
 }
 
 /// The "Back to puzzle" button shared by Settings, Data, and Help screens.
@@ -55,12 +105,12 @@ pub fn BackButton(
             <button
                 type="button"
                 id=dom_ids::SCREEN_BACK
-                on:click=move |_| {
+                on:click=boxed_ev(Box::new(move |_| {
                     screen.set(Screen::Play);
                     focus_soon(dom_ids::MENU_BUTTON.to_string());
-                }
+                }))
             >
-                {move || i18n.say("back-to-puzzle", &[])}
+                {say_text(i18n, "back-to-puzzle")}
             </button>
         </p>
     }
@@ -105,22 +155,22 @@ pub fn ModalDialog(
     });
     on_cleanup(move || on_escape.remove());
     view! {
-        <Show when=move || open.get()>
+        <Show when=boxed_fn(Box::new(move || open.get()))>
             // The backdrop closes the dialog when tapped; taps inside it do not.
             <div
                 class="scrim"
-                on:click=move |ev: web_sys::MouseEvent| {
+                on:click=boxed_ev(Box::new(move |ev: web_sys::MouseEvent| {
                     if ev.target() == ev.current_target() {
                         on_close.run(());
                     }
-                }
+                }))
             >
                 <div
                     role="dialog"
                     aria-modal="true"
                     class=dialog_class
                     aria-labelledby=title_id
-                    on:keydown=move |ev: web_sys::KeyboardEvent| {
+                    on:keydown=boxed_ev(Box::new(move |ev: web_sys::KeyboardEvent| {
                         match ev.key().as_str() {
                             "Escape" => {
                                 ev.stop_propagation();
@@ -128,22 +178,25 @@ pub fn ModalDialog(
                             }
                             "Tab" => {
                                 ev.prevent_default();
-                                if let Some(next_id) =
-                                    next_focus_id(focus_cycle, active_element_id().as_deref())
-                                {
+                                if let Some(next_id) = next_present_focus_id(
+                                    focus_cycle,
+                                    active_element_id().as_deref(),
+                                    ev.shift_key(),
+                                    element_present,
+                                ) {
                                     focus_id(next_id);
                                 }
                             }
                             _ => {}
                         }
-                    }
+                    }))
                 >
                     <button
                         type="button"
                         id=close_id
                         class="dialog-close"
-                        aria-label=move || i18n.say("help-close", &[])
-                        on:click=move |_| on_close.run(())
+                        aria-label=say_text(i18n, "help-close")
+                        on:click=boxed_ev(Box::new(move |_| on_close.run(())))
                     ></button>
                     <div class=body_class>
                         {children()}
@@ -156,7 +209,7 @@ pub fn ModalDialog(
 
 #[cfg(test)]
 mod tests {
-    use super::{bool_attr, next_focus_id};
+    use super::{bool_attr, next_focus_id, next_present_focus_id};
 
     #[test]
     fn bool_attr_matches_aria_strings() {
@@ -180,6 +233,19 @@ mod tests {
         assert_eq!(
             next_focus_id(&["close", "notes"], Some("outside")),
             Some("close")
+        );
+        let cycle = &["close", "notes", "hidden", "toggle"];
+        assert_eq!(
+            next_present_focus_id(cycle, Some("notes"), false, |id| id != "hidden"),
+            Some("toggle")
+        );
+        assert_eq!(
+            next_present_focus_id(cycle, Some("toggle"), true, |id| id != "hidden"),
+            Some("notes")
+        );
+        assert_eq!(
+            next_present_focus_id(cycle, None, true, |id| id != "hidden"),
+            Some("toggle")
         );
     }
 }

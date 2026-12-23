@@ -1,6 +1,7 @@
 // Shared Playwright Test fixtures and game helpers.
-// Every test automatically fails on uncaught page errors and unexpected
-// browser console errors (including tracing::error! from zebra-web), and
+// Every test automatically fails on uncaught page errors, unexpected browser
+// console errors (including tracing::error! from zebra-web), and unexpected
+// browser console warnings (including tracing::warn! from zebra-web), and
 // attaches a compact ARIA/DOM + console diagnostic bundle on failure.
 import assert from 'node:assert/strict';
 import { test as base } from '@playwright/test';
@@ -106,10 +107,12 @@ function collectPageDiagnostics({
 
 export const test = base.extend({
   allowConsoleErrors: [false, { option: true }],
-  page: async ({ page, allowConsoleErrors }, use, testInfo) => {
+  allowConsoleWarnings: [false, { option: true }],
+  page: async ({ page, allowConsoleErrors, allowConsoleWarnings }, use, testInfo) => {
     const pageErrors = [];
     const consoleMessages = [];
     const consoleErrors = [];
+    const consoleWarnings = [];
     page.on('pageerror', (e) => pageErrors.push(String(e)));
     page.on('console', (msg) => {
       const type = msg.type();
@@ -117,19 +120,28 @@ export const test = base.extend({
       pushBounded(consoleMessages, { type, text }, MAX_CONSOLE_MESSAGES);
       if (type === 'error') {
         pushBounded(consoleErrors, text, MAX_CONSOLE_MESSAGES);
+      } else if (type === 'warning') {
+        pushBounded(consoleWarnings, text, MAX_CONSOLE_MESSAGES);
       }
     });
 
     await use(page);
 
-    if (testInfo.status === testInfo.expectedStatus) {
-      assert.deepEqual(pageErrors, [], 'uncaught page errors');
-      if (!allowConsoleErrors) {
-        assert.deepEqual(consoleErrors, [], 'unexpected console errors');
-      }
+    if (consoleWarnings.length > 0) {
+      await testInfo.attach('console-warnings.json', {
+        body: JSON.stringify(consoleWarnings, null, 2),
+        contentType: 'application/json',
+      });
     }
 
-    if (testInfo.status !== testInfo.expectedStatus || pageErrors.length > 0) {
+    const unexpectedErrors = !allowConsoleErrors && consoleErrors.length > 0;
+    const unexpectedWarnings = !allowConsoleWarnings && consoleWarnings.length > 0;
+    const shouldAttachDiagnostics = testInfo.status !== testInfo.expectedStatus
+      || pageErrors.length > 0
+      || unexpectedErrors
+      || unexpectedWarnings;
+
+    if (shouldAttachDiagnostics) {
       let ariaSnapshot = null;
       let activeElementId = null;
       let localStorage = null;
@@ -161,6 +173,7 @@ export const test = base.extend({
         activeElementId,
         pageErrors,
         consoleMessages,
+        consoleWarnings,
         localStorage,
         domState,
         ariaSnapshot: ariaSnapshot ? ariaSnapshot.slice(0, 4000) : null,
@@ -169,6 +182,16 @@ export const test = base.extend({
         body: JSON.stringify(diag, null, 2),
         contentType: 'application/json',
       });
+    }
+
+    if (testInfo.status === testInfo.expectedStatus) {
+      assert.deepEqual(pageErrors, [], 'uncaught page errors');
+      if (!allowConsoleErrors) {
+        assert.deepEqual(consoleErrors, [], 'unexpected console errors');
+      }
+      if (!allowConsoleWarnings) {
+        assert.deepEqual(consoleWarnings, [], 'unexpected console warnings');
+      }
     }
   },
 });

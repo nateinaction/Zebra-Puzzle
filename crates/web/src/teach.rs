@@ -256,21 +256,27 @@ impl Topic {
 
     /// The message ids for the title and the one-sentence explanation.
     #[must_use]
-    pub fn messages(self) -> (String, String) {
-        (
-            format!("teach-{}-title", self.id()),
-            format!("teach-{}-text", self.id()),
-        )
+    pub const fn messages(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Goal => ("teach-goal-title", "teach-goal-text"),
+            Self::Board => ("teach-board-title", "teach-board-text"),
+            Self::Near => ("teach-near-title", "teach-near-text"),
+            Self::Directional => ("teach-directional-title", "teach-directional-text"),
+            Self::Vertical => ("teach-vertical-title", "teach-vertical-text"),
+            Self::Between => ("teach-between-title", "teach-between-text"),
+            Self::Open => ("teach-open-title", "teach-open-text"),
+            Self::Failure => ("teach-failure-title", "teach-failure-text"),
+        }
     }
 
     /// The message id of a worked example that is plain text, for topics that
     /// have no clue to build one from.
     #[must_use]
-    pub fn example_message(self) -> Option<String> {
+    pub const fn example_message(self) -> Option<&'static str> {
         match self {
-            Self::Goal | Self::Board | Self::Failure => {
-                Some(format!("teach-{}-example", self.id()))
-            }
+            Self::Goal => Some("teach-goal-example"),
+            Self::Board => Some("teach-board-example"),
+            Self::Failure => Some("teach-failure-example"),
             _ => None,
         }
     }
@@ -395,8 +401,8 @@ mod tests {
             let text = Text::new(language).expect("text");
             for topic in ALL {
                 let (title, sentence) = topic.messages();
-                assert!(text.has_message(&title), "{language:?} {title}");
-                assert!(text.has_message(&sentence), "{language:?} {sentence}");
+                assert!(text.has_message(title), "{language:?} {title}");
+                assert!(text.has_message(sentence), "{language:?} {sentence}");
                 for scene in topic.scenes() {
                     if let Some(caption) = scene.caption {
                         assert!(
@@ -409,7 +415,7 @@ mod tests {
                     assert!(text.has_message(order.message()), "{language:?} {order:?}");
                 }
                 if let Some(example) = topic.example_message() {
-                    assert!(text.has_message(&example), "{language:?} {example}");
+                    assert!(text.has_message(example), "{language:?} {example}");
                 }
             }
             // Every message that has a turned wording has it in both languages.

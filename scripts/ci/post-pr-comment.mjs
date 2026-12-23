@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { enrichSizeReport, hasBaseline, renderSizeSection } from './size-utils.mjs';
 
 const MARKER = '<!-- zebra-ci-report -->';
@@ -38,7 +39,17 @@ function statusBadge(result) {
   return result || 'unknown';
 }
 
-function checkConformance(prBody, changedFiles) {
+export function formatDurationMs(ms) {
+  if (ms === null || ms === undefined || !Number.isFinite(ms)) return '-';
+  const rounded = Math.max(0, Math.round(ms));
+  if (rounded < 1000) return `${rounded}ms`;
+  if (rounded < 60_000) return `${(rounded / 1000).toFixed(1)}s`;
+  const minutes = Math.floor(rounded / 60_000);
+  const seconds = Math.round((rounded % 60_000) / 1000);
+  return seconds === 60 ? `${minutes + 1}m 0s` : `${minutes}m ${seconds}s`;
+}
+
+export function checkConformance(prBody, changedFiles) {
   const touchesApp = changedFiles.some((f) => f.startsWith('crates/web/') || f.startsWith('crates/core/'));
   if (!touchesApp) return null;
   const body = prBody ?? '';
@@ -158,7 +169,16 @@ function compactMutantsReport(mutants) {
   };
 }
 
-function buildCompactDigest(unified) {
+function failureWarnings(failure) {
+  if (Array.isArray(failure.diagnostics?.consoleWarnings) && failure.diagnostics.consoleWarnings.length > 0) {
+    return failure.diagnostics.consoleWarnings;
+  }
+  return (failure.diagnostics?.consoleMessages ?? [])
+    .filter((m) => m.type === 'warning')
+    .map((m) => m.text);
+}
+
+export function buildCompactDigest(unified) {
   const compact = {
     sha: unified.sha,
     runId: unified.runId,
@@ -166,9 +186,22 @@ function buildCompactDigest(unified) {
     check: unified.check
       ? {
           ok: unified.check.ok,
+          ...(unified.check.totalDurationMs !== null && unified.check.totalDurationMs !== undefined
+            ? { totalDurationMs: unified.check.totalDurationMs }
+            : {}),
+          steps: (unified.check.steps ?? []).map((s) => ({
+            id: s.id,
+            ok: s.ok,
+            ...(s.durationMs !== null && s.durationMs !== undefined ? { durationMs: s.durationMs } : {}),
+          })),
           failedSteps: (unified.check.steps ?? [])
             .filter((s) => !s.ok)
-            .map((s) => ({ id: s.id, exitCode: s.exitCode, reproCommand: s.reproCommand })),
+            .map((s) => ({
+              id: s.id,
+              exitCode: s.exitCode,
+              ...(s.durationMs !== null && s.durationMs !== undefined ? { durationMs: s.durationMs } : {}),
+              reproCommand: s.reproCommand,
+            })),
           diagnostics: (unified.check.diagnostics ?? []).slice(0, 15),
           failedTests: (unified.check.failedTests ?? []).slice(0, 10).map((t) => ({
             step: t.step,
@@ -188,6 +221,32 @@ function buildCompactDigest(unified) {
           ok: unified.e2e.ok,
           passed: unified.e2e.passed,
           failed: unified.e2e.failed,
+          durationMs: unified.e2e.durationMs,
+          ...(unified.e2e.totalTestDurationMs !== undefined
+            ? { totalTestDurationMs: unified.e2e.totalTestDurationMs }
+            : {}),
+          ...(unified.e2e.consoleWarnings && unified.e2e.consoleWarnings.total > 0
+            ? {
+                consoleWarnings: {
+                  total: unified.e2e.consoleWarnings.total,
+                  tests: unified.e2e.consoleWarnings.tests,
+                  items: (unified.e2e.consoleWarnings.items ?? []).slice(0, 5).map((w) => ({
+                    title: w.title,
+                    count: w.count,
+                    excerpts: (w.excerpts ?? []).slice(0, 2).map((e) => String(e).slice(0, 200)),
+                  })),
+                },
+              }
+            : {}),
+          ...(Array.isArray(unified.e2e.slowestSpecs) && unified.e2e.slowestSpecs.length > 0
+            ? {
+                slowestSpecs: unified.e2e.slowestSpecs.slice(0, 5).map((s) => ({
+                  title: s.title,
+                  status: s.status,
+                  durationMs: s.durationMs,
+                })),
+              }
+            : {}),
           failures: (unified.e2e.failures ?? []).slice(0, 10).map((f) => ({
             title: f.title,
             file: f.file,
@@ -197,6 +256,7 @@ function buildCompactDigest(unified) {
             consoleErrors: (f.diagnostics?.consoleMessages ?? [])
               .filter((m) => m.type === 'error')
               .map((m) => m.text),
+            ...(failureWarnings(f).length > 0 ? { consoleWarnings: failureWarnings(f).slice(0, 5) } : {}),
             ...(f.diagnostics?.domState ? { domState: f.diagnostics.domState } : {}),
           })),
         }
@@ -328,7 +388,7 @@ function formatVisualChange(s) {
   return change;
 }
 
-function renderComment(unified, urls) {
+export function renderComment(unified, urls = {}) {
   const {
     repo, runId, sha, jobs, check, e2e, visual, size,
     hooks, deny, fuzz, reproducible, mutants, conformanceNote,
@@ -385,7 +445,9 @@ function renderComment(unified, urls) {
 
   // Browser E2E section
   if (e2e) {
-    lines.push('', `### Browser E2E: ${e2e.passed} passed, ${e2e.failed} failed (${(e2e.durationMs / 1000).toFixed(1)}s)`);
+    const warnCount = e2e.consoleWarnings?.total ?? 0;
+    const warnNote = warnCount > 0 ? `, ${warnCount} console warning(s)` : '';
+    lines.push('', `### Browser E2E: ${e2e.passed} passed, ${e2e.failed} failed (${(e2e.durationMs / 1000).toFixed(1)}s)${warnNote}`);
     if ((e2e.failures ?? []).length > 0) {
       e2e.failures.slice(0, 10).forEach((f, idx) => {
         const loc = f.file ? ` (${f.file}:${f.line ?? 1})` : '';
@@ -396,6 +458,10 @@ function renderComment(unified, urls) {
         const consoleErrors = (f.diagnostics?.consoleMessages ?? []).filter((m) => m.type === 'error');
         if (consoleErrors.length > 0) {
           lines.push('Console errors:', ...consoleErrors.slice(0, 5).map((m) => `- \`${m.text}\``));
+        }
+        const consoleWarns = failureWarnings(f);
+        if (consoleWarns.length > 0) {
+          lines.push('Console warnings:', ...consoleWarns.slice(0, 5).map((w) => `- \`${w}\``));
         }
         const shotUrl = urls[`e2e:${idx}`];
         if (shotUrl) {
@@ -419,6 +485,34 @@ function renderComment(unified, urls) {
         }
       });
     }
+    if (warnCount > 0) {
+      const warnTests = e2e.consoleWarnings.tests ?? (e2e.consoleWarnings.items?.length ?? 0);
+      lines.push('', `<details><summary>Console warnings (${warnCount} across ${warnTests} test(s))</summary>`, '');
+      for (const item of (e2e.consoleWarnings.items ?? []).slice(0, 15)) {
+        const loc = item.file ? ` (${item.file}:${item.line ?? 1})` : '';
+        lines.push(`- **${escapeCell(item.title)}**${loc} [${item.status}, ${item.count}]`);
+        for (const excerpt of (item.excerpts ?? []).slice(0, 3)) {
+          lines.push(`  - \`${escapeCell(excerpt).slice(0, 240)}\``);
+        }
+      }
+      lines.push('', '</details>');
+    }
+    if (Array.isArray(e2e.slowestSpecs) && e2e.slowestSpecs.length > 0) {
+      const totalLabel = e2e.totalTestDurationMs !== undefined
+        ? `, cumulative ${formatDurationMs(e2e.totalTestDurationMs)}`
+        : '';
+      lines.push(
+        '',
+        `<details><summary>Slowest E2E specs (top ${e2e.slowestSpecs.length}, wall ${(e2e.durationMs / 1000).toFixed(1)}s${totalLabel})</summary>`,
+        '',
+        '| Spec | Status | Duration |',
+        '|---|---|---:|',
+      );
+      for (const s of e2e.slowestSpecs) {
+        lines.push(`| ${escapeCell(s.title)} | ${s.status} | ${formatDurationMs(s.durationMs)} |`);
+      }
+      lines.push('', '</details>');
+    }
   }
 
   // Rust / policy diagnostics section
@@ -426,10 +520,10 @@ function renderComment(unified, urls) {
     lines.push('', '### Rust and policy checks');
     const failedSteps = (check.steps ?? []).filter((s) => !s.ok);
     if (failedSteps.length > 0) {
-      lines.push('', '| Failed step | Exit | Repro |', '|---|---:|---|');
+      lines.push('', '| Failed step | Exit | Duration | Repro |', '|---|---:|---:|---|');
       for (const s of failedSteps) {
         const repro = s.reproCommand ? `\`${s.reproCommand}\`` : '-';
-        lines.push(`| ${s.label} (\`${s.id}\`) | ${s.exitCode} | ${repro} |`);
+        lines.push(`| ${s.label} (\`${s.id}\`) | ${s.exitCode} | ${formatDurationMs(s.durationMs)} | ${repro} |`);
       }
     }
     if ((check.diagnostics ?? []).length > 0) {
@@ -457,6 +551,22 @@ function renderComment(unified, urls) {
         appendBoundedExcerpt(lines, f.tail, 'output', '  ');
       }
     }
+  }
+
+  const timedCheckSteps = (check?.steps ?? []).filter((s) => s.durationMs !== null && s.durationMs !== undefined);
+  if (timedCheckSteps.length > 0) {
+    const totalMs = check.totalDurationMs ?? timedCheckSteps.reduce((acc, s) => acc + s.durationMs, 0);
+    lines.push(
+      '',
+      `<details><summary>Rust check timings (total ${formatDurationMs(totalMs)})</summary>`,
+      '',
+      '| Step | Status | Duration |',
+      '|---|---|---:|',
+    );
+    for (const s of check.steps) {
+      lines.push(`| ${s.label} (\`${s.id}\`) | ${s.ok ? 'pass' : 'FAIL'} | ${formatDurationMs(s.durationMs)} |`);
+    }
+    lines.push('', '</details>');
   }
 
   // Extra job failure sections
@@ -520,60 +630,66 @@ function upsertComment(repo, prNumber, body) {
   }
 }
 
-const repo = process.env.GITHUB_REPOSITORY ?? '';
-const prNumber = process.env.PR_NUMBER ?? '';
-const runId = process.env.RUN_ID ?? '';
-const sha = process.env.HEAD_SHA ?? '';
-const jobs = JSON.parse(process.env.JOB_STATUSES ?? '{}');
-const changedFiles = (process.env.CHANGED_FILES ?? '').split('\n').filter(Boolean);
-const prBody = process.env.PR_BODY ?? '';
+function main() {
+  const repo = process.env.GITHUB_REPOSITORY ?? '';
+  const prNumber = process.env.PR_NUMBER ?? '';
+  const runId = process.env.RUN_ID ?? '';
+  const sha = process.env.HEAD_SHA ?? '';
+  const jobs = JSON.parse(process.env.JOB_STATUSES ?? '{}');
+  const changedFiles = (process.env.CHANGED_FILES ?? '').split('\n').filter(Boolean);
+  const prBody = process.env.PR_BODY ?? '';
 
-const check = readJson(process.env.CHECK_REPORT_PATH ?? 'artifacts/check-report/check-report.json');
-const e2e = readJson(process.env.E2E_SUMMARY_PATH ?? 'artifacts/site-report/e2e-summary.json');
-const visual = readJson(process.env.VISUAL_REPORT_PATH ?? 'artifacts/visual-linux/report.json');
-const rawSize = readJson(process.env.SIZE_REPORT_PATH ?? 'artifacts/site-report/size-report.json');
-const baselineSize = readJson(process.env.BASELINE_SIZE_JSON ?? '');
-const size = rawSize && !hasBaseline(rawSize) && baselineSize
-  ? enrichSizeReport(rawSize, baselineSize)
-  : rawSize;
-const hooks = readJson(process.env.HOOKS_REPORT_PATH ?? 'artifacts/hooks-report/hooks-report.json');
-const deny = readJson(process.env.DENY_REPORT_PATH ?? 'artifacts/deny-report/deny-report.json');
-const fuzz = readJson(process.env.FUZZ_REPORT_PATH ?? 'artifacts/fuzz-report/fuzz-report.json');
-const reproducible = readJson(process.env.REPRODUCIBLE_REPORT_PATH ?? 'artifacts/reproducible-report/reproducible-report.json');
-const mutants = readJson(process.env.MUTANTS_REPORT_PATH ?? 'artifacts/mutants-report/mutants-report.json');
-const urls = readJson(process.env.ASSET_URLS_PATH ?? 'ci-out/asset-urls.json') ?? {};
+  const check = readJson(process.env.CHECK_REPORT_PATH ?? 'artifacts/check-report/check-report.json');
+  const e2e = readJson(process.env.E2E_SUMMARY_PATH ?? 'artifacts/site-report/e2e-summary.json');
+  const visual = readJson(process.env.VISUAL_REPORT_PATH ?? 'artifacts/visual-linux/report.json');
+  const rawSize = readJson(process.env.SIZE_REPORT_PATH ?? 'artifacts/site-report/size-report.json');
+  const baselineSize = readJson(process.env.BASELINE_SIZE_JSON ?? '');
+  const size = rawSize && !hasBaseline(rawSize) && baselineSize
+    ? enrichSizeReport(rawSize, baselineSize)
+    : rawSize;
+  const hooks = readJson(process.env.HOOKS_REPORT_PATH ?? 'artifacts/hooks-report/hooks-report.json');
+  const deny = readJson(process.env.DENY_REPORT_PATH ?? 'artifacts/deny-report/deny-report.json');
+  const fuzz = readJson(process.env.FUZZ_REPORT_PATH ?? 'artifacts/fuzz-report/fuzz-report.json');
+  const reproducible = readJson(process.env.REPRODUCIBLE_REPORT_PATH ?? 'artifacts/reproducible-report/reproducible-report.json');
+  const mutants = readJson(process.env.MUTANTS_REPORT_PATH ?? 'artifacts/mutants-report/mutants-report.json');
+  const urls = readJson(process.env.ASSET_URLS_PATH ?? 'ci-out/asset-urls.json') ?? {};
 
-const unified = {
-  repo,
-  prNumber: prNumber ? Number(prNumber) : null,
-  runId,
-  sha,
-  jobs,
-  check,
-  e2e,
-  visual,
-  size,
-  hooks,
-  deny,
-  fuzz,
-  reproducible,
-  mutants,
-  assetUrls: urls,
-  conformanceNote: checkConformance(prBody, changedFiles),
-};
+  const unified = {
+    repo,
+    prNumber: prNumber ? Number(prNumber) : null,
+    runId,
+    sha,
+    jobs,
+    check,
+    e2e,
+    visual,
+    size,
+    hooks,
+    deny,
+    fuzz,
+    reproducible,
+    mutants,
+    assetUrls: urls,
+    conformanceNote: checkConformance(prBody, changedFiles),
+  };
 
-const reportOut = process.env.CI_REPORT_OUT ?? 'ci-out/ci-report.json';
-fs.mkdirSync(path.dirname(reportOut), { recursive: true });
-fs.writeFileSync(reportOut, `${JSON.stringify(unified, null, 2)}\n`);
+  const reportOut = process.env.CI_REPORT_OUT ?? 'ci-out/ci-report.json';
+  fs.mkdirSync(path.dirname(reportOut), { recursive: true });
+  fs.writeFileSync(reportOut, `${JSON.stringify(unified, null, 2)}\n`);
 
-const markdown = renderComment(unified, urls);
-const summaryFile = process.env.GITHUB_STEP_SUMMARY;
-if (summaryFile) {
-  fs.appendFileSync(summaryFile, `${markdown}\n`);
+  const markdown = renderComment(unified, urls);
+  const summaryFile = process.env.GITHUB_STEP_SUMMARY;
+  if (summaryFile) {
+    fs.appendFileSync(summaryFile, `${markdown}\n`);
+  }
+
+  if (process.env.POST_COMMENT === '1' && repo && prNumber) {
+    upsertComment(repo, prNumber, markdown);
+  } else {
+    console.log('Skipping PR comment (POST_COMMENT != 1 or missing PR metadata).');
+  }
 }
 
-if (process.env.POST_COMMENT === '1' && repo && prNumber) {
-  upsertComment(repo, prNumber, markdown);
-} else {
-  console.log('Skipping PR comment (POST_COMMENT != 1 or missing PR metadata).');
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main();
 }

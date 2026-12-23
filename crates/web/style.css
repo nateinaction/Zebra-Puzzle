@@ -56,7 +56,7 @@ button { border-radius: 8px; }
 /* The category name is for screen readers only; the tiles show the category. */
 .rowhead { position: absolute; top: 0; left: 0; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-a:focus, input:focus, form button:focus, button.help:focus, .dialog-close:focus, .note button:focus, .popover button:focus, .settings button:focus, .settings select:focus, #screen-back:focus, #feedback-button:focus, #feedback-notes:focus, .toast-new:focus, .status-actions button:focus, .dock-show-all:focus, .dock-clear-highlight:focus { outline: 3px solid var(--focus); outline-offset: 1px; }
+a:focus, input:focus, form button:focus, button.help:focus, .dialog-close:focus, .note button:focus, .popover button:focus, .settings button:focus, .settings select:focus, #screen-back:focus, #feedback-button:focus, #feedback-notes:focus, #feedback-diag-toggle:focus, #feedback-diag-preview:focus, #feedback-diag-copy:focus, .toast-new:focus, .status-actions button:focus, .dock-show-all:focus, .dock-clear-highlight:focus { outline: 3px solid var(--focus); outline-offset: 1px; }
 .cell:focus, .cand:focus, #menu-button:focus, .menu button:focus { outline: 3px solid var(--focus); outline-offset: -3px; }
 .clue .clue-btn:focus { outline: 3px solid var(--focus); outline-offset: 2px; }
 
@@ -551,3 +551,15 @@ form button.help { width: 2.5rem; height: 2.5rem; min-width: 2.5rem; min-height:
 .feedback-body { flex: 1; }
 .feedback-body h3, .feedback-body p { margin: 0 0 8px; }
 #feedback-notes { display: block; box-sizing: border-box; width: 100%; font: inherit; padding: 8px; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; resize: vertical; }
+.feedback-diag { margin-top: 12px; border: 1px solid var(--edge); border-radius: 8px; background: var(--bg); padding: 4px 12px; }
+.feedback-diag summary { display: flex; align-items: center; min-height: 2.75rem; font-weight: 600; cursor: pointer; color: var(--fg); }
+.feedback-diag-body { padding: 4px 0 8px; }
+.feedback-diag-opt { display: flex; align-items: center; gap: 8px; min-height: 2.75rem; }
+.feedback-diag-opt input[type="checkbox"] { flex: 0 0 auto; width: 1.25rem; height: 1.25rem; }
+.feedback-diag-opt label { margin: 0; cursor: pointer; }
+#feedback-diag-preview { display: block; box-sizing: border-box; width: 100%; margin: 4px 0 8px; padding: 8px; font: 0.85rem/1.4 ui-monospace, monospace; background: var(--cell); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; resize: vertical; }
+.feedback-diag-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.feedback-diag-actions button, .feedback-diag-actions a.button { display: inline-flex; align-items: center; justify-content: center; font: inherit; min-height: 2.75rem; padding: 4px 12px; background: var(--cell); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; text-decoration: none; }
+.feedback-diag-actions a.button { text-decoration: underline; }
+.feedback-diag-status { margin: 8px 0 0; font-size: 0.9rem; font-weight: 600; color: var(--fg); }
+.feedback-diag-status:empty { margin: 0; }

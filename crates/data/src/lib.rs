@@ -11,6 +11,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 pub mod browser;
+mod json;
 
 use serde::{Deserialize, Serialize};
 use zebra_core::grid::MAX_DIMENSION;
@@ -274,33 +275,6 @@ impl Default for PlayerData {
     }
 }
 
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Section<T> {
-    version: u8,
-    data: T,
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Sections {
-    settings: Section<Settings>,
-    difficulty: Section<Difficulty>,
-    tile_sets: Section<TileSets>,
-    totals: Section<Totals>,
-    tips: Section<Tips>,
-    // Added after the first release, so a file without it is still whole.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    times: Option<Section<Times>>,
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Document {
-    format: String,
-    sections: Sections,
-}
-
 /// Why a document was refused.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DataError {
@@ -319,31 +293,13 @@ pub enum DataError {
     Invalid(String),
 }
 
-fn wrap<T>(data: T) -> Section<T> {
-    Section {
-        version: SECTION_VERSION,
-        data,
-    }
-}
-
 /// The document as JSON, the same for storage and export.
 ///
 /// # Errors
 /// Returns [`DataError::Malformed`] if serialising fails, which it cannot for
 /// these types.
 pub fn to_json(data: &PlayerData) -> Result<String, DataError> {
-    let doc = Document {
-        format: FORMAT.to_string(),
-        sections: Sections {
-            settings: wrap(data.settings.clone()),
-            difficulty: wrap(data.difficulty.clone()),
-            tile_sets: wrap(data.tile_sets.clone()),
-            totals: wrap(data.totals.clone()),
-            tips: wrap(data.tips.clone()),
-            times: (data.times != Times::default()).then(|| wrap(data.times.clone())),
-        },
-    };
-    serde_json::to_string_pretty(&doc).map_err(|e| DataError::Malformed(e.to_string()))
+    Ok(json::encode_player_data(data))
 }
 
 fn version_ok(section: &'static str, found: u8) -> Result<(), DataError> {
@@ -404,7 +360,7 @@ fn validate_tile_sets_raw(enabled: &[String]) -> Result<(), DataError> {
             return Err(DataError::Invalid("empty tile set id".to_string()));
         }
         if !seen.insert(id.as_str()) {
-            return Err(DataError::Invalid(format!("duplicate tile set {id:?}")));
+            return Err(DataError::Invalid(format!("duplicate tile set \"{id}\"")));
         }
     }
     Ok(())
@@ -417,7 +373,7 @@ fn validate(data: &PlayerData) -> Result<(), DataError> {
     }
     for (key, &open) in &data.difficulty.open_by_size {
         let Some((c, p)) = parse_size_key(key) else {
-            return bad(format!("board size {key:?}"));
+            return bad(format!("board size \"{key}\""));
         };
         let cap = recommended_open_cap(c, p);
         if open > cap {
@@ -431,10 +387,10 @@ fn validate(data: &PlayerData) -> Result<(), DataError> {
             return bad("empty tile set id".to_string());
         }
         if !known_sets.iter().any(|k| k == id) {
-            return bad(format!("unknown tile set {id:?}"));
+            return bad(format!("unknown tile set \"{id}\""));
         }
         if !seen_sets.insert(id.as_str()) {
-            return bad(format!("duplicate tile set {id:?}"));
+            return bad(format!("duplicate tile set \"{id}\""));
         }
     }
     for key in data.totals.by_kind.keys() {
@@ -442,25 +398,25 @@ fn validate(data: &PlayerData) -> Result<(), DataError> {
             parse_size_key(size).is_some() && Failure::from_token(failure).is_some()
         });
         if !ok {
-            return bad(format!("totals key {key:?}"));
+            return bad(format!("totals key \"{key}\""));
         }
     }
     let mut seen_tips = BTreeSet::new();
     for id in &data.tips.dismissed {
         if id.is_empty() || id.chars().any(char::is_whitespace) {
-            return bad(format!("tip id {id:?}"));
+            return bad(format!("tip id \"{id}\""));
         }
         if !seen_tips.insert(id.as_str()) {
-            return bad(format!("duplicate tip {id:?}"));
+            return bad(format!("duplicate tip \"{id}\""));
         }
     }
     for (key, tally) in &data.times.by_kind {
         if !time_key_ok(key) {
-            return bad(format!("play time key {key:?}"));
+            return bad(format!("play time key \"{key}\""));
         }
         if tally.solved == 0 && tally.seconds > 0 {
             return bad(format!(
-                "play time {key:?} has {} seconds with 0 solved",
+                "play time \"{key}\" has {} seconds with 0 solved",
                 tally.seconds
             ));
         }
@@ -475,33 +431,31 @@ fn validate(data: &PlayerData) -> Result<(), DataError> {
 /// # Errors
 /// Returns a [`DataError`] naming the first problem found.
 pub fn from_json(text: &str) -> Result<PlayerData, DataError> {
-    let doc: Document =
-        serde_json::from_str(text).map_err(|e| DataError::Malformed(e.to_string()))?;
+    let doc = json::decode_document(text)?;
     if doc.format != FORMAT {
         return Err(DataError::WrongFormat(doc.format));
     }
-    let s = doc.sections;
-    version_ok("settings", s.settings.version)?;
-    version_ok("difficulty", s.difficulty.version)?;
-    version_ok("tile_sets", s.tile_sets.version)?;
-    version_ok("totals", s.totals.version)?;
-    version_ok("tips", s.tips.version)?;
-    let times = match s.times {
-        Some(section) => {
-            version_ok("times", section.version)?;
-            section.data
+    version_ok("settings", doc.settings.0)?;
+    version_ok("difficulty", doc.difficulty.0)?;
+    version_ok("tile_sets", doc.tile_sets.0)?;
+    version_ok("totals", doc.totals.0)?;
+    version_ok("tips", doc.tips.0)?;
+    let times = match doc.times {
+        Some((version, data)) => {
+            version_ok("times", version)?;
+            data
         }
         None => Times::default(),
     };
-    validate_tile_sets_raw(&s.tile_sets.data.enabled)?;
+    validate_tile_sets_raw(&doc.tile_sets.1.enabled)?;
     let data = PlayerData {
-        settings: s.settings.data,
-        difficulty: s.difficulty.data,
+        settings: doc.settings.1,
+        difficulty: doc.difficulty.1,
         tile_sets: TileSets {
-            enabled: migrate_tile_sets(s.tile_sets.data.enabled),
+            enabled: migrate_tile_sets(doc.tile_sets.1.enabled),
         },
-        totals: s.totals.data,
-        tips: s.tips.data,
+        totals: doc.totals.1,
+        tips: doc.tips.1,
         times,
     };
     validate(&data)?;

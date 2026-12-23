@@ -16,7 +16,7 @@ use zebra_core::play::{Action, CellContent, CellId, CellView, Status, View};
 use zebra_core::tiles::{Family, Name};
 use zebra_text::Arg;
 
-use crate::art::art_view;
+use crate::art::tile_art;
 use crate::clues;
 use crate::dom::{
     close_on_tab_focusout, focus_id, focus_soon, is_portrait, keep_popover_in_view,
@@ -28,7 +28,7 @@ use crate::game::{
     scroll_edges, step_candidate, step_cell, tile_status, Focused, Step, TileStatus,
 };
 use crate::i18n::I18n;
-use crate::ui::bool_attr;
+use crate::ui::{bool_attr, boxed_ev, boxed_fn, say_text};
 
 /// An index as the core's `u8`; boards are far smaller than 256, so the
 /// saturating fallback is never reached and could only fail to match.
@@ -465,22 +465,26 @@ pub fn Board(
                     };
                     say(id, &[("tile", Arg::from(tile_name(r, t)))])
                 };
-                let art = families.with_value(|f| {
-                    f.get(r).and_then(|fam| fam.tiles.get(t)).map(|d| art_view(&d.art))
-                });
+                let art = tile_art(
+                    families,
+                    Tile {
+                        category: small(r),
+                        index: small(t),
+                    },
+                );
                 view! {
                     <button
                         type="button"
                         id=candidate_id(r, c, t)
                         class="cand"
                         tabindex="-1"
-                        data-status=move || status.get().attr()
-                        data-lit=move || bool_attr(tile_lit.is_some_and(|m| m.get()))
-                        data-failed=move || bool_attr(failed.get() == Some((r, c, Some(t))))
-                        data-undone=move || bool_attr(undone.with(|u| game::undone_at(u, r, c, Some(t))))
-                        aria-label=label
-                        aria-disabled=move || bool_attr(status.get() == TileStatus::RuledOut)
-                        on:click=move |ev: web_sys::MouseEvent| {
+                        data-status=boxed_fn(Box::new(move || status.get().attr()))
+                        data-lit=boxed_fn(Box::new(move || bool_attr(tile_lit.is_some_and(|m| m.get()))))
+                        data-failed=boxed_fn(Box::new(move || bool_attr(failed.get() == Some((r, c, Some(t))))))
+                        data-undone=boxed_fn(Box::new(move || bool_attr(undone.with(|u| game::undone_at(u, r, c, Some(t))))))
+                        aria-label=boxed_fn(Box::new(label))
+                        aria-disabled=boxed_fn(Box::new(move || bool_attr(status.get() == TileStatus::RuledOut)))
+                        on:click=boxed_ev(Box::new(move |ev: web_sys::MouseEvent| {
                             ev.stop_propagation();
                             if popover.get_untracked() == Some(Pop { r, c, t: Some(t) }) {
                                 popover.set(None);
@@ -488,8 +492,8 @@ pub fn Board(
                             } else {
                                 open_popover(r, c, Some(t));
                             }
-                        }
-                        on:contextmenu=move |ev: web_sys::MouseEvent| {
+                        }))
+                        on:contextmenu=boxed_ev(Box::new(move |ev: web_sys::MouseEvent| {
                             ev.prevent_default();
                             if view.with_untracked(|v| v.status != Status::InProgress) {
                                 return;
@@ -515,7 +519,7 @@ pub fn Board(
                                 clue_pop.set(None);
                                 on_action.run(action);
                             }
-                        }
+                        }))
                     >
                         {art}
                     </button>
@@ -524,11 +528,13 @@ pub fn Board(
             .collect_view();
         let answer_view = move || {
             answer.get().map(|t| {
-                let art = families.with_value(|f| {
-                    f.get(r)
-                        .and_then(|fam| fam.tiles.get(t))
-                        .map(|d| art_view(&d.art))
-                });
+                let art = tile_art(
+                    families,
+                    Tile {
+                        category: small(r),
+                        index: small(t),
+                    },
+                );
                 view! { <span class="answer-art">{art}</span> }
             })
         };
@@ -538,18 +544,18 @@ pub fn Board(
                 id=cell_id(r, c)
                 role="gridcell"
                 class="cell"
-                tabindex=move || if cursor.get() == (r, c) { "0" } else { "-1" }
-                aria-label=brief
-                data-state=move || summary.get().state()
+                tabindex=boxed_fn(Box::new(move || if cursor.get() == (r, c) { "0" } else { "-1" }))
+                aria-label=boxed_fn(Box::new(brief))
+                data-state=boxed_fn(Box::new(move || summary.get().state()))
                 data-lit="false"
-                data-failed=move || bool_attr(failed.get().is_some_and(|(fr, fc, _)| fr == r && fc == c))
-                data-undone=move || bool_attr(undone.with(|u| game::undone_at(u, r, c, None)))
-                data-glow=move || hover_line.get().0
-                data-band=move || hover_line.get().1
-                on:focusin=move |_| cursor.set((r, c))
-                on:mouseenter=move |_| hover.set(Some((r, c)))
-                on:mouseleave=move |_| hover.set(None)
-                on:click=move |ev| {
+                data-failed=boxed_fn(Box::new(move || bool_attr(failed.get().is_some_and(|(fr, fc, _)| fr == r && fc == c))))
+                data-undone=boxed_fn(Box::new(move || bool_attr(undone.with(|u| game::undone_at(u, r, c, None)))))
+                data-glow=boxed_fn(Box::new(move || hover_line.get().0))
+                data-band=boxed_fn(Box::new(move || hover_line.get().1))
+                on:focusin=boxed_ev(Box::new(move |_| cursor.set((r, c))))
+                on:mouseenter=boxed_ev(Box::new(move |_| hover.set(Some((r, c)))))
+                on:mouseleave=boxed_ev(Box::new(move |_| hover.set(None)))
+                on:click=boxed_ev(Box::new(move |ev: web_sys::MouseEvent| {
                     // Tapping an answered cell offers to take the answer back,
                     // as Enter does. Repeat click toggles it closed. Clicks
                     // inside the popover are its own.
@@ -566,21 +572,21 @@ pub fn Board(
                             open_popover(r, c, None);
                         }
                     }
-                }
+                }))
             >
-                <div class="answer" hidden=move || answer.get().is_none()>{answer_view}</div>
-                <div class="candidates" role="group" data-cols=columns hidden=move || answer.get().is_some()>{candidates}</div>
-                <Show when=move || popover_here().is_some()>
+                <div class="answer" hidden=boxed_fn(Box::new(move || answer.get().is_none()))>{answer_view}</div>
+                <div class="candidates" role="group" data-cols=columns hidden=boxed_fn(Box::new(move || answer.get().is_some()))>{candidates}</div>
+                <Show when=boxed_fn(Box::new(move || popover_here().is_some()))>
                     <div
                         role="dialog"
                         class="popover"
-                        aria-label=move || {
+                        aria-label=boxed_fn(Box::new(move || {
                             popover_here()
                                 .and_then(|p| p.t.or_else(|| answer.get()))
                                 .map_or_else(String::new, |t| tile_name(r, t))
-                        }
-                        on:click=move |ev: web_sys::MouseEvent| ev.stop_propagation()
-                        on:keydown=move |ev: web_sys::KeyboardEvent| {
+                        }))
+                        on:click=boxed_ev(Box::new(move |ev: web_sys::MouseEvent| ev.stop_propagation()))
+                        on:keydown=boxed_ev(Box::new(move |ev: web_sys::KeyboardEvent| {
                             match ev.key().as_str() {
                                 "Escape" => {
                                     ev.stop_propagation();
@@ -598,13 +604,13 @@ pub fn Board(
                                 }
                                 _ => {}
                             }
-                        }
-                        on:focusout=move |ev: web_sys::FocusEvent| {
+                        }))
+                        on:focusout=boxed_ev(Box::new(move |ev: web_sys::FocusEvent| {
                             close_on_tab_focusout(pop_tabbing, &ev, || {
                                 let _ = popover.try_set(None);
                                 let _ = popover_open.try_set(false);
                             });
-                        }
+                        }))
                     >
                         {move || {
                             let p = popover_here()?;
@@ -624,10 +630,14 @@ pub fn Board(
                             let hide = matches!(first, PopAction::Choose);
                             let is_clear = matches!(first, PopAction::Clear);
                             // The tile the buttons act on, drawn first so the choice is clear.
-                            let art = p.t.or_else(|| answer.get()).and_then(|t| {
-                                families.with_value(|f| {
-                                    f.get(r).and_then(|fam| fam.tiles.get(t)).map(|d| art_view(&d.art))
-                                })
+                            let art = p.t.or_else(|| answer.get()).map(|t| {
+                                tile_art(
+                                    families,
+                                    Tile {
+                                        category: small(r),
+                                        index: small(t),
+                                    },
+                                )
                             });
                             // Its name and position, since the phone sheet is far from the cell.
                             let pop_name = move || {
@@ -640,24 +650,24 @@ pub fn Board(
                             Some(view! {
                                 <div class="pop-head">
                                     <span class="pop-art">{art}</span>
-                                    <span class="pop-name">{pop_name}</span>
+                                    <span class="pop-name">{boxed_fn(Box::new(pop_name))}</span>
                                 </div>
                                 <div class="pop-actions">
-                                <button type="button" id=dom_ids::POP_PRIMARY data-act=first.attr() on:click=move |_| do_pop(first)>
-                                    {move || say(second, &[])}
+                                <button type="button" id=dom_ids::POP_PRIMARY data-act=first.attr() on:click=boxed_ev(Box::new(move |_| do_pop(first)))>
+                                    {say_text(i18n, second)}
                                 </button>
-                                <Show when=move || hide>
-                                    <button type="button" data-act=PopAction::Hide.attr() on:click=move |_| do_pop(PopAction::Hide)>
-                                        {move || say("action-hide", &[])}
+                                <Show when=boxed_fn(Box::new(move || hide))>
+                                    <button type="button" data-act=PopAction::Hide.attr() on:click=boxed_ev(Box::new(move |_| do_pop(PopAction::Hide)))>
+                                        {say_text(i18n, "action-hide")}
                                     </button>
                                 </Show>
                                 <button
                                     type="button"
                                     class=if is_clear { "" } else { "pop-close" }
                                     data-act=PopAction::Close.attr()
-                                    on:click=move |_| do_pop(PopAction::Close)
+                                    on:click=boxed_ev(Box::new(move |_| do_pop(PopAction::Close)))
                                 >
-                                    {move || say("action-close", &[])}
+                                    {say_text(i18n, "action-close")}
                                 </button>
                                 </div>
                             })
@@ -672,7 +682,7 @@ pub fn Board(
         .map(|r| {
             view! {
                 <div role="row" class="row">
-                    <div role="rowheader" class="rowhead">{move || family_label(r)}</div>
+                    <div role="rowheader" class="rowhead">{boxed_fn(Box::new(move || family_label(r)))}</div>
                     {(0..positions).map(|c| cell(r, c)).collect_view()}
                 </div>
             }
@@ -686,10 +696,10 @@ pub fn Board(
     view! {
         <div
             class="board-scroll"
-            data-scroll-left=move || bool_attr(scroll_cue.get().0)
-            data-scroll-right=move || bool_attr(scroll_cue.get().1)
+            data-scroll-left=boxed_fn(Box::new(move || bool_attr(scroll_cue.get().0)))
+            data-scroll-right=boxed_fn(Box::new(move || bool_attr(scroll_cue.get().1)))
         >
-            <div class="board-wrap" node_ref=wrap_ref on:scroll=move |_| update_scroll_cue()>
+            <div class="board-wrap" node_ref=wrap_ref on:scroll=boxed_ev(Box::new(move |_| update_scroll_cue()))>
                 <div
                     class="board-stage"
                     data-cats=categories
@@ -704,8 +714,8 @@ pub fn Board(
                         data-n=positions
                         data-cols=columns
                         data-rows=candidate_rows
-                        aria-label=move || say("board-label", &[])
-                        on:keydown=on_grid_key
+                        aria-label=say_text(i18n, "board-label")
+                        on:keydown=boxed_ev(Box::new(on_grid_key))
                     >
                         {rows}
                     </div>

@@ -248,7 +248,10 @@
             wasm-bindgen --target web --no-typescript --out-dir out \
               target/wasm32-unknown-unknown/release/zebra-web.wasm
             # Only the features rustc emits for wasm32, not every experimental one.
-            wasm-opt -Oz \
+            # rustc places the wasm32 stack at 1 MiB and static data above it, so
+            # addresses below 1024 are unused (`--low-memory-unused`).
+            wasm-opt -Oz --converge --low-memory-unused \
+              --strip-debug --strip-producers --strip-target-features \
               --enable-bulk-memory --enable-sign-ext --enable-nontrapping-float-to-int \
               --enable-reference-types --enable-multivalue --enable-mutable-globals \
               -o out/zebra-web_bg.opt.wasm out/zebra-web_bg.wasm

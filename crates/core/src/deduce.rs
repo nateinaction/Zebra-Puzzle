@@ -26,8 +26,32 @@ const _: () = {
 const MAX_SWEEPS: usize = 8 * 8 * 8 + 1;
 
 /// Bitmask for a single position, or `0` if out of range.
+#[inline]
 fn pos_bit(position: u8) -> u8 {
     1u8.checked_shl(u32::from(position)).unwrap_or(0)
+}
+
+/// Bitmask for a single tile in a 64-bit board-wide dirty mask, or `0` if out
+/// of the `8x8` representation.
+#[inline]
+fn tile_bit(tile: Tile) -> u64 {
+    if tile.category < MAX_DIMENSION && tile.index < MAX_DIMENSION {
+        1u64 << (u32::from(tile.category) * 8 + u32::from(tile.index))
+    } else {
+        0
+    }
+}
+
+/// Bitmask of all tiles referenced by `clue` in a 64-bit dirty mask.
+#[inline]
+fn clue_tile_mask(clue: Clue) -> u64 {
+    match clue {
+        Clue::Open { tile, .. } => tile_bit(tile),
+        Clue::Vertical(a, b) | Clue::Near(a, b) | Clue::Directional { left: a, right: b } => {
+            tile_bit(a) | tile_bit(b)
+        }
+        Clue::Between { middle, a, b } => tile_bit(middle) | tile_bit(a) | tile_bit(b),
+    }
 }
 
 /// For every tile, the set of positions it could still take.
@@ -56,10 +80,8 @@ impl Candidates {
     /// The positions a tile may still take, one bit each (bit 0 is the first
     /// position). A tile not on the board has none.
     #[must_use]
+    #[inline]
     pub fn mask(&self, tile: Tile) -> u8 {
-        if tile.category >= self.board.categories() || tile.index >= self.board.positions() {
-            return 0;
-        }
         self.masks
             .get(usize::from(tile.category))
             .and_then(|row| row.get(usize::from(tile.index)))
@@ -156,10 +178,8 @@ impl Candidates {
     }
 
     /// Removes positions outside `keep` from a tile. True if anything changed.
+    #[inline]
     fn restrict(&mut self, tile: Tile, keep: u8) -> bool {
-        if tile.category >= self.board.categories() || tile.index >= self.board.positions() {
-            return false;
-        }
         let slot = self
             .masks
             .get_mut(usize::from(tile.category))
@@ -170,6 +190,17 @@ impl Candidates {
                 true
             }
             _ => false,
+        }
+    }
+
+    /// Removes positions outside `keep` from a tile, returning its 64-bit tile
+    /// bit when any candidate bit was cleared.
+    #[inline]
+    fn restrict_dirty(&mut self, tile: Tile, keep: u8) -> u64 {
+        if self.restrict(tile, keep) {
+            tile_bit(tile)
+        } else {
+            0
         }
     }
 }
@@ -352,8 +383,25 @@ pub(crate) fn deduce_with_sink<S: DeduceSink>(
 
 /// Applies the rules to `state` with an internal diagnostic `sink`.
 pub(crate) fn narrow_with_sink<S: DeduceSink>(
+    state: Candidates,
+    clues: &[Clue],
+    sink: &mut S,
+) -> Candidates {
+    narrow_dirty_with_sink(state, clues, u64::MAX, true, sink)
+}
+
+/// Applies the rules to `state`, seeding propagation with the `initial_dirty`
+/// tile bitmask.
+///
+/// When `check_opens` is `false`, `Clue::Open` entries in `clues` are assumed
+/// already applied to `state` and skipped. When `S::TRACK_DETAILS` is `true`,
+/// every clue is evaluated on every sweep to preserve exact [`DeduceStats`]
+/// semantics.
+pub(crate) fn narrow_dirty_with_sink<S: DeduceSink>(
     mut state: Candidates,
     clues: &[Clue],
+    initial_dirty: u64,
+    check_opens: bool,
     sink: &mut S,
 ) -> Candidates {
     let board = state.board;
@@ -362,25 +410,60 @@ pub(crate) fn narrow_with_sink<S: DeduceSink>(
         * usize::from(board.positions())
         + 1)
     .min(MAX_SWEEPS);
-    for _ in 0..max_sweeps {
-        sink.on_sweep();
-        let mut changed = false;
-        let mut relational_changed = false;
-        for &clue in clues {
-            let narrowed = filter_clue(&mut state, clue);
-            if S::TRACK_DETAILS {
+    if S::TRACK_DETAILS {
+        let mut dirty_singles = u64::MAX;
+        for _ in 0..max_sweeps {
+            sink.on_sweep();
+            let mut clue_dirty = 0u64;
+            let mut relational_changed = false;
+            for &clue in clues {
+                let bits = filter_clue_dirty(&mut state, clue);
+                let narrowed = bits != 0;
                 sink.on_clue_application(narrowed);
-                if narrowed && !matches!(clue, Clue::Open { .. }) {
-                    relational_changed = true;
+                if narrowed {
+                    clue_dirty |= bits;
+                    if !matches!(clue, Clue::Open { .. }) {
+                        relational_changed = true;
+                    }
                 }
             }
-            changed |= narrowed;
+            let singles_dirty = apply_singles_pass(&mut state, dirty_singles | clue_dirty, sink);
+            if relational_changed {
+                sink.on_relational_sweep();
+            }
+            dirty_singles = singles_dirty;
+            if clue_dirty == 0 && singles_dirty == 0 {
+                break;
+            }
         }
-        changed |= apply_singles(&mut state, sink);
-        if S::TRACK_DETAILS && relational_changed {
-            sink.on_relational_sweep();
+        return state;
+    }
+
+    let mut prev_dirty = initial_dirty;
+    let mut singles_seed = initial_dirty;
+    let mut run_opens = check_opens;
+    for _ in 0..max_sweeps {
+        sink.on_sweep();
+        let mut sweep_dirty = 0u64;
+        let mut active_dirty = prev_dirty;
+        for &clue in clues {
+            if !run_opens && matches!(clue, Clue::Open { .. }) {
+                continue;
+            }
+            if active_dirty != u64::MAX && (clue_tile_mask(clue) & active_dirty) == 0 {
+                continue;
+            }
+            let bits = filter_clue_dirty(&mut state, clue);
+            if bits != 0 {
+                sweep_dirty |= bits;
+                active_dirty |= bits;
+            }
         }
-        if !changed {
+        run_opens = false;
+        let singles_dirty = apply_singles_fixed_point(&mut state, singles_seed | sweep_dirty);
+        singles_seed = 0;
+        prev_dirty = sweep_dirty | singles_dirty;
+        if prev_dirty == 0 {
             break;
         }
     }
@@ -396,9 +479,16 @@ pub fn solves(board: Board, clues: &[Clue]) -> Option<Grid> {
 /// Restricts each tile named by `clue` to the positions that still participate
 /// in at least one valid assignment for `clue`. Returns true if any candidate
 /// bit was cleared.
+#[inline]
 pub(crate) fn filter_clue(state: &mut Candidates, clue: Clue) -> bool {
+    filter_clue_dirty(state, clue) != 0
+}
+
+/// Restricts each tile named by `clue` and returns the 64-bit tile bitmask of
+/// tiles whose candidate mask narrowed.
+pub(crate) fn filter_clue_dirty(state: &mut Candidates, clue: Clue) -> u64 {
     match clue {
-        Clue::Open { tile, position } => state.restrict(tile, pos_bit(position)),
+        Clue::Open { tile, position } => state.restrict_dirty(tile, pos_bit(position)),
         Clue::Vertical(a, b) => {
             let (ma, mb) = (state.mask(a), state.mask(b));
             if a.category == b.category {
@@ -407,112 +497,120 @@ pub(crate) fn filter_clue(state: &mut Candidates, clue: Clue) -> bool {
                 } else {
                     0
                 };
-                return state.restrict(a, keep) | state.restrict(b, keep);
+                return state.restrict_dirty(a, keep) | state.restrict_dirty(b, keep);
             }
             let common = ma & mb;
-            state.restrict(a, common) | state.restrict(b, common)
+            state.restrict_dirty(a, common) | state.restrict_dirty(b, common)
         }
         Clue::Near(a, b) => {
             let (ma, mb) = (state.mask(a), state.mask(b));
             if a == b {
-                return state.restrict(a, 0);
+                return state.restrict_dirty(a, 0);
             }
             let keep_a = (mb << 1) | (mb >> 1);
             let keep_b = (ma << 1) | (ma >> 1);
-            state.restrict(a, keep_a) | state.restrict(b, keep_b)
+            state.restrict_dirty(a, keep_a) | state.restrict_dirty(b, keep_b)
         }
         Clue::Directional { left, right } => {
             let (ml, mr) = (state.mask(left), state.mask(right));
             if ml == 0 || mr == 0 || left == right {
-                return state.restrict(left, 0) | state.restrict(right, 0);
+                return state.restrict_dirty(left, 0) | state.restrict_dirty(right, 0);
             }
             let max_r = 7 - mr.leading_zeros();
             let keep_l = (1u8 << max_r) - 1;
             let keep_r = u8::MAX.checked_shl(ml.trailing_zeros() + 1).unwrap_or(0);
-            state.restrict(left, keep_l) | state.restrict(right, keep_r)
+            state.restrict_dirty(left, keep_l) | state.restrict_dirty(right, keep_r)
         }
         Clue::Between { middle, a, b } => {
             let (mm, ma, mb) = (state.mask(middle), state.mask(a), state.mask(b));
             if middle == a || middle == b || a == b {
-                return state.restrict(middle, 0) | state.restrict(a, 0) | state.restrict(b, 0);
+                return state.restrict_dirty(middle, 0)
+                    | state.restrict_dirty(a, 0)
+                    | state.restrict_dirty(b, 0);
             }
             let mid_fwd = mm & (ma << 1) & (mb >> 1);
             let mid_rev = mm & (mb << 1) & (ma >> 1);
             let keep_m = mid_fwd | mid_rev;
             let keep_a = (mid_fwd >> 1) | (mid_rev << 1);
             let keep_b = (mid_fwd << 1) | (mid_rev >> 1);
-            state.restrict(middle, keep_m) | state.restrict(a, keep_a) | state.restrict(b, keep_b)
+            state.restrict_dirty(middle, keep_m)
+                | state.restrict_dirty(a, keep_a)
+                | state.restrict_dirty(b, keep_b)
         }
     }
 }
 
-fn apply_singles<S: DeduceSink>(state: &mut Candidates, sink: &mut S) -> bool {
+/// Runs one naked-single and hidden-single pass over dirty categories,
+/// reporting exact per-single counters to `sink`.
+fn apply_singles_pass<S: DeduceSink>(
+    state: &mut Candidates,
+    dirty_tiles: u64,
+    sink: &mut S,
+) -> u64 {
     let board = state.board;
     let masks = &mut state.masks;
     let cats = usize::from(board.categories());
     let positions = board.positions();
     let pos = usize::from(positions);
-    let mut changed = false;
+    let dirty_bytes = dirty_tiles.to_le_bytes();
+    let mut changed_tiles = 0u64;
     for c in 0..cats {
+        if dirty_bytes.get(c).copied().unwrap_or(0) == 0 {
+            continue;
+        }
         let Some(row) = masks.get_mut(c) else {
             break;
         };
-        // Naked single: collect every single-bit mask before mutating so two
-        // tiles pinned to the same position both clear to 0 (contradiction).
         let mut single_once = 0u8;
         let mut single_twice = 0u8;
-        for i in 0..pos {
-            let Some(&m) = row.get(i) else {
-                break;
-            };
+        let mut seen_once = 0u8;
+        let mut seen_twice = 0u8;
+        for &m in row.iter().take(pos) {
+            seen_twice |= seen_once & m;
+            seen_once |= m;
             if m.is_power_of_two() {
                 single_twice |= single_once & m;
                 single_once |= m;
             }
         }
-        if single_once != 0 {
+        let mut row_changed = 0u8;
+        if single_once & seen_twice != 0 {
             let mut cleared_union = 0u8;
-            for i in 0..pos {
-                let Some(mask) = row.get_mut(i) else {
-                    break;
-                };
-                let clear = if mask.is_power_of_two() && (*mask & single_twice == 0) {
-                    single_once & !*mask
+            seen_once = 0;
+            seen_twice = 0;
+            let mut after_singles = 0u8;
+            for (i, mask) in row.iter_mut().take(pos).enumerate() {
+                let m = *mask;
+                let clear = if m.is_power_of_two() && (m & single_twice == 0) {
+                    single_once & !m
                 } else {
                     single_once
                 };
-                let removed = *mask & clear;
+                let removed = m & clear;
                 if removed != 0 {
-                    *mask &= !clear;
-                    if S::TRACK_DETAILS {
-                        cleared_union |= removed;
-                    }
-                    changed = true;
+                    *mask = m & !clear;
+                    cleared_union |= removed;
+                    row_changed |= 1u8 << i;
+                }
+                let cur = *mask;
+                seen_twice |= seen_once & cur;
+                seen_once |= cur;
+                if cur.is_power_of_two() {
+                    after_singles |= cur;
                 }
             }
-            if S::TRACK_DETAILS && cleared_union != 0 {
+            if cleared_union != 0 {
                 sink.on_naked_singles(cleared_union.count_ones());
             }
+            single_once = after_singles;
         }
-        // Hidden single: skip the per-position scan when no bit appears once.
-        let mut seen_once = 0u8;
-        let mut seen_twice = 0u8;
-        for i in 0..pos {
-            let Some(&m) = row.get(i) else {
-                break;
-            };
-            seen_twice |= seen_once & m;
-            seen_once |= m;
-        }
-        if seen_once & !seen_twice != 0 {
+        let hidden = (seen_once & !seen_twice) & !single_once;
+        if hidden != 0 {
             for p in 0..positions {
                 let bit = 1u8 << p;
                 let mut only: Option<usize> = None;
                 let mut multiple = false;
-                for i in 0..pos {
-                    let Some(&m) = row.get(i) else {
-                        break;
-                    };
+                for (i, &m) in row.iter().take(pos).enumerate() {
                     if m & bit != 0 {
                         if only.is_some() {
                             multiple = true;
@@ -526,18 +624,100 @@ fn apply_singles<S: DeduceSink>(state: &mut Candidates, sink: &mut S) -> bool {
                         if let Some(mask) = row.get_mut(i) {
                             if *mask != bit {
                                 *mask = bit;
-                                if S::TRACK_DETAILS {
-                                    sink.on_hidden_single();
-                                }
-                                changed = true;
+                                sink.on_hidden_single();
+                                row_changed |= 1u8 << i;
                             }
                         }
                     }
                 }
             }
         }
+        changed_tiles |= u64::from(row_changed) << (c * 8);
     }
-    changed
+    changed_tiles
+}
+
+/// Runs naked and hidden singles to a per-category fixed point for every
+/// category with at least one bit set in `dirty_tiles`, returning the 64-bit
+/// mask of all tiles whose candidate mask narrowed.
+fn apply_singles_fixed_point(state: &mut Candidates, dirty_tiles: u64) -> u64 {
+    if dirty_tiles == 0 {
+        return 0;
+    }
+    let board = state.board;
+    let masks = &mut state.masks;
+    let cats = usize::from(board.categories());
+    let pos = usize::from(board.positions());
+    let dirty_bytes = dirty_tiles.to_le_bytes();
+    let mut changed_tiles = 0u64;
+    for c in 0..cats {
+        if dirty_bytes.get(c).copied().unwrap_or(0) == 0 {
+            continue;
+        }
+        let Some(row) = masks.get_mut(c) else {
+            break;
+        };
+        let mut cat_changed = 0u8;
+        for _ in 0..=pos {
+            let mut single_once = 0u8;
+            let mut single_twice = 0u8;
+            let mut seen_once = 0u8;
+            let mut seen_twice = 0u8;
+            for &m in row.iter().take(pos) {
+                seen_twice |= seen_once & m;
+                seen_once |= m;
+                if m.is_power_of_two() {
+                    single_twice |= single_once & m;
+                    single_once |= m;
+                }
+            }
+            let mut step_changed = 0u8;
+            if single_once & seen_twice != 0 {
+                seen_once = 0;
+                seen_twice = 0;
+                let mut after_singles = 0u8;
+                for (i, mask) in row.iter_mut().take(pos).enumerate() {
+                    let m = *mask;
+                    let clear = if m.is_power_of_two() && (m & single_twice == 0) {
+                        single_once & !m
+                    } else {
+                        single_once
+                    };
+                    if m & clear != 0 {
+                        *mask = m & !clear;
+                        step_changed |= 1u8 << i;
+                    }
+                    let cur = *mask;
+                    seen_twice |= seen_once & cur;
+                    seen_once |= cur;
+                    if cur.is_power_of_two() {
+                        after_singles |= cur;
+                    }
+                }
+                single_once = after_singles;
+            }
+            let mut hidden = (seen_once & !seen_twice) & !single_once;
+            while hidden != 0 {
+                let bit = 1u8 << hidden.trailing_zeros();
+                hidden &= hidden - 1;
+                for (i, mask) in row.iter_mut().take(pos).enumerate() {
+                    if *mask & bit != 0 {
+                        if *mask != bit {
+                            *mask = bit;
+                            step_changed |= 1u8 << i;
+                        }
+                        break;
+                    }
+                }
+            }
+            cat_changed |= step_changed;
+            if step_changed == 0 {
+                break;
+            }
+        }
+        changed_tiles |= u64::from(cat_changed) << (c * 8);
+    }
+    changed_tiles
 }
 
 #[cfg(test)]

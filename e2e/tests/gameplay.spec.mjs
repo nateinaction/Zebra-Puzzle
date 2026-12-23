@@ -257,43 +257,48 @@ test('undo takes back moves one at a time, all the way to the start', async ({ p
   assert.equal(await hiddenCount(), 0);
 });
 
-test('moves survive a reload, a lost puzzle stays lost, and bad saved moves start fresh', async ({ page }) => {
-  const url = '/?c=3&p=4&o=1&failure=loss&seed=11';
-  await page.goto(url);
-  await page.waitForSelector('[role=grid]');
-  const hide = async () => {
-    await page.locator('.cand[data-status=candidate]').first().click();
-    await page.locator('.popover button').nth(1).click();
-  };
-  await hide();
-  const hidden = await page.locator('.cand[data-status=hidden]').count();
-  assert.ok(hidden >= 1 || (await page.locator('.status-lost').count()) === 1);
-  const before = await page.locator('.cand').evaluateAll((e) => e.map((x) => x.dataset.status).join());
-  await page.reload();
-  await page.waitForSelector('[role=grid]');
-  assert.equal(await page.locator('.cand').evaluateAll((e) => e.map((x) => x.dataset.status).join()), before);
-  // Play on until the puzzle is lost, then reload: still lost, with the failing move marked.
-  for (let i = 0; i < 40 && (await page.locator('.status-lost').count()) === 0; i += 1) await hide();
-  assert.equal(await page.locator('.status-lost').count(), 1);
-  await page.reload();
-  await page.waitForSelector('[role=grid]');
-  assert.equal(await page.locator('.status-lost').count(), 1);
-  assert.ok((await page.locator('[data-failed=true]').count()) >= 1);
-  // Damaged saved moves are dropped, along with stale clue marks and timer.
-  await page.evaluate(() => {
-    const [id] = localStorage.getItem('zebra.moves').split('|');
-    localStorage.setItem('zebra.moves', id + '|Q999');
-    const clueCount = document.querySelectorAll('.clue').length;
-    localStorage.setItem('zebra.marks', id + '|' + '1'.repeat(clueCount));
-    localStorage.setItem('zebra.time', id + '|95');
+// Corrupting zebra.moves and zebra.marks intentionally emits tracing::warn! messages.
+test.describe(() => {
+  test.use({ allowConsoleWarnings: true });
+
+  test('moves survive a reload, a lost puzzle stays lost, and bad saved moves start fresh', async ({ page }) => {
+    const url = '/?c=3&p=4&o=1&failure=loss&seed=11';
+    await page.goto(url);
+    await page.waitForSelector('[role=grid]');
+    const hide = async () => {
+      await page.locator('.cand[data-status=candidate]').first().click();
+      await page.locator('.popover button').nth(1).click();
+    };
+    await hide();
+    const hidden = await page.locator('.cand[data-status=hidden]').count();
+    assert.ok(hidden >= 1 || (await page.locator('.status-lost').count()) === 1);
+    const before = await page.locator('.cand').evaluateAll((e) => e.map((x) => x.dataset.status).join());
+    await page.reload();
+    await page.waitForSelector('[role=grid]');
+    assert.equal(await page.locator('.cand').evaluateAll((e) => e.map((x) => x.dataset.status).join()), before);
+    // Play on until the puzzle is lost, then reload: still lost, with the failing move marked.
+    for (let i = 0; i < 40 && (await page.locator('.status-lost').count()) === 0; i += 1) await hide();
+    assert.equal(await page.locator('.status-lost').count(), 1);
+    await page.reload();
+    await page.waitForSelector('[role=grid]');
+    assert.equal(await page.locator('.status-lost').count(), 1);
+    assert.ok((await page.locator('[data-failed=true]').count()) >= 1);
+    // Damaged saved moves are dropped, along with stale clue marks and timer.
+    await page.evaluate(() => {
+      const [id] = localStorage.getItem('zebra.moves').split('|');
+      localStorage.setItem('zebra.moves', id + '|Q999');
+      const clueCount = document.querySelectorAll('.clue').length;
+      localStorage.setItem('zebra.marks', id + '|' + '1'.repeat(clueCount));
+      localStorage.setItem('zebra.time', id + '|95');
+    });
+    await page.reload();
+    await page.waitForSelector('[role=grid]');
+    assert.equal(await page.locator('.status-lost').count(), 0);
+    assert.equal(await page.locator('.cand[data-status=hidden]').count(), 0);
+    assert.equal(await page.locator('.clue[data-used=true]').count(), 0);
+    assert.equal(await page.evaluate(() => localStorage.getItem('zebra.moves')), null);
+    assert.equal(await page.evaluate(() => localStorage.getItem('zebra.time')), null);
   });
-  await page.reload();
-  await page.waitForSelector('[role=grid]');
-  assert.equal(await page.locator('.status-lost').count(), 0);
-  assert.equal(await page.locator('.cand[data-status=hidden]').count(), 0);
-  assert.equal(await page.locator('.clue[data-used=true]').count(), 0);
-  assert.equal(await page.evaluate(() => localStorage.getItem('zebra.moves')), null);
-  assert.equal(await page.evaluate(() => localStorage.getItem('zebra.time')), null);
 });
 
 test('switching failure setting on the same seed does not leak moves, marks, or time', async ({ page }) => {

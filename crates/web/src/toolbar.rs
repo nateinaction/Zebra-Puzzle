@@ -10,7 +10,7 @@ use crate::dom::{close_on_tab_focusout, focus_id, focus_soon, schedule_tab_exit}
 use crate::dom_ids;
 use crate::feedback::FeedbackButton;
 use crate::i18n::{html_lang, I18n};
-use crate::ui::bool_attr;
+use crate::ui::{bool_attr, boxed_ev, boxed_fn, say_text};
 
 const MENU_ITEMS: [&str; 4] = [
     dom_ids::MENU_NEW,
@@ -42,7 +42,7 @@ pub fn step_menu_item(current: &str, key: &str) -> Option<&'static str> {
 
 /// What the page is showing. The puzzle stays in place, hidden, while another
 /// screen is up, so coming back finds it as it was.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Screen {
     /// The puzzle, or the form that starts one.
     Play,
@@ -130,38 +130,38 @@ pub fn TopBar(
     view! {
         <header
             class="topbar"
-            on:keydown=move |ev: web_sys::KeyboardEvent| {
+            on:keydown=boxed_ev(Box::new(move |ev: web_sys::KeyboardEvent| {
                 if ev.key() == "Escape" && menu.get_untracked() {
                     ev.stop_propagation();
                     close();
                 }
-            }
+            }))
         >
             <button
                 type="button"
                 id=dom_ids::MENU_BUTTON
-                aria-label=move || i18n.say("menu-label", &[])
+                aria-label=say_text(i18n, "menu-label")
                 aria-controls=dom_ids::MENU
-                aria-expanded=move || bool_attr(menu.get())
-                on:click=move |_| {
+                aria-expanded=boxed_fn(Box::new(move || bool_attr(menu.get())))
+                on:click=boxed_ev(Box::new(move |_| {
                     if menu.get_untracked() {
                         menu.set(false);
                     } else {
                         menu.set(true);
                         focus_soon(dom_ids::MENU_NEW.to_string());
                     }
-                }
+                }))
             ></button>
-            <h1>{move || i18n.say("title", &[])}</h1>
+            <h1>{say_text(i18n, "title")}</h1>
             <FeedbackButton i18n open=feedback_open />
-            <Show when=move || menu.get()>
+            <Show when=boxed_fn(Box::new(move || menu.get()))>
                 // A tap anywhere else closes the menu.
-                <div class="menu-scrim" on:click=move |_| menu.set(false)></div>
+                <div class="menu-scrim" on:click=boxed_ev(Box::new(move |_| menu.set(false)))></div>
                 <nav
                     id=dom_ids::MENU
                     class="menu"
-                    aria-label=move || i18n.say("menu-label", &[])
-                    on:keydown=move |ev: web_sys::KeyboardEvent| {
+                    aria-label=say_text(i18n, "menu-label")
+                    on:keydown=boxed_ev(Box::new(move |ev: web_sys::KeyboardEvent| {
                         let key = ev.key();
                         if key == "Tab" {
                             schedule_tab_exit(menu_tabbing, "#menu", move || {
@@ -178,25 +178,30 @@ pub fn TopBar(
                             ev.prevent_default();
                             focus_id(target);
                         }
-                    }
-                    on:focusout=move |ev: web_sys::FocusEvent| {
+                    }))
+                    on:focusout=boxed_ev(Box::new(move |ev: web_sys::FocusEvent| {
                         close_on_tab_focusout(menu_tabbing, &ev, || {
                             let _ = menu.try_set(false);
                         });
-                    }
+                    }))
                 >
-                    <button type="button" id=dom_ids::MENU_NEW on:click=move |_| new_puzzle()>
-                        {move || i18n.say("new-puzzle", &[])}
+                    <button type="button" id=dom_ids::MENU_NEW on:click=boxed_ev(Box::new(move |_| new_puzzle()))>
+                        {say_text(i18n, "new-puzzle")}
                     </button>
-                    <button type="button" id=dom_ids::MENU_SETTINGS on:click=move |_| go(Screen::Settings)>
-                        {move || i18n.say("menu-settings", &[])}
-                    </button>
-                    <button type="button" id=dom_ids::MENU_DATA on:click=move |_| go(Screen::Data)>
-                        {move || i18n.say("data-heading", &[])}
-                    </button>
-                    <button type="button" id=dom_ids::MENU_HOWTO on:click=move |_| go(Screen::Help)>
-                        {move || i18n.say("help-open", &[])}
-                    </button>
+                    {[
+                        (dom_ids::MENU_SETTINGS, Screen::Settings, "menu-settings"),
+                        (dom_ids::MENU_DATA, Screen::Data, "data-heading"),
+                        (dom_ids::MENU_HOWTO, Screen::Help, "help-open"),
+                    ]
+                    .into_iter()
+                    .map(|(id, target, msg)| {
+                        view! {
+                            <button type="button" id=id on:click=boxed_ev(Box::new(move |_| go(target)))>
+                                {say_text(i18n, msg)}
+                            </button>
+                        }
+                    })
+                    .collect_view()}
                 </nav>
             </Show>
         </header>

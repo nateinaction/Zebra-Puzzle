@@ -4,6 +4,7 @@
 // Usage: node scripts/ci/parse-cargo.mjs <check-dir> <output-json> [summary-md]
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const ANSI_RE = /\u001b\[[0-9;?]*[ -/]*[@-~]/g;
 const MAX_DIAGNOSTICS = 50;
@@ -78,6 +79,24 @@ function stripAnsi(text) {
 function readOptionalText(filePath) {
   if (!filePath || !fs.existsSync(filePath)) return '';
   return fs.readFileSync(filePath, 'utf8');
+}
+
+function readOptionalDurationMs(filePath) {
+  if (!filePath || !fs.existsSync(filePath)) return null;
+  const raw = fs.readFileSync(filePath, 'utf8').trim();
+  if (!raw) return null;
+  const val = Number(raw);
+  return Number.isFinite(val) && val >= 0 ? Math.round(val) : null;
+}
+
+export function formatDurationMs(ms) {
+  if (ms === null || ms === undefined || !Number.isFinite(ms)) return '-';
+  const rounded = Math.max(0, Math.round(ms));
+  if (rounded < 1000) return `${rounded}ms`;
+  if (rounded < 60_000) return `${(rounded / 1000).toFixed(1)}s`;
+  const minutes = Math.floor(rounded / 60_000);
+  const seconds = Math.round((rounded % 60_000) / 1000);
+  return seconds === 60 ? `${minutes + 1}m 0s` : `${minutes}m ${seconds}s`;
 }
 
 function boundTail(text, limit = MAX_RAW_TAIL) {
@@ -304,13 +323,17 @@ function selectStepDefs(checkDir) {
   return present.length > 0 ? present : CORE_STEP_DEFS;
 }
 
-function renderMarkdown(report) {
+export function renderMarkdown(report) {
   const lines = ['### Rust check summary', ''];
-  lines.push('| Step | Status | Repro |');
-  lines.push('|---|---|---|');
+  if (report.totalDurationMs !== null && report.totalDurationMs !== undefined) {
+    lines.push(`Total step duration: ${formatDurationMs(report.totalDurationMs)}`, '');
+  }
+  lines.push('| Step | Status | Duration | Repro |');
+  lines.push('|---|---|---:|---|');
   for (const step of report.steps) {
     const repro = step.ok ? '-' : `\`${step.reproCommand}\``;
-    lines.push(`| ${step.label} | ${step.ok ? 'pass' : 'FAIL'} | ${repro} |`);
+    const duration = formatDurationMs(step.durationMs);
+    lines.push(`| ${step.label} | ${step.ok ? 'pass' : 'FAIL'} | ${duration} | ${repro} |`);
   }
   if (report.diagnostics.length > 0) {
     lines.push('', '#### Diagnostics', '');
@@ -354,69 +377,88 @@ function renderMarkdown(report) {
   return lines.join('\n');
 }
 
-const [checkDir, outputJson, summaryMd] = process.argv.slice(2);
-if (!checkDir || !outputJson) {
-  console.error('Usage: node scripts/ci/parse-cargo.mjs <check-dir> <output-json> [summary-md]');
-  process.exit(2);
-}
+export function parseCheckDir(checkDir) {
+  const stepDefs = selectStepDefs(checkDir);
+  const steps = [];
+  const diagnostics = [];
+  const seen = new Set();
+  const failedTests = [];
+  const rawFailures = [];
+  let durationSum = 0;
+  let hasDuration = false;
 
-const stepDefs = selectStepDefs(checkDir);
-const steps = [];
-const diagnostics = [];
-const seen = new Set();
-const failedTests = [];
-const rawFailures = [];
+  for (const def of stepDefs) {
+    const exitFile = path.join(checkDir, `${def.id}.exit`);
+    const exitCode = fs.existsSync(exitFile)
+      ? Number(fs.readFileSync(exitFile, 'utf8').trim())
+      : 1;
+    const ok = Number.isFinite(exitCode) && exitCode === 0;
+    const normalizedExit = Number.isFinite(exitCode) ? exitCode : 1;
+    const durationMs = readOptionalDurationMs(path.join(checkDir, `${def.id}.duration`));
+    if (durationMs !== null) {
+      hasDuration = true;
+      durationSum += durationMs;
+    }
 
-for (const def of stepDefs) {
-  const exitFile = path.join(checkDir, `${def.id}.exit`);
-  const exitCode = fs.existsSync(exitFile)
-    ? Number(fs.readFileSync(exitFile, 'utf8').trim())
-    : 1;
-  const ok = Number.isFinite(exitCode) && exitCode === 0;
-  const normalizedExit = Number.isFinite(exitCode) ? exitCode : 1;
-
-  steps.push({
-    id: def.id,
-    label: def.label,
-    ok,
-    exitCode: normalizedExit,
-    reproCommand: def.reproCommand,
-  });
-
-  const diagBefore = diagnostics.length;
-  const testsBefore = failedTests.length;
-
-  parseCompilerJson(path.join(checkDir, `${def.id}.jsonl`), def.id, diagnostics, seen);
-  if (def.kind === 'machete') {
-    parseMacheteLog(path.join(checkDir, `${def.id}.log`), def.id, diagnostics, seen);
-  } else if (def.kind === 'test') {
-    parseTestLog(path.join(checkDir, `${def.id}.log`), def.id, failedTests);
-  }
-
-  const extractedAny = diagnostics.length > diagBefore || failedTests.length > testsBefore;
-  if (!ok && !extractedAny) {
-    rawFailures.push({
-      step: def.id,
+    steps.push({
+      id: def.id,
       label: def.label,
+      ok,
       exitCode: normalizedExit,
+      durationMs,
       reproCommand: def.reproCommand,
-      tail: extractRawTail(checkDir, def.id),
     });
+
+    const diagBefore = diagnostics.length;
+    const testsBefore = failedTests.length;
+
+    parseCompilerJson(path.join(checkDir, `${def.id}.jsonl`), def.id, diagnostics, seen);
+    if (def.kind === 'machete') {
+      parseMacheteLog(path.join(checkDir, `${def.id}.log`), def.id, diagnostics, seen);
+    } else if (def.kind === 'test') {
+      parseTestLog(path.join(checkDir, `${def.id}.log`), def.id, failedTests);
+    }
+
+    const extractedAny = diagnostics.length > diagBefore || failedTests.length > testsBefore;
+    if (!ok && !extractedAny) {
+      rawFailures.push({
+        step: def.id,
+        label: def.label,
+        exitCode: normalizedExit,
+        reproCommand: def.reproCommand,
+        tail: extractRawTail(checkDir, def.id),
+      });
+    }
+  }
+
+  return {
+    ok: steps.every((s) => s.ok),
+    totalDurationMs: hasDuration ? durationSum : null,
+    steps,
+    diagnostics,
+    failedTests,
+    rawFailures,
+  };
+}
+
+function main() {
+  const [checkDir, outputJson, summaryMd] = process.argv.slice(2);
+  if (!checkDir || !outputJson) {
+    console.error('Usage: node scripts/ci/parse-cargo.mjs <check-dir> <output-json> [summary-md]');
+    process.exit(2);
+  }
+
+  const report = parseCheckDir(checkDir);
+
+  fs.mkdirSync(path.dirname(outputJson), { recursive: true });
+  fs.writeFileSync(outputJson, `${JSON.stringify(report, null, 2)}\n`);
+
+  if (summaryMd) {
+    fs.mkdirSync(path.dirname(summaryMd), { recursive: true });
+    fs.writeFileSync(summaryMd, renderMarkdown(report));
   }
 }
 
-const report = {
-  ok: steps.every((s) => s.ok),
-  steps,
-  diagnostics,
-  failedTests,
-  rawFailures,
-};
-
-fs.mkdirSync(path.dirname(outputJson), { recursive: true });
-fs.writeFileSync(outputJson, `${JSON.stringify(report, null, 2)}\n`);
-
-if (summaryMd) {
-  fs.mkdirSync(path.dirname(summaryMd), { recursive: true });
-  fs.writeFileSync(summaryMd, renderMarkdown(report));
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main();
 }

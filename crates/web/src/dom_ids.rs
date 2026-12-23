@@ -48,6 +48,18 @@ pub const FEEDBACK_CLOSE: &str = "feedback-close";
 pub const FEEDBACK_TITLE: &str = "feedback-title";
 /// Notes textarea inside the feedback dialog.
 pub const FEEDBACK_NOTES: &str = "feedback-notes";
+/// Collapsible summary trigger for opt-in diagnostics inside the feedback dialog.
+pub const FEEDBACK_DIAG_TOGGLE: &str = "feedback-diag-toggle";
+/// Opt-in checkbox controlling whether the puzzle seed appears in diagnostics.
+pub const FEEDBACK_DIAG_INCLUDE_SEED: &str = "feedback-diag-include-seed";
+/// Read-only preview textarea showing the exact diagnostic summary text.
+pub const FEEDBACK_DIAG_PREVIEW: &str = "feedback-diag-preview";
+/// Button copying the diagnostic summary text to the clipboard.
+pub const FEEDBACK_DIAG_COPY: &str = "feedback-diag-copy";
+/// Link downloading the diagnostic summary as a plain-text file.
+pub const FEEDBACK_DIAG_DOWNLOAD: &str = "feedback-diag-download";
+/// Live status message reporting diagnostic copy success or fallback instructions.
+pub const FEEDBACK_DIAG_STATUS: &str = "feedback-diag-status";
 
 /// New-puzzle action button inside the end-of-game status banner.
 pub const STATUS_NEW_PUZZLE: &str = "status-new-puzzle";
