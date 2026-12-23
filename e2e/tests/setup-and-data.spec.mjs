@@ -43,20 +43,25 @@ test('the setup form starts a puzzle with the chosen settings', async ({ page })
   assert.deepEqual(await page.locator('.clue .words').allTextContents(), first);
 });
 
-test('impossible settings show a readable message', async ({ page }) => {
-  await page.goto('/');
-  await page.getByRole('heading', { name: 'New puzzle' }).waitFor();
-  await page.fill('#categories', '2');
-  await page.getByRole('button', { name: 'Start' }).click();
-  await page.getByText('A board needs at least 3 categories.').waitFor();
-  await page.fill('#categories', '3');
-  await page.fill('#positions', '4');
-  await page.fill('#open', '40');
-  await page.getByRole('button', { name: 'Start' }).click();
-  await page.getByText(/At most \d+ open clues fit/).waitFor();
-  await page.fill('#open', '12');
-  await page.getByRole('button', { name: 'Start' }).click();
-  await page.getByText(/No puzzle with these settings/).waitFor();
+// Submitting an unsolvable board (open=12 on 3x4) intentionally logs tracing::warn!.
+test.describe(() => {
+  test.use({ allowConsoleWarnings: true });
+
+  test('impossible settings show a readable message', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('heading', { name: 'New puzzle' }).waitFor();
+    await page.fill('#categories', '2');
+    await page.getByRole('button', { name: 'Start' }).click();
+    await page.getByText('A board needs at least 3 categories.').waitFor();
+    await page.fill('#categories', '3');
+    await page.fill('#positions', '4');
+    await page.fill('#open', '40');
+    await page.getByRole('button', { name: 'Start' }).click();
+    await page.getByText(/At most \d+ open clues fit/).waitFor();
+    await page.fill('#open', '12');
+    await page.getByRole('button', { name: 'Start' }).click();
+    await page.getByText(/No puzzle with these settings/).waitFor();
+  });
 });
 
 test('finished puzzles are recorded in totals and move the starting default', async ({ page }) => {
@@ -266,17 +271,22 @@ test('export and import round trip, and a bad file changes nothing', async ({ pa
   assert.equal(await page.locator('#frozen').isChecked(), false);
 });
 
-test('play carries on when storage is blocked, and says so', async ({ page }) => {
-  await page.addInitScript(() => {
-    Object.defineProperty(window, 'localStorage', { get() { throw new Error('blocked'); } });
+// Throwing from localStorage getter intentionally logs theme-read console warnings.
+test.describe(() => {
+  test.use({ allowConsoleWarnings: true });
+
+  test('play carries on when storage is blocked, and says so', async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(window, 'localStorage', { get() { throw new Error('blocked'); } });
+    });
+    await page.goto('/');
+    await page.getByText(/not letting this page store data/).waitFor();
+    await page.goto(`/?${settings}&failure=warning`);
+    await page.waitForSelector('[role=grid]');
+    await page.getByText(/not letting this page store data/).waitFor();
+    await page.locator('[data-state=open] button.cand[data-status=candidate]').first().click();
+    await page.locator('#pop-primary').click();
   });
-  await page.goto('/');
-  await page.getByText(/not letting this page store data/).waitFor();
-  await page.goto(`/?${settings}&failure=warning`);
-  await page.waitForSelector('[role=grid]');
-  await page.getByText(/not letting this page store data/).waitFor();
-  await page.locator('[data-state=open] button.cand[data-status=candidate]').first().click();
-  await page.locator('#pop-primary').click();
 });
 
 test('export, wipe, then import brings everything back', async ({ page }) => {
@@ -302,18 +312,23 @@ test('export, wipe, then import brings everything back', async ({ page }) => {
   assert.match(await page.locator('#data').textContent(), /cannot reach files you exported/);
 });
 
-test('unreadable stored data falls back to the private defaults and says so', async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem('zebra.player', '{"format":"zebra-player-data","sections":'));
-  await page.goto('/');
-  await page.getByText(/Saved data could not be read/).waitFor();
-  await openDataPage(page);
-  assert.equal(await page.locator('#frozen').isChecked(), false);
-  // The only things stored are settings, never anything about the player.
-  assert.match(await page.locator('#data').textContent(), /Nothing is sent anywhere/);
-  await closeSettings(page);
-  await openSettings(page);
-  assert.equal(await page.locator('#sound-toggle').isChecked(), true);
-  await closeSettings(page);
+// Malformed zebra.player JSON intentionally logs theme-read and tracing::warn! messages.
+test.describe(() => {
+  test.use({ allowConsoleWarnings: true });
+
+  test('unreadable stored data falls back to the private defaults and says so', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('zebra.player', '{"format":"zebra-player-data","sections":'));
+    await page.goto('/');
+    await page.getByText(/Saved data could not be read/).waitFor();
+    await openDataPage(page);
+    assert.equal(await page.locator('#frozen').isChecked(), false);
+    // The only things stored are settings, never anything about the player.
+    assert.match(await page.locator('#data').textContent(), /Nothing is sent anywhere/);
+    await closeSettings(page);
+    await openSettings(page);
+    assert.equal(await page.locator('#sound-toggle').isChecked(), true);
+    await closeSettings(page);
+  });
 });
 
 test('the new-puzzle form starts from the values used last', async ({ page }) => {

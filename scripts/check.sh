@@ -102,6 +102,10 @@ log_msg() {
   fi
 }
 
+now_ms() {
+  node -e 'process.stdout.write(String(Date.now()))'
+}
+
 render_cargo_json() {
   local jsonl_file="$1"
   node -e '
@@ -128,14 +132,24 @@ run_json() {
   local jsonl_file="${out_dir}/${id}.jsonl"
   local stderr_file="${out_dir}/${id}.stderr"
   local status=0
+  local start_ms=0
+  local end_ms=0
+  local duration_ms=0
 
   log_msg "==> [${id}] $*"
+  start_ms="$(now_ms)"
   set +e
   "$@" >"${jsonl_file}" 2>"${stderr_file}"
   status=$?
   set -e
+  end_ms="$(now_ms)"
+  duration_ms=$((end_ms - start_ms))
+  if [ "${duration_ms}" -lt 0 ]; then
+    duration_ms=0
+  fi
 
   printf '%s\n' "${status}" > "${out_dir}/${id}.exit"
+  printf '%s\n' "${duration_ms}" > "${out_dir}/${id}.duration"
   if [ "${status}" -ne 0 ]; then
     failed=1
     if [ "${json_mode}" -eq 0 ]; then
@@ -152,8 +166,12 @@ run_log() {
   shift
   local log_file="${out_dir}/${id}.log"
   local status=0
+  local start_ms=0
+  local end_ms=0
+  local duration_ms=0
 
   log_msg "==> [${id}] $*"
+  start_ms="$(now_ms)"
   set +e
   if [ "${json_mode}" -eq 1 ]; then
     "$@" >"${log_file}" 2>&1
@@ -163,8 +181,14 @@ run_log() {
     status="${PIPESTATUS[0]}"
   fi
   set -e
+  end_ms="$(now_ms)"
+  duration_ms=$((end_ms - start_ms))
+  if [ "${duration_ms}" -lt 0 ]; then
+    duration_ms=0
+  fi
 
   printf '%s\n' "${status}" > "${out_dir}/${id}.exit"
+  printf '%s\n' "${duration_ms}" > "${out_dir}/${id}.duration"
   if [ "${status}" -ne 0 ]; then
     failed=1
   fi
@@ -172,7 +196,7 @@ run_log() {
 
 prepare_out_dir() {
   mkdir -p "${out_dir}"
-  rm -f "${out_dir}"/*.exit "${out_dir}"/*.log "${out_dir}"/*.jsonl "${out_dir}"/*.stderr
+  rm -f "${out_dir}"/*.exit "${out_dir}"/*.duration "${out_dir}"/*.log "${out_dir}"/*.jsonl "${out_dir}"/*.stderr
 }
 
 step_fmt() {
