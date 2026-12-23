@@ -9,7 +9,8 @@ use rand_chacha::ChaCha8Rng;
 
 use crate::clue::Clue;
 use crate::deduce::{
-    deduce_with_sink, filter_clue, narrow_with_sink, DeduceSink, NoStats, SweepCounter,
+    deduce_with_sink, filter_clue_dirty, narrow_dirty_with_sink, Candidates, DeduceSink, NoStats,
+    SweepCounter,
 };
 use crate::grid::{Board, Grid, Tile, MAX_DIMENSION};
 use crate::params::Params;
@@ -250,9 +251,9 @@ fn generate_with_sink<S: GenerateSink>(
             Puzzle::new(board, clues, solution.cells()).map_err(GenerateError::Unverified)?;
         // The deduction rules alone must reach the solution.
         let mut deduce_sink = S::Deduce::default();
-        let solved = deduce_with_sink(board, puzzle.clues(), &mut deduce_sink).to_grid();
+        let solved = deduce_with_sink(board, puzzle.clues(), &mut deduce_sink);
         sink.on_deduce(deduce_sink);
-        if solved.as_ref() == Some(puzzle.solution()) {
+        if candidates_match_grid(&solved, puzzle.solution()) {
             sink.on_finish(puzzle.clues());
             return Ok(puzzle);
         }
@@ -260,12 +261,33 @@ fn generate_with_sink<S: GenerateSink>(
     Err(GenerateError::NoPuzzleFound)
 }
 
+/// True when `candidates` has narrowed every tile to the exact single position
+/// held in the validated `grid`, equivalent to `candidates.to_grid().as_ref() == Some(grid)`
+/// without allocating a `Grid`.
+fn candidates_match_grid(candidates: &Candidates, grid: &Grid) -> bool {
+    grid.cells().iter().enumerate().all(|(c, row)| {
+        u8::try_from(c).is_ok_and(|category| {
+            row.iter().enumerate().all(|(p, &index)| {
+                u8::try_from(p).is_ok_and(|position| {
+                    1u8.checked_shl(u32::from(position))
+                        .is_some_and(|bit| candidates.mask(Tile { category, index }) == bit)
+                })
+            })
+        })
+    })
+}
+
 /// Rejection-samples a number in `0..n` from `next_u64`, without modulo bias
 /// in practice. Requires `n > 0`.
 fn sample_below(n: usize, mut next_u64: impl FnMut() -> u64) -> usize {
     let bound = n as u64;
-    let zone = u64::MAX - u64::MAX % bound;
     let mut draw = next_u64();
+    // Since `u64::MAX % bound < bound`, any `draw <= u64::MAX - bound` is
+    // strictly below `zone` without needing the first 64-bit remainder.
+    if draw <= u64::MAX - bound {
+        return usize::try_from(draw % bound).unwrap_or_default();
+    }
+    let zone = u64::MAX - u64::MAX % bound;
     for _ in 0..MAX_DRAWS {
         if draw < zone {
             break;
@@ -316,6 +338,7 @@ fn random_solution(board: Board, rng: &mut Rng) -> Option<Grid> {
     Grid::new(board, cells).ok()
 }
 
+#[cfg(test)]
 fn every_tile(board: Board) -> Vec<Tile> {
     (0..board.categories())
         .flat_map(|category| (0..board.positions()).map(move |index| Tile { category, index }))
@@ -323,17 +346,23 @@ fn every_tile(board: Board) -> Vec<Tile> {
 }
 
 /// Groups the solution's tiles by position (`0..positions`), one tile per
-/// category in each position slice.
-fn tiles_by_position(board: Board, solution: &Grid) -> Vec<Vec<Tile>> {
-    let cats = usize::from(board.categories());
-    let pos = usize::from(board.positions());
-    let mut by_pos = vec![Vec::with_capacity(cats); pos];
+/// category in each position slot, without heap allocation.
+fn tiles_by_position(solution: &Grid) -> [[Tile; MAX_DIM]; MAX_DIM] {
+    let mut by_pos = [[Tile {
+        category: 0,
+        index: 0,
+    }; MAX_DIM]; MAX_DIM];
     for (category, row) in solution.cells().iter().enumerate() {
         let Ok(category) = u8::try_from(category) else {
             continue;
         };
-        for (slot, &index) in by_pos.iter_mut().zip(row) {
-            slot.push(Tile { category, index });
+        for (pos, &index) in row.iter().enumerate() {
+            if let Some(slot) = by_pos
+                .get_mut(pos)
+                .and_then(|col| col.get_mut(usize::from(category)))
+            {
+                *slot = Tile { category, index };
+            }
         }
     }
     by_pos
@@ -350,12 +379,14 @@ struct ClueBuckets {
 /// Builds every non-Open clue satisfied by `solution` in `O(C^3 P)` time by
 /// grouping tiles by position first.
 fn true_clue_buckets(board: Board, solution: &Grid) -> ClueBuckets {
-    let by_pos = tiles_by_position(board, solution);
+    let by_pos = tiles_by_position(solution);
     let c = usize::from(board.categories());
     let p = usize::from(board.positions());
+    let cols = by_pos.get(..p).unwrap_or_default();
 
     let mut vertical = Vec::with_capacity(p * c * c.saturating_sub(1) / 2);
-    for col in &by_pos {
+    for col in cols {
+        let col = col.get(..c).unwrap_or_default();
         for (i, &a) in col.iter().enumerate() {
             for &b in col.iter().skip(i + 1) {
                 vertical.push(Clue::Vertical(a, b));
@@ -364,8 +395,10 @@ fn true_clue_buckets(board: Board, solution: &Grid) -> ClueBuckets {
     }
 
     let mut near = Vec::with_capacity(p.saturating_sub(1) * c * c);
-    for pair in by_pos.windows(2) {
-        if let [left, right] = pair {
+    for pair in cols.windows(2) {
+        if let [left_col, right_col] = pair {
+            let left = left_col.get(..c).unwrap_or_default();
+            let right = right_col.get(..c).unwrap_or_default();
             for &a in left {
                 for &b in right {
                     near.push(Clue::Near(a, b));
@@ -375,10 +408,12 @@ fn true_clue_buckets(board: Board, solution: &Grid) -> ClueBuckets {
     }
 
     let mut directional = Vec::with_capacity(p * p.saturating_sub(1) / 2 * c * c);
-    for (i, left_col) in by_pos.iter().enumerate() {
-        for right_col in by_pos.iter().skip(i + 1) {
-            for &left in left_col {
-                for &right in right_col {
+    for (i, left_col) in cols.iter().enumerate() {
+        let left_slice = left_col.get(..c).unwrap_or_default();
+        for right_col in cols.iter().skip(i + 1) {
+            let right_slice = right_col.get(..c).unwrap_or_default();
+            for &left in left_slice {
+                for &right in right_slice {
                     directional.push(Clue::Directional { left, right });
                 }
             }
@@ -386,11 +421,14 @@ fn true_clue_buckets(board: Board, solution: &Grid) -> ClueBuckets {
     }
 
     let mut between = Vec::with_capacity(p.saturating_sub(2) * c * c * c);
-    for triple in by_pos.windows(3) {
+    for triple in cols.windows(3) {
         if let [left_col, mid_col, right_col] = triple {
-            for &middle in mid_col {
-                for &a in left_col {
-                    for &b in right_col {
+            let left_slice = left_col.get(..c).unwrap_or_default();
+            let mid_slice = mid_col.get(..c).unwrap_or_default();
+            let right_slice = right_col.get(..c).unwrap_or_default();
+            for &middle in mid_slice {
+                for &a in left_slice {
+                    for &b in right_slice {
                         between.push(Clue::Between { middle, a, b });
                     }
                 }
@@ -419,10 +457,17 @@ pub(crate) fn true_clues(board: Board, solution: &Grid) -> Vec<Clue> {
         .collect()
 }
 
-/// Shuffles each clue-kind bucket independently, then interleaves them
-/// round-robin in a shuffled kind order so all four relational kinds get fair
-/// representation on larger boards.
-fn balanced_pool(board: Board, solution: &Grid, rng: &mut Rng) -> Vec<Clue> {
+/// Shuffled per-kind clue buckets with their round-robin visit order, avoiding
+/// materializing a full interleaved copy when `grow` only inspects a prefix.
+struct BalancedPool {
+    buckets: [Vec<Clue>; 4],
+    order: [usize; 4],
+    total: usize,
+}
+
+/// Shuffles each clue-kind bucket independently and picks a shuffled kind
+/// order so all four relational kinds get fair representation on larger boards.
+fn balanced_pool(board: Board, solution: &Grid, rng: &mut Rng) -> BalancedPool {
     let ClueBuckets {
         vertical,
         near,
@@ -436,32 +481,11 @@ fn balanced_pool(board: Board, solution: &Grid, rng: &mut Rng) -> Vec<Clue> {
     }
     let mut order = [0usize, 1, 2, 3];
     rng.shuffle(&mut order);
-
-    let rounds = buckets
-        .iter()
-        .zip(KIND_WEIGHTS)
-        .map(|(bucket, weight)| bucket.len().div_ceil(weight))
-        .max()
-        .unwrap_or(0);
-    let mut cursors = [0usize; 4];
-    let mut pool = Vec::with_capacity(total);
-    for _ in 0..rounds {
-        for &kind in &order {
-            let Some(bucket) = buckets.get(kind) else {
-                continue;
-            };
-            let Some(cursor) = cursors.get_mut(kind) else {
-                continue;
-            };
-            let weight = KIND_WEIGHTS.get(kind).copied().unwrap_or(1);
-            let end = (*cursor + weight).min(bucket.len());
-            if let Some(slice) = bucket.get(*cursor..end) {
-                pool.extend_from_slice(slice);
-                *cursor = end;
-            }
-        }
+    BalancedPool {
+        buckets,
+        order,
+        total,
     }
-    pool
 }
 
 /// Randomises the two interchangeable tiles of a symmetric clue so earlier
@@ -501,15 +525,17 @@ fn open_clue(solution: &Grid, tile: Tile) -> Option<Clue> {
 }
 
 /// Picks `count` Open clues from cells not already open and not in `excluded`,
-/// keeping every category strictly below `positions` Open clues.
-fn pick_opens(
+/// keeping every category strictly below `positions` Open clues, appending the
+/// picked clues to `out`. Returns the number of clues added.
+fn pick_opens_into(
     board: Board,
     solution: &Grid,
     taken: &[Clue],
     excluded: TileSet,
     count: usize,
     rng: &mut Rng,
-) -> Vec<Clue> {
+    out: &mut Vec<Clue>,
+) -> usize {
     let max_per_category = usize::from(board.positions()).saturating_sub(1);
     let mut cat_counts = [0usize; MAX_DIM];
     let mut open_tiles = TileSet::default();
@@ -521,13 +547,28 @@ fn pick_opens(
             }
         }
     }
-    let mut tiles = every_tile(board);
-    tiles.retain(|&t| !open_tiles.contains(t) && !excluded.contains(t));
-    rng.shuffle(&mut tiles);
+    let mut tile_buf = [Tile {
+        category: 0,
+        index: 0,
+    }; MAX_DIM * MAX_DIM];
+    let mut tile_len = 0usize;
+    for category in 0..board.categories() {
+        for index in 0..board.positions() {
+            let tile = Tile { category, index };
+            if !open_tiles.contains(tile) && !excluded.contains(tile) {
+                if let Some(slot) = tile_buf.get_mut(tile_len) {
+                    *slot = tile;
+                    tile_len += 1;
+                }
+            }
+        }
+    }
+    let tiles = tile_buf.get_mut(..tile_len).unwrap_or_default();
+    rng.shuffle(tiles);
 
-    let mut chosen = Vec::with_capacity(count);
-    for tile in tiles {
-        if chosen.len() == count {
+    let mut added = 0usize;
+    for &tile in tiles.iter() {
+        if added == count {
             break;
         }
         let Some(slot) = cat_counts.get_mut(usize::from(tile.category)) else {
@@ -538,10 +579,19 @@ fn pick_opens(
         }
         if let Some(clue) = open_clue(solution, tile) {
             *slot += 1;
-            chosen.push(clue);
+            out.push(clue);
+            added += 1;
         }
     }
-    chosen
+    added
+}
+
+/// Reusable scratch buffers for `prune` across top-up rounds.
+#[derive(Default)]
+struct PruneScratch {
+    opens: Vec<Clue>,
+    order: Vec<Clue>,
+    fixed: Vec<Clue>,
 }
 
 fn open_count(clues: &[Clue]) -> usize {
@@ -577,25 +627,35 @@ fn build_clues_with_sink<S: GenerateSink>(
         return None;
     }
 
-    let mut clues = pick_opens(board, solution, &[], TileSet::default(), open, rng);
-    if clues.len() < open {
+    let mut clues = Vec::with_capacity(open);
+    let picked = pick_opens_into(
+        board,
+        solution,
+        &[],
+        TileSet::default(),
+        open,
+        rng,
+        &mut clues,
+    );
+    if picked < open {
         return None;
     }
     let pool = balanced_pool(board, solution, rng);
-    sink.on_pool(pool.len());
+    sink.on_pool(pool.total);
     clues = grow(board, clues, &pool, sink)?;
     sink.on_grown(clues.len());
 
     let mut excluded = TileSet::default();
+    let mut scratch = PruneScratch::default();
     for _ in 0..MAX_ROUNDS {
         sink.on_round();
-        let mut before_opens = Vec::with_capacity(open);
+        let mut before_opens = TileSet::default();
         for clue in &clues {
             if let Clue::Open { tile, .. } = *clue {
-                before_opens.push(tile);
+                before_opens.insert(tile);
             }
         }
-        clues = prune(board, clues, rng, sink);
+        prune(board, &mut clues, rng, sink, &mut scratch);
         let have = open_count(&clues);
         if have == open {
             for clue in &mut clues {
@@ -609,17 +669,28 @@ fn build_clues_with_sink<S: GenerateSink>(
                 after_opens.insert(tile);
             }
         }
-        for tile in before_opens {
-            if !after_opens.contains(tile) {
-                excluded.insert(tile);
-            }
+        for (ex, (before, after)) in excluded
+            .0
+            .iter_mut()
+            .zip(before_opens.0.iter().zip(&after_opens.0))
+        {
+            *ex |= *before & !*after;
         }
         let needed = open - have;
-        let more = pick_opens(board, solution, &clues, excluded, needed, rng);
-        if more.len() < needed {
+        scratch.opens.clear();
+        let added = pick_opens_into(
+            board,
+            solution,
+            &clues,
+            excluded,
+            needed,
+            rng,
+            &mut scratch.opens,
+        );
+        if added < needed {
             return None;
         }
-        clues.extend(more);
+        clues.extend_from_slice(&scratch.opens);
     }
     None
 }
@@ -628,27 +699,120 @@ fn build_clues_with_sink<S: GenerateSink>(
 fn grow<S: GenerateSink>(
     board: Board,
     start: Vec<Clue>,
-    pool: &[Clue],
+    pool: &BalancedPool,
     sink: &mut S,
 ) -> Option<Vec<Clue>> {
     let mut clues = start;
     let mut init_sink = S::Deduce::default();
     let mut state = deduce_with_sink(board, &clues, &mut init_sink);
     sink.on_deduce(init_sink);
-    for clue in pool {
-        if state.is_solved() {
-            break;
+    if state.is_solved() {
+        return Some(clues);
+    }
+
+    let rounds = pool
+        .buckets
+        .iter()
+        .zip(KIND_WEIGHTS)
+        .map(|(bucket, weight)| bucket.len().div_ceil(weight))
+        .max()
+        .unwrap_or(0);
+    let mut cursors = [0usize; 4];
+    for _ in 0..rounds {
+        for &kind in &pool.order {
+            let Some(bucket) = pool.buckets.get(kind) else {
+                continue;
+            };
+            let Some(cursor) = cursors.get_mut(kind) else {
+                continue;
+            };
+            let weight = KIND_WEIGHTS.get(kind).copied().unwrap_or(1);
+            let end = (*cursor + weight).min(bucket.len());
+            let slice = bucket.get(*cursor..end).unwrap_or_default();
+            *cursor = end;
+            for &clue in slice {
+                let mut next = state;
+                let dirty = filter_clue_dirty(&mut next, clue);
+                if dirty == 0 {
+                    continue;
+                }
+                clues.push(clue);
+                let mut step_sink = S::Deduce::default();
+                state = narrow_dirty_with_sink(next, &clues, dirty, false, &mut step_sink);
+                sink.on_deduce(step_sink);
+                if state.is_solved() {
+                    return Some(clues);
+                }
+            }
         }
-        let mut next = state;
-        if !filter_clue(&mut next, *clue) {
-            continue;
-        }
-        clues.push(*clue);
-        let mut step_sink = S::Deduce::default();
-        state = narrow_with_sink(next, &clues, &mut step_sink);
-        sink.on_deduce(step_sink);
     }
     state.is_solved().then_some(clues)
+}
+
+/// Advances `state` (already a fixed point of `fixed[..base_len]`) after
+/// appending `fixed[base_len..]` to `fixed`.
+fn advance_state<S: GenerateSink>(
+    mut state: Candidates,
+    fixed: &[Clue],
+    base_len: usize,
+    sink: &mut S,
+) -> Candidates {
+    let added = fixed.get(base_len..).unwrap_or_default();
+    let mut dirty = 0u64;
+    for &clue in added {
+        dirty |= filter_clue_dirty(&mut state, clue);
+    }
+    if dirty == 0 {
+        return state;
+    }
+    let mut step_sink = S::Deduce::default();
+    let next = narrow_dirty_with_sink(state, fixed, dirty, false, &mut step_sink);
+    sink.on_deduce(step_sink);
+    next
+}
+
+/// Divide-and-conquer exact greedy removal pass over `rem`.
+///
+/// Invariant: `state` is the deduction fixed point of `fixed`, which holds all
+/// already-kept prefix clues plus all not-yet-visited suffix clues. Appends the
+/// exact greedy left-to-right kept subset of `rem` (in original order) to
+/// `kept`, and restores `fixed` to its length on entry.
+fn prune_range<S: GenerateSink>(
+    state: Candidates,
+    rem: &[Clue],
+    fixed: &mut Vec<Clue>,
+    kept: &mut Vec<Clue>,
+    sink: &mut S,
+) {
+    if rem.is_empty() || state.is_solved() {
+        return;
+    }
+    if let [only] = rem {
+        // Every clue except `only` is in `fixed` and `state` is not solved,
+        // so `only` is strictly necessary.
+        kept.push(*only);
+        return;
+    }
+    let mid = rem.len() / 2;
+    let (left, right) = rem.split_at(mid);
+
+    let base_len = fixed.len();
+    fixed.extend_from_slice(right);
+    let state_with_right = advance_state(state, fixed, base_len, sink);
+    let kept_before_left = kept.len();
+    prune_range(state_with_right, left, fixed, kept, sink);
+    fixed.truncate(base_len);
+
+    let state_with_left = if kept.len() == kept_before_left {
+        state
+    } else {
+        if let Some(kept_left) = kept.get(kept_before_left..) {
+            fixed.extend_from_slice(kept_left);
+        }
+        advance_state(state, fixed, base_len, sink)
+    };
+    prune_range(state_with_left, right, fixed, kept, sink);
+    fixed.truncate(base_len);
 }
 
 /// One greedy removal pass in seeded order: a clue goes if the rest still
@@ -656,27 +820,28 @@ fn grow<S: GenerateSink>(
 /// and later removals only make that truer, so the result is irredundant.
 fn prune<S: GenerateSink>(
     board: Board,
-    clues: Vec<Clue>,
+    clues: &mut Vec<Clue>,
     rng: &mut Rng,
     sink: &mut S,
-) -> Vec<Clue> {
-    let (mut opens, mut others): (Vec<Clue>, Vec<Clue>) = clues
-        .into_iter()
-        .partition(|c| matches!(c, Clue::Open { .. }));
-    rng.shuffle(&mut others);
-    rng.shuffle(&mut opens);
-    let order: Vec<Clue> = others.into_iter().chain(opens).collect();
-    let mut kept = order.clone();
-    for clue in &order {
-        let without: Vec<Clue> = kept.iter().copied().filter(|c| c != clue).collect();
-        let mut step_sink = S::Deduce::default();
-        let solved = deduce_with_sink(board, &without, &mut step_sink).is_solved();
-        sink.on_deduce(step_sink);
-        if solved {
-            kept = without;
+    scratch: &mut PruneScratch,
+) {
+    scratch.opens.clear();
+    scratch.order.clear();
+    for &clue in clues.iter() {
+        if matches!(clue, Clue::Open { .. }) {
+            scratch.opens.push(clue);
+        } else {
+            scratch.order.push(clue);
         }
     }
-    kept
+    rng.shuffle(&mut scratch.order);
+    rng.shuffle(&mut scratch.opens);
+    scratch.order.extend_from_slice(&scratch.opens);
+
+    clues.clear();
+    scratch.fixed.clear();
+    let initial = Candidates::new(board);
+    prune_range(initial, &scratch.order, &mut scratch.fixed, clues, sink);
 }
 
 #[cfg(test)]

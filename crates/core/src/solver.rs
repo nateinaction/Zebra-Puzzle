@@ -1,10 +1,15 @@
 //! An independent brute-force solver that counts solutions.
 //!
 //! It shares no code with the deduction rules: it tries every arrangement,
-//! one category at a time, and drops a branch as soon as a clue fails.
+//! assigning tiles in order with an in-place permutation stack, and drops a
+//! branch as soon as a clue whose tiles are all placed fails.
 
 use crate::clue::Clue;
-use crate::grid::{place, Board};
+use crate::grid::{Board, Tile, MAX_DIMENSION};
+
+const MAX_DIM: usize = MAX_DIMENSION as usize;
+const MAX_SLOTS: usize = MAX_DIM * MAX_DIM;
+const INLINE_CLUES: usize = 64;
 
 /// Why the solver refused to run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -13,10 +18,80 @@ pub enum SolveError {
     IllFormedClue(usize),
 }
 
+/// Linear slot index (`category * MAX_DIM + index`) of a tile.
+#[inline]
+fn tile_slot(tile: Tile) -> usize {
+    usize::from(tile.category) * MAX_DIM + usize::from(tile.index)
+}
+
+/// The latest tile slot mentioned by `clue`, i.e. the exact step at which
+/// every tile of `clue` becomes placed.
+fn trigger_slot(clue: Clue) -> usize {
+    match clue {
+        Clue::Open { tile, .. } => tile_slot(tile),
+        Clue::Near(a, b) | Clue::Vertical(a, b) | Clue::Directional { left: a, right: b } => {
+            tile_slot(a).max(tile_slot(b))
+        }
+        Clue::Between { middle, a, b } => tile_slot(middle).max(tile_slot(a)).max(tile_slot(b)),
+    }
+}
+
 struct Search<'a> {
-    board: Board,
+    cats: usize,
+    pos: usize,
     clues: &'a [Clue],
-    perms: &'a [Vec<u8>],
+    offsets: [usize; MAX_SLOTS + 1],
+}
+
+impl<'a> Search<'a> {
+    fn new(board: Board, clues: &[Clue], dest: &'a mut [Clue]) -> Self {
+        let mut counts = [0usize; MAX_SLOTS];
+        for &clue in clues {
+            let slot = trigger_slot(clue);
+            if let Some(count) = counts.get_mut(slot) {
+                *count += 1;
+            }
+        }
+        let mut offsets = [0usize; MAX_SLOTS + 1];
+        let mut running = 0usize;
+        for (slot, &count) in counts.iter().enumerate() {
+            if let Some(out) = offsets.get_mut(slot) {
+                *out = running;
+            }
+            running += count;
+        }
+        if let Some(last) = offsets.get_mut(MAX_SLOTS) {
+            *last = running;
+        }
+
+        let mut write_pos = [0usize; MAX_SLOTS];
+        for (dst, &src) in write_pos.iter_mut().zip(&offsets) {
+            *dst = src;
+        }
+        for &clue in clues {
+            let slot = trigger_slot(clue);
+            if let Some(cursor) = write_pos.get_mut(slot) {
+                if let Some(target) = dest.get_mut(*cursor) {
+                    *target = clue;
+                    *cursor += 1;
+                }
+            }
+        }
+
+        Self {
+            cats: usize::from(board.categories()),
+            pos: usize::from(board.positions()),
+            clues: dest,
+            offsets,
+        }
+    }
+
+    #[inline]
+    fn clues_at(&self, slot: usize) -> &[Clue] {
+        let start = self.offsets.get(slot).copied().unwrap_or(0);
+        let end = self.offsets.get(slot + 1).copied().unwrap_or(start);
+        self.clues.get(start..end).unwrap_or_default()
+    }
 }
 
 /// Counts the boards that satisfy every clue, stopping at `limit`.
@@ -30,45 +105,87 @@ pub fn count_solutions(board: Board, clues: &[Clue], limit: u64) -> Result<u64, 
     if limit == 0 {
         return Ok(0);
     }
-    let perms = permutations(board.positions());
-    let search = Search {
-        board,
-        clues,
-        perms: &perms,
+    let placeholder = Clue::Open {
+        tile: Tile {
+            category: 0,
+            index: 0,
+        },
+        position: 0,
     };
-    Ok(extend(&search, &[], limit))
+    let mut inline_buf = [placeholder; INLINE_CLUES];
+    let mut heap_buf = Vec::new();
+    let dest: &mut [Clue] = if clues.len() <= INLINE_CLUES {
+        inline_buf.get_mut(..clues.len()).unwrap_or_default()
+    } else {
+        heap_buf.resize(clues.len(), placeholder);
+        &mut heap_buf
+    };
+    let search = Search::new(board, clues, dest);
+    // `pos_of[category][tile_index]` holds the assigned position of that tile.
+    // Initializing each row to `0..positions` and swapping in place visits
+    // every permutation of `0..positions` (a bijection with cell permutations)
+    // with zero heap allocation and O(1) tile position lookup.
+    let mut pos_of = [[0u8; MAX_DIM]; MAX_DIM];
+    for row in pos_of.iter_mut().take(search.cats) {
+        for (i, slot) in row.iter_mut().take(search.pos).enumerate() {
+            *slot = u8::try_from(i).unwrap_or(0);
+        }
+    }
+    Ok(extend(&search, &mut pos_of, 0, 0, limit))
 }
 
-fn extend(search: &Search, rows: &[Vec<u8>], limit: u64) -> u64 {
+fn extend(
+    search: &Search,
+    pos_of: &mut [[u8; MAX_DIM]; MAX_DIM],
+    cat: usize,
+    tile_idx: usize,
+    limit: u64,
+) -> u64 {
     if limit == 0 {
         return 0;
     }
-    if rows.len() == usize::from(search.board.categories()) {
+    if cat == search.cats {
         return 1;
     }
-    let mut found = 0;
-    for perm in search.perms {
+    let (next_cat, next_tile) = if tile_idx + 1 == search.pos {
+        (cat + 1, 0)
+    } else {
+        (cat, tile_idx + 1)
+    };
+    let slot = cat * MAX_DIM + tile_idx;
+    let slot_clues = search.clues_at(slot);
+    let mut found = 0u64;
+    for j in tile_idx..search.pos {
         if found >= limit {
             break;
         }
-        let mut next = rows.to_vec();
-        next.push(perm.clone());
-        if consistent(search.clues, &next) {
-            found += extend(search, &next, limit - found);
+        if let Some(row) = pos_of.get_mut(cat) {
+            row.swap(tile_idx, j);
+        }
+        let ok = if slot_clues.is_empty() {
+            true
+        } else {
+            let place = |t: Tile| {
+                pos_of
+                    .get(usize::from(t.category))
+                    .and_then(|row| row.get(usize::from(t.index)))
+                    .copied()
+            };
+            slot_clues.iter().all(|c| c.eval(place) == Some(true))
+        };
+        if ok {
+            found += extend(search, pos_of, next_cat, next_tile, limit - found);
+        }
+        if let Some(row) = pos_of.get_mut(cat) {
+            row.swap(tile_idx, j);
         }
     }
     found
 }
 
-/// No clue is already broken by the rows placed so far.
-fn consistent(clues: &[Clue], rows: &[Vec<u8>]) -> bool {
-    clues
-        .iter()
-        .all(|c| c.eval(|t| place(rows, t)) != Some(false))
-}
-
 /// Every ordering of `0..n`. The recursion depth is `n`, at most the
 /// board's dimension limit.
+#[cfg(test)]
 pub(crate) fn permutations(n: u8) -> Vec<Vec<u8>> {
     fn go(rest: &[u8]) -> Vec<Vec<u8>> {
         if rest.is_empty() {
