@@ -280,11 +280,14 @@ fn Game(
         families,
     } = setup;
     let puzzle_id = StoredValue::new(session::puzzle_id(&config));
-    let web_session = puzzle_id.with_value(|id| session::load_or_fresh(play, id));
+    let restored = puzzle_id.with_value(|id| session::load_or_fresh(play, id));
+    let web_session = restored.session;
     let finished_on_load = web_session.status() != Status::InProgress;
     let initial_play = web_session.play().clone();
     let initial_can_undo = web_session.can_undo();
     let initial_failed = web_session.last_failed_at();
+    let initial_warned = web_session.warned();
+    let initial_marks = restored.marks;
     let session = StoredValue::new(web_session);
     let save_steps = move || {
         let encoded = session.with_value(session::WebSession::encode);
@@ -303,7 +306,7 @@ fn Game(
     });
     let toaster = Toaster::new();
     let announcer = Announcer::new();
-    let warned = RwSignal::new(false);
+    let warned = RwSignal::new(initial_warned);
     let on_screen = Memo::new(move |_| screen.get() == Screen::Play);
     let elapsed = session::attach_hooks(
         session::SessionHooks {
@@ -322,10 +325,7 @@ fn Game(
         move || session.with_value(session::WebSession::has_steps),
     );
 
-    let clues_used = RwSignal::new(storage::load_marks(
-        &puzzle_id.get_value(),
-        view.with_untracked(|v| v.clues.len()),
-    ));
+    let clues_used = RwSignal::new(initial_marks);
     Effect::new(move |_| {
         clues_used.with(|marks| puzzle_id.with_value(|id| storage::save_marks(id, marks)));
     });
@@ -504,6 +504,8 @@ fn Game(
             play.set(session.with_value(|s| s.play().clone()));
             save_steps();
             can_undo.set(session.with_value(session::WebSession::can_undo));
+        } else if matches!(step.outcome, Outcome::Warning { .. }) {
+            save_steps();
         }
         report_outcome(step.action, step.outcome, false);
         for forced in &step.forced {

@@ -100,6 +100,34 @@ test('an aided win does not lower the default', async ({ page }) => {
   assert.equal(await page.inputValue('#open'), '3');
 });
 
+test('an aided win still does not lower the default after a reload', async ({ page }) => {
+  const rows = await loseAndRead(page); // a loss raises the 3x4 default from 2 to 3
+  await page.goto(`/?${settings}&failure=warning`);
+  await page.waitForSelector('[role=grid]');
+  // Trigger a warning, then reload before solving so warned must survive storage.
+  const first = page.locator('[data-state=open]').first();
+  const [, r0, c0] = (await first.getAttribute('id')).split('-').map(Number);
+  await first.locator(`button[aria-label^="${rows[r0].find((_, i) => i !== c0)},"]`).click();
+  await page.locator('#pop-primary').click();
+  await page.locator('.toast.warn').waitFor();
+  await page.reload();
+  await page.waitForSelector('[role=grid]');
+  for (let r = 0; r < 3; r++) {
+    for (let c = 0; c < 4; c++) {
+      const cell = page.locator(`#cell-${r}-${c}`);
+      if ((await cell.getAttribute('data-state')) !== 'open') continue;
+      await cell.locator(`button[aria-label^="${rows[r][c]},"]`).click();
+      await page.locator('#pop-primary').click();
+    }
+  }
+  await page.getByText('You solved it.').first().waitFor();
+  await openData(page);
+  await closeSettings(page);
+  await page.fill('#categories', '3');
+  await page.fill('#positions', '4');
+  assert.equal(await page.inputValue('#open'), '3');
+});
+
 test('the clue view is remembered', async ({ page }) => {
   await page.goto(`/?${settings}`);
   await page.waitForSelector('.clue');
