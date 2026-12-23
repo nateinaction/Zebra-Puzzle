@@ -4,6 +4,22 @@
 (() => {
   'use strict';
 
+  const perfMark = (name) => {
+    try {
+      performance.mark(name);
+    } catch {
+      // User Timing may be unavailable in restricted contexts.
+    }
+  };
+  const perfMeasure = (name, start, end) => {
+    try {
+      performance.measure(name, start, end);
+    } catch {
+      // Ignore if User Timing is unavailable or a mark is missing.
+    }
+  };
+  perfMark('zebra:boot-start');
+
   const root = document.documentElement;
   // Marks that scripting is active so the initial loading message shows while
   // WebAssembly boots, while staying hidden if JavaScript is disabled.
@@ -32,7 +48,10 @@
   const wasmUrl = new URL('./zebra-web_bg.wasm', base).href;
   const swUrl = new URL('./sw.js', base).href;
 
-  const moduleReady = import(moduleUrl);
+  const moduleReady = import(moduleUrl).then((mod) => {
+    perfMark('zebra:module-ready');
+    return mod;
+  });
   const domReady =
     document.readyState === 'loading'
       ? new Promise((resolve) => {
@@ -45,8 +64,17 @@
   };
 
   Promise.all([moduleReady, domReady])
-    .then(([{ default: init }]) => init({ module_or_path: wasmUrl }))
-    .then(clearLoading)
+    .then(([{ default: init }]) => {
+      perfMark('zebra:wasm-init-start');
+      return init({ module_or_path: wasmUrl });
+    })
+    .then(() => {
+      perfMark('zebra:wasm-ready');
+      perfMeasure('zebra:module-load', 'zebra:boot-start', 'zebra:module-ready');
+      perfMeasure('zebra:wasm-init', 'zebra:wasm-init-start', 'zebra:wasm-ready');
+      perfMeasure('zebra:boot', 'zebra:boot-start', 'zebra:wasm-ready');
+      clearLoading();
+    })
     .catch((error) => {
       console.error('zebra: game could not start:', error);
       domReady.then(() => {

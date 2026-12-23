@@ -16,6 +16,7 @@ pub mod game;
 pub mod i18n;
 pub mod log;
 pub mod pager;
+pub mod perf;
 pub mod session;
 pub mod settings;
 pub mod setup;
