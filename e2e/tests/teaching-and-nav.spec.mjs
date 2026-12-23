@@ -149,9 +149,10 @@ test('the title sits beside the menu on every page, and other pages name themsel
 test('a feedback button at the top right opens notes that persist across reloads', async ({ page }) => {
   await page.goto(`/?${settings}&failure=warning`);
   await page.waitForSelector('[role=grid]');
-  const vp = page.viewportSize();
+  // In landscape the clue rail stands to the right of the top bar.
+  const bar = await page.locator('.topbar').boundingBox();
   const b = await page.locator('#feedback-button').boundingBox();
-  assert.ok(b.x + b.width > vp.width - 40 && b.y < 40, `top right, got ${b.x},${b.y}`);
+  assert.ok(b.x + b.width > bar.x + bar.width - 40 && b.y < 40, `top right, got ${b.x},${b.y}`);
   assert.ok(b.height >= 44, 'a touch-sized target');
   await page.locator('#feedback-button').click();
   await page.waitForFunction(() => document.activeElement?.id === 'feedback-notes');
