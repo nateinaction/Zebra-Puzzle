@@ -54,10 +54,12 @@ write replaces the last) so that a reload does not lose the puzzle in front of
 the player:
 
 - `zebra.marks`: `<puzzle id>|<one 0 or 1 per clue>`, the clues crossed out.
-- `zebra.moves`: `<puzzle id>|<steps>`, each step four characters. A move is a
-  kind (`C` choose, `H` hide, `R` restore, `X` clear), then category, position
-  and tile in base 36. A clue hidden (`K`) or shown again (`S`) is followed by
-  the clue's index as three digits; undo needs these in order with the moves.
+- `zebra.moves`: `<puzzle id>|[!]<steps>`, with an optional leading `!` when a
+  warning has been shown during the puzzle (so reloading cannot turn an aided
+  win into an unaided win), followed by four-character steps. A move is a kind
+  (`C` choose, `H` hide, `R` restore, `X` clear), then category, position and
+  tile in base 36. A clue hidden (`K`) or shown again (`S`) is followed by the
+  clue's index as three digits; undo needs these in order with the moves.
 - `zebra.time`: `<puzzle id>|<seconds>`, the time spent so far. It exists only
   while the timer is on.
 
@@ -68,8 +70,11 @@ Two more entries hold local page state:
   form values used last (`open` is empty when the player left the default;
   `failure` is `warning`, `loss` or `quiet`).
 
-The puzzle id is the board size, open clues, generator version and seed. On load
-the moves are replayed through the core. If it refuses any move, or a step names a clue that
-does not exist, the whole
-record is dropped and the puzzle starts fresh. A puzzle that was won or lost
-comes back won or lost, and is not recorded a second time.
+The puzzle id is `<categories>x<positions>/<open>/<failure>/v<version>/<seed>`:
+the board size, open clues, failure setting, generator version and seed, so
+progress saved under one failure setting never replays under another. On load
+the moves are replayed through the core. If it refuses any move, a step names a
+clue that does not exist, or the record is damaged, all three progress entries
+(`zebra.moves`, `zebra.marks` and `zebra.time`) for that puzzle are cleared and
+the puzzle starts fresh. A puzzle that was won or lost comes back won or lost,
+and is not recorded a second time.

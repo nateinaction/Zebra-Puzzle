@@ -30,7 +30,6 @@ pub fn SettingsScreen(
     screen: RwSignal<Screen>,
 ) -> impl IntoView {
     let choose_language = move |language: Language| {
-        i18n.set(language);
         let mut next = data.get_untracked();
         next.settings.language = Some(lang_setting(language));
         commit(data, notice, next);

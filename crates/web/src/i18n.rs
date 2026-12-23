@@ -54,15 +54,15 @@ impl Texts {
 #[derive(Clone, Copy)]
 pub struct I18n {
     texts: StoredValue<Texts, LocalStorage>,
-    lang: RwSignal<Language>,
+    lang: Memo<Language>,
     turned: RwSignal<bool>,
 }
 
 impl I18n {
-    /// Wraps the loaded text, the language signal and the signal that says
-    /// whether the board is turned (portrait).
+    /// Wraps the loaded text, the derived language signal and the signal that
+    /// says whether the board is turned (portrait).
     #[must_use]
-    pub fn new(texts: Texts, lang: RwSignal<Language>, turned: RwSignal<bool>) -> Self {
+    pub fn new(texts: Texts, lang: Memo<Language>, turned: RwSignal<bool>) -> Self {
         Self {
             texts: StoredValue::new_local(texts),
             lang,
@@ -87,11 +87,6 @@ impl I18n {
     #[must_use]
     pub fn language(&self) -> Language {
         self.lang.get()
-    }
-
-    /// Sets the language.
-    pub fn set(&self, language: Language) {
-        self.lang.set(language);
     }
 
     /// A message, or its error shown in brackets so it is never silent.

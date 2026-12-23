@@ -3,6 +3,7 @@ import {
   active,
   choose,
   closeSettings,
+  clueAction,
   loseAndRead,
   openDataPage,
   openSettings,
@@ -183,15 +184,48 @@ test('moves survive a reload, a lost puzzle stays lost, and bad saved moves star
   await page.waitForSelector('[role=grid]');
   assert.equal(await page.locator('.status-lost').count(), 1);
   assert.ok((await page.locator('[data-failed=true]').count()) >= 1);
-  // Damaged saved moves are dropped.
+  // Damaged saved moves are dropped, along with stale clue marks and timer.
   await page.evaluate(() => {
     const [id] = localStorage.getItem('zebra.moves').split('|');
     localStorage.setItem('zebra.moves', id + '|Q999');
+    const clueCount = document.querySelectorAll('.clue').length;
+    localStorage.setItem('zebra.marks', id + '|' + '1'.repeat(clueCount));
+    localStorage.setItem('zebra.time', id + '|95');
   });
   await page.reload();
   await page.waitForSelector('[role=grid]');
   assert.equal(await page.locator('.status-lost').count(), 0);
   assert.equal(await page.locator('.cand[data-status=hidden]').count(), 0);
+  assert.equal(await page.locator('.clue[data-used=true]').count(), 0);
+  assert.equal(await page.evaluate(() => localStorage.getItem('zebra.moves')), null);
+  assert.equal(await page.evaluate(() => localStorage.getItem('zebra.time')), null);
+});
+
+test('switching failure setting on the same seed does not leak moves, marks, or time', async ({ page }) => {
+  await page.clock.install();
+  const time = page.getByRole('timer');
+  await page.goto(`/?${settings}&failure=quiet`);
+  await page.waitForSelector('[role=grid]');
+  await openSettings(page);
+  await page.locator('#timer-toggle').check();
+  await closeSettings(page);
+  await page.clock.runFor(15000);
+  assert.match(await time.textContent(), /^Time: 0:1[4-6]$/);
+  await choose(page, page.locator('[data-state=open] button.cand[data-status=candidate]').first());
+  await clueAction(page, page.locator('.clue').first(), 'Hide');
+  assert.equal(await page.locator('[data-state=answered]').count(), 1);
+  assert.equal(await page.locator('.clue[data-used=true]').count(), 1);
+
+  for (const failure of ['loss', 'warning']) {
+    await page.goto(`/?${settings}&failure=${failure}`);
+    await page.waitForSelector('[role=grid]');
+    await page.clock.runFor(10);
+    assert.equal(await page.locator('.status-lost').count(), 0);
+    assert.equal(await page.locator('[data-state=answered]').count(), 0);
+    assert.equal(await page.locator('.cand[data-status=hidden]').count(), 0);
+    assert.equal(await page.locator('.clue[data-used=true]').count(), 0);
+    assert.equal(await time.textContent(), 'Time: 0:00');
+  }
 });
 
 test('a warning highlights the clue without quoting it', async ({ page }) => {

@@ -69,14 +69,16 @@ impl UndoneStep {
     }
 }
 
-/// Stable storage key for a puzzle configuration.
+/// Stable storage key for a puzzle configuration, including its failure
+/// setting so saved progress never crosses between failure settings.
 #[must_use]
 pub fn puzzle_id(config: &Config) -> String {
     format!(
-        "{}x{}/{}/v{}/{}",
+        "{}x{}/{}/{}/v{}/{}",
         config.categories,
         config.positions,
         config.open,
+        config.failure.token(),
         zebra_core::params::GENERATOR_VERSION,
         seed_hex(&config.seed)
     )
@@ -128,12 +130,25 @@ pub fn step_cue(step: &StepOutcome, failure: Failure) -> Option<Cue> {
     })
 }
 
+/// The result to record in player totals once a puzzle finishes, or `None`
+/// while it is still in progress.
+#[must_use]
+pub const fn game_result(status: Status, warned: bool) -> Option<GameResult> {
+    match status {
+        Status::InProgress => None,
+        Status::Won => Some(GameResult::Win { unaided: !warned }),
+        Status::Lost => Some(GameResult::Loss),
+    }
+}
+
 /// Pure web session state: combines [`Session`] (exact board moves, forced
-/// cascades, and undo) with interleaved clue hide/show steps.
+/// cascades, and undo) with interleaved clue hide/show steps and whether a
+/// warning has been shown during this puzzle.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WebSession {
     core: Session,
     timeline: VecDeque<TimelineItem>,
+    warned: bool,
 }
 
 impl WebSession {
@@ -143,6 +158,7 @@ impl WebSession {
         Self {
             core: Session::new(play),
             timeline: VecDeque::new(),
+            warned: false,
         }
     }
 
@@ -150,12 +166,15 @@ impl WebSession {
     ///
     /// Saved text is untrusted: if it fails to decode, names a clue out of
     /// range, or contains a move the core refuses or warns on, returns `None`
-    /// so the caller starts fresh. Accepts both player-only saves and legacy
-    /// saves that interleaved cascaded forced moves.
+    /// so the caller starts fresh. Accepts an optional leading `!` flag for a
+    /// prior warning, player-only saves, and legacy saves that interleaved
+    /// cascaded forced moves.
     #[must_use]
     pub fn hydrate(start: Play, clue_count: usize, encoded: &str) -> Option<Self> {
-        let steps = game::decode_steps(encoded)?;
+        let (warned, step_text) = storage::decode_moves_payload(encoded);
+        let steps = game::decode_steps(step_text)?;
         let mut session = Self::new(start);
+        session.warned = warned;
         let mut pending_forced: VecDeque<Action> = VecDeque::new();
         for step in steps {
             match step {
@@ -183,25 +202,25 @@ impl WebSession {
         Some(session)
     }
 
-    /// Encodes the player's moves and clue toggles using the `zebra.moves` wire
-    /// format.
+    /// Encodes the warned flag, player moves, and clue toggles using the
+    /// `zebra.moves` wire format.
     #[must_use]
     pub fn encode(&self) -> String {
         let mut moves = self.core.player_moves().iter().copied();
-        let mut out = String::with_capacity(self.timeline.len() * 4);
+        let mut steps = String::with_capacity(self.timeline.len() * 4);
         for &item in &self.timeline {
             match item {
                 TimelineItem::BoardMove => {
                     if let Some(action) = moves.next() {
-                        out.push_str(&game::encode_step(Step::Move(action)));
+                        steps.push_str(&game::encode_step(Step::Move(action)));
                     }
                 }
                 TimelineItem::Clue { index, hidden } => {
-                    out.push_str(&game::encode_step(Step::Clue { index, hidden }));
+                    steps.push_str(&game::encode_step(Step::Clue { index, hidden }));
                 }
             }
         }
-        out
+        storage::encode_moves_payload(self.warned, &steps)
     }
 
     /// The underlying [`Play`] state.
@@ -214,6 +233,18 @@ impl WebSession {
     #[must_use]
     pub const fn status(&self) -> Status {
         self.core.status()
+    }
+
+    /// Whether a warning has been shown during this puzzle.
+    #[must_use]
+    pub const fn warned(&self) -> bool {
+        self.warned
+    }
+
+    /// The result to record once finished, or `None` while still in progress.
+    #[must_use]
+    pub const fn result(&self) -> Option<GameResult> {
+        game_result(self.core.status(), self.warned)
     }
 
     /// The semantic view of the current board.
@@ -249,6 +280,14 @@ impl WebSession {
     pub fn apply(&mut self, action: Action) -> StepOutcome {
         let before_moves = self.core.player_moves().len();
         let step = self.core.apply(action);
+        if matches!(step.outcome, Outcome::Warning { .. })
+            || step
+                .forced
+                .iter()
+                .any(|f| matches!(f.outcome, Outcome::Warning { .. }))
+        {
+            self.warned = true;
+        }
         if step.applied() {
             // If core history was at capacity, drop the oldest board move marker
             // so `timeline` stays aligned with `core.player_moves()`.
@@ -300,14 +339,78 @@ impl WebSession {
     }
 }
 
-/// Hydrates a [`WebSession`] from `localStorage` for `id`, falling back to a
-/// fresh session if nothing is saved or saved steps are invalid.
+/// Restored puzzle progress built from saved `zebra.moves`, `zebra.marks`, and
+/// `zebra.time` entries.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Restored {
+    /// The hydrated (or fresh) session.
+    pub session: WebSession,
+    /// Crossed-out clue marks consistent with `session`.
+    pub marks: Vec<bool>,
+    /// Elapsed timer seconds consistent with `session`, if any.
+    pub time: Option<u32>,
+    /// True when saved moves were present for this puzzle but failed to replay,
+    /// meaning stale progress entries must be cleared from storage.
+    pub reset_storage: bool,
+}
+
+/// Rebuilds puzzle progress from saved `zebra.moves`, `zebra.marks`, and
+/// `zebra.time` entries for the same puzzle id.
+///
+/// When saved moves are present and fail to replay cleanly, resets marks and
+/// elapsed time too and sets `reset_storage` so storage stays consistent with
+/// the fresh session.
 #[must_use]
-pub fn load_or_fresh(play: Play, id: &str) -> WebSession {
+pub fn restore_progress(
+    play: Play,
+    saved_moves: Option<&str>,
+    saved_marks: Option<Vec<bool>>,
+    saved_time: Option<u32>,
+) -> Restored {
     let clue_count = play.view().clues.len();
-    storage::load_moves(id)
-        .and_then(|text| WebSession::hydrate(play.clone(), clue_count, &text))
-        .unwrap_or_else(|| WebSession::new(play))
+    let fresh_marks = || vec![false; clue_count];
+    let marks_or_fresh = |m: Option<Vec<bool>>| {
+        m.filter(|v| v.len() == clue_count)
+            .unwrap_or_else(fresh_marks)
+    };
+    match saved_moves {
+        None => Restored {
+            session: WebSession::new(play),
+            marks: marks_or_fresh(saved_marks),
+            time: saved_time,
+            reset_storage: false,
+        },
+        Some(text) => match WebSession::hydrate(play.clone(), clue_count, text) {
+            Some(session) => Restored {
+                session,
+                marks: marks_or_fresh(saved_marks),
+                time: saved_time,
+                reset_storage: false,
+            },
+            None => Restored {
+                session: WebSession::new(play),
+                marks: fresh_marks(),
+                time: None,
+                reset_storage: true,
+            },
+        },
+    }
+}
+
+/// Hydrates a [`WebSession`] and its matching clue marks from `localStorage`
+/// for `id`. If saved moves exist for `id` but cannot be replayed cleanly,
+/// clears stale `zebra.moves`, `zebra.marks`, and `zebra.time` for `id`.
+#[must_use]
+pub fn load_or_fresh(play: Play, id: &str) -> Restored {
+    let clue_count = play.view().clues.len();
+    let saved_moves = storage::load_moves(id);
+    let saved_marks = storage::load_saved_marks(id, clue_count);
+    let saved_time = storage::load_time(id);
+    let restored = restore_progress(play, saved_moves.as_deref(), saved_marks, saved_time);
+    if restored.reset_storage {
+        storage::clear_progress(id);
+    }
+    restored
 }
 
 /// Signals and puzzle metadata needed by [`attach_hooks`].
@@ -370,12 +473,8 @@ pub fn attach_hooks(
             return;
         }
         recorded.set_value(true);
-        let result = if status == Status::Won {
-            GameResult::Win {
-                unaided: !warned.get_untracked(),
-            }
-        } else {
-            GameResult::Loss
+        let Some(result) = game_result(status, warned.get_untracked()) else {
+            return;
         };
         let next = match record(
             &data.get_untracked(),
@@ -587,6 +686,7 @@ mod tests {
         let from_new = WebSession::hydrate(start.clone(), clue_count, &encoded).expect("hydrates");
         let from_legacy = WebSession::hydrate(start.clone(), clue_count, &legacy).expect("legacy");
         assert_eq!(from_new.view(), session.view());
+        assert_eq!(from_new.warned(), session.warned());
         assert_eq!(from_legacy.view(), session.view());
 
         // Undo takes back clue 1 first, then the move + its forced cascade atomically.
@@ -605,7 +705,8 @@ mod tests {
 
         // Invalid clue index or duplicate move is rejected on hydrate.
         assert!(WebSession::hydrate(start.clone(), clue_count, "K255").is_none());
-        let first_hide = encoded.get(4..8).expect("4-char hide step after K000");
+        let (_, steps) = crate::storage::decode_moves_payload(&encoded);
+        let first_hide = steps.get(4..8).expect("4-char hide step after K000");
         assert!(first_hide.starts_with('H'));
         let dup = format!("{first_hide}{first_hide}");
         assert!(WebSession::hydrate(start, clue_count, &dup).is_none());
@@ -629,5 +730,149 @@ mod tests {
             Step::Move(Action::Choose { cell, tile: *last })
         );
         assert_eq!(undone.to_steps().len(), 1);
+    }
+
+    #[test]
+    fn puzzle_id_differs_across_failure_settings_for_the_same_seed() {
+        use super::puzzle_id;
+        use crate::config::Config;
+
+        let make = |failure| Config {
+            categories: 3,
+            positions: 4,
+            open: 2,
+            failure,
+            seed: [9; 32],
+        };
+        let warning = puzzle_id(&make(Failure::WarningOnly));
+        let loss = puzzle_id(&make(Failure::LossOnFail));
+        let quiet = puzzle_id(&make(Failure::Quiet));
+
+        assert_ne!(warning, loss);
+        assert_ne!(warning, quiet);
+        assert_ne!(loss, quiet);
+        assert_eq!(warning, puzzle_id(&make(Failure::WarningOnly)));
+        assert!(warning.contains("/warning/"));
+        assert!(loss.contains("/loss/"));
+        assert!(quiet.contains("/quiet/"));
+    }
+
+    #[test]
+    fn replay_failure_resets_stale_marks_and_time() {
+        use super::restore_progress;
+
+        let start = start_play(Failure::WarningOnly);
+        let clue_count = start.view().clues.len();
+        let mut marks = vec![false; clue_count];
+        if let Some(first) = marks.first_mut() {
+            *first = true;
+        }
+
+        // Corrupted moves drop stale marks and elapsed time and signal storage reset.
+        let reset = restore_progress(start.clone(), Some("Q999"), Some(marks.clone()), Some(95));
+        assert!(reset.reset_storage);
+        assert!(!reset.session.has_steps());
+        assert!(!reset.session.warned());
+        assert_eq!(reset.marks, vec![false; clue_count]);
+        assert_eq!(reset.time, None);
+
+        // No saved moves keeps valid marks and timer (e.g. timer ticking before first move).
+        let untimed_moves = restore_progress(start.clone(), None, Some(marks.clone()), Some(65));
+        assert!(!untimed_moves.reset_storage);
+        assert_eq!(untimed_moves.marks, marks);
+        assert_eq!(untimed_moves.time, Some(65));
+
+        // Valid saved moves keep marks and time.
+        let valid = restore_progress(start, Some("K000"), Some(marks.clone()), Some(42));
+        assert!(!valid.reset_storage);
+        assert!(valid.session.has_steps());
+        assert_eq!(valid.marks, marks);
+        assert_eq!(valid.time, Some(42));
+    }
+
+    #[test]
+    fn warned_persists_across_reload_and_keeps_win_aided() {
+        use zebra_core::play::Status;
+        use zebra_data::{default_open, record, GameResult, PlayerData};
+
+        let start = start_play(Failure::WarningOnly);
+        let clue_count = start.view().clues.len();
+        let mut session = WebSession::new(start.clone());
+        let (cell, candidates) = first_open_cell(&start);
+
+        // Trigger a warning with a wrong Choose; the move is refused, but warned sticks.
+        let mut triggered = false;
+        for tile in candidates {
+            let step = session.apply(Action::Choose { cell, tile });
+            if matches!(step.outcome, Outcome::Warning { .. }) {
+                triggered = true;
+                break;
+            }
+            // If we accidentally guessed the right tile, undo it so the puzzle stays fresh.
+            if step.applied() {
+                let _ = session.undo();
+            }
+        }
+        assert!(triggered, "expected a warning on a wrong choice");
+        assert!(session.warned());
+        assert!(!session.has_steps());
+
+        // Reload from encoded storage (even with zero applied moves).
+        let encoded = session.encode();
+        assert_eq!(encoded, "!");
+        let mut reloaded =
+            WebSession::hydrate(start.clone(), clue_count, &encoded).expect("hydrates warned");
+        assert!(reloaded.warned());
+
+        // Solve the reloaded puzzle completely by trial under WarningOnly.
+        for r in 0..3u8 {
+            for c in 0..4u8 {
+                let target = CellId {
+                    category: r,
+                    position: c,
+                };
+                for tile in 0..4u8 {
+                    if reloaded.status() != Status::InProgress {
+                        break;
+                    }
+                    let open = matches!(
+                        reloaded
+                            .view()
+                            .cells
+                            .get(usize::from(r))
+                            .and_then(|row| row.get(usize::from(c)))
+                            .map(|cv| &cv.content),
+                        Some(CellContent::Open(_))
+                    );
+                    if !open {
+                        break;
+                    }
+                    let _ = reloaded.apply(Action::Choose { cell: target, tile });
+                }
+            }
+        }
+        assert_eq!(reloaded.status(), Status::Won);
+        assert_eq!(reloaded.result(), Some(GameResult::Win { unaided: false }));
+
+        // Verify adaptive difficulty: a prior loss raises default open clues,
+        // and the post-reload aided win does not lower it back.
+        let after_loss = record(
+            &PlayerData::default(),
+            3,
+            4,
+            Failure::LossOnFail,
+            GameResult::Loss,
+        )
+        .expect("records loss");
+        let raised = default_open(&after_loss, 3, 4);
+        let after_aided = record(
+            &after_loss,
+            3,
+            4,
+            Failure::WarningOnly,
+            reloaded.result().expect("finished"),
+        )
+        .expect("records aided win");
+        assert_eq!(default_open(&after_aided, 3, 4), raised);
     }
 }

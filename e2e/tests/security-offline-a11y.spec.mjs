@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import AxeBuilder from '@axe-core/playwright';
 import {
+  choose,
   chooseLanguage,
   closeSettings,
   openClueExplanation,
   openDataPage,
   openSettings,
   settings,
+  solve,
   test,
 } from './fixtures.mjs';
 
@@ -135,6 +137,11 @@ test('an automated accessibility audit finds nothing on the main pages, in both 
     await audit(page, `menu open (${theme}, ${lang})`);
     await page.keyboard.press('Escape');
     await audit(page, `setup (${theme}, ${lang})`);
+    await page.locator('#feedback-button').click();
+    await page.locator('#feedback-notes').waitFor();
+    await audit(page, `feedback dialog (${theme}, ${lang})`);
+    await page.keyboard.press('Escape');
+    await page.locator('[role=dialog]').waitFor({ state: 'detached' });
     await openDataPage(page);
     await audit(page, `setup with data open (${theme}, ${lang})`);
     await page.goto(`/?${settings}&failure=warning`);
@@ -154,5 +161,34 @@ test('an automated accessibility audit finds nothing on the main pages, in both 
     await page.goto('/?help=1');
     await page.locator('.explain-body').first().waitFor();
     await audit(page, `help page (${theme}, ${lang})`);
+  }
+});
+
+test('an automated accessibility audit finds nothing on Won and Lost states in both themes', async ({ page }) => {
+  for (const theme of ['light', 'dark']) {
+    await page.goto('/');
+    await page.evaluate(() => localStorage.clear());
+    await page.getByRole('heading', { name: 'New puzzle', level: 2 }).waitFor();
+    await openSettings(page);
+    await page.selectOption('#theme', theme);
+    await closeSettings(page);
+
+    // Won state
+    await page.goto(`/?${settings}&failure=warning`);
+    await page.waitForSelector('[role=grid]');
+    await solve(page);
+    await page.locator('.status-won').waitFor();
+    await audit(page, `won state (${theme})`);
+
+    // Lost state
+    await page.evaluate(() => localStorage.removeItem('zebra.moves'));
+    await page.goto(`/?${settings}&failure=loss`);
+    await page.waitForSelector('[role=grid]');
+    for (let i = 0; i < 40 && !(await page.locator('.status-lost').count()); i += 1) {
+      await choose(page, page.locator('[data-state=open] button.cand[data-status=candidate]').first());
+    }
+    await page.locator('.status-lost').waitFor();
+    await page.locator('.toast .toast-new').waitFor();
+    await audit(page, `lost state (${theme})`);
   }
 });

@@ -9,14 +9,17 @@ use zebra_core::play::Failure;
 use zebra_data::{from_json, to_json, DataError, PlayerData};
 
 const KEY: &str = "zebra.player";
-/// Progress in the puzzle being played, kept under two keys as
-/// `<puzzle>|<text>`: which clues are marked as used, and the moves made.
-/// Only the latest puzzle is kept, so neither grows.
+/// Progress in the puzzle being played, kept under three keys as
+/// `<puzzle>|<text>`: which clues are marked as used, the moves made (with an
+/// optional leading `!` when a warning has been shown), and elapsed seconds
+/// while the timer is on. Only the latest puzzle is kept, so none grows.
 const MARKS: &str = "zebra.marks";
 const MOVES: &str = "zebra.moves";
-/// Seconds spent on the puzzle being played, kept the same way and only while
-/// the timer is on.
 const TIME: &str = "zebra.time";
+/// Prefix inside `zebra.moves` marking that a warning was shown during this
+/// puzzle. Kept inside `zebra.moves` so it stays atomic with saved moves and
+/// is cleared together with them on erase or replay failure.
+const WARNED_PREFIX: char = '!';
 /// The notes typed into the feedback form, kept as plain text.
 const FEEDBACK: &str = "zebra.feedback";
 /// The last new-puzzle form values, as `categories|positions|open|failure`,
@@ -46,12 +49,65 @@ impl Notice {
     }
 }
 
+/// Extracts the payload of a `<puzzle>|<payload>` entry when it belongs to
+/// `puzzle`.
+fn parse_entry<'a>(entry: &'a str, puzzle: &str) -> Option<&'a str> {
+    let (id, rest) = entry.split_once('|')?;
+    (id == puzzle).then_some(rest)
+}
+
+/// Splits a `zebra.moves` payload into `(warned, steps)`.
+#[must_use]
+pub fn decode_moves_payload(payload: &str) -> (bool, &str) {
+    payload
+        .strip_prefix(WARNED_PREFIX)
+        .map_or((false, payload), |steps| (true, steps))
+}
+
+/// Formats a `zebra.moves` payload from `warned` and `steps`.
+#[must_use]
+pub fn encode_moves_payload(warned: bool, steps: &str) -> String {
+    if warned {
+        format!("{WARNED_PREFIX}{steps}")
+    } else {
+        steps.to_string()
+    }
+}
+
+/// Parses a `zebra.moves` storage entry for `puzzle` into `(warned, steps)`.
+#[must_use]
+pub fn parse_moves<'a>(entry: &'a str, puzzle: &str) -> Option<(bool, &'a str)> {
+    parse_entry(entry, puzzle).map(decode_moves_payload)
+}
+
+/// Formats a `zebra.moves` storage entry for `puzzle`.
+#[must_use]
+pub fn format_moves(puzzle: &str, warned: bool, steps: &str) -> String {
+    format!("{puzzle}|{}", encode_moves_payload(warned, steps))
+}
+
+/// Parses a `zebra.marks` storage entry for `puzzle`, returning `None` if it
+/// belongs to another puzzle, has the wrong length, or holds non-binary text.
+#[must_use]
+pub fn parse_marks(entry: &str, puzzle: &str, len: usize) -> Option<Vec<bool>> {
+    let bits = parse_entry(entry, puzzle)?;
+    if bits.len() != len || !bits.bytes().all(|b| b == b'0' || b == b'1') {
+        return None;
+    }
+    Some(bits.bytes().map(|b| b == b'1').collect())
+}
+
+/// Parses a `zebra.time` storage entry for `puzzle`.
+#[must_use]
+pub fn parse_time(entry: &str, puzzle: &str) -> Option<u32> {
+    parse_entry(entry, puzzle)?.parse().ok()
+}
+
 /// The text saved under `key` for `puzzle`, if it is for that puzzle. A failed
 /// read is the same as nothing saved: this is a convenience, not player data.
 fn saved(key: &str, puzzle: &str) -> Option<String> {
     let text = read(key)?;
-    let (id, rest) = text.split_once('|')?;
-    (id == puzzle).then(|| rest.to_string())
+    parse_entry(&text, puzzle).map(str::to_string)
 }
 
 /// The text stored under `key`, if any. A refused read is logged and treated
@@ -103,15 +159,18 @@ const fn reason(error: &DataError) -> &'static str {
     }
 }
 
+/// The marks saved for `puzzle`, or `None` if none are saved for it or the
+/// saved text is invalid.
+#[must_use]
+pub fn load_saved_marks(puzzle: &str, len: usize) -> Option<Vec<bool>> {
+    let text = read(MARKS)?;
+    parse_marks(&text, puzzle, len)
+}
+
 /// The marks saved for `puzzle`, or all unmarked if none or the wrong length.
 #[must_use]
 pub fn load_marks(puzzle: &str, len: usize) -> Vec<bool> {
-    saved(MARKS, puzzle)
-        .filter(|bits| bits.len() == len)
-        .map_or_else(
-            || vec![false; len],
-            |bits| bits.chars().map(|c| c == '1').collect(),
-        )
+    load_saved_marks(puzzle, len).unwrap_or_else(|| vec![false; len])
 }
 
 /// Saves the marks for `puzzle`.
@@ -120,13 +179,14 @@ pub fn save_marks(puzzle: &str, marks: &[bool]) {
     keep(MARKS, puzzle, &bits);
 }
 
-/// The moves saved for `puzzle`, as text written by `game::encode_step`.
+/// The moves payload saved for `puzzle` (optional `!` warned flag plus steps
+/// written by `game::encode_step`).
 #[must_use]
 pub fn load_moves(puzzle: &str) -> Option<String> {
     saved(MOVES, puzzle)
 }
 
-/// Saves the moves for `puzzle`.
+/// Saves the moves payload for `puzzle`.
 pub fn save_moves(puzzle: &str, text: &str) {
     keep(MOVES, puzzle, text);
 }
@@ -134,12 +194,33 @@ pub fn save_moves(puzzle: &str, text: &str) {
 /// The seconds saved for `puzzle`, if it was being timed.
 #[must_use]
 pub fn load_time(puzzle: &str) -> Option<u32> {
-    saved(TIME, puzzle)?.parse().ok()
+    let text = read(TIME)?;
+    parse_time(&text, puzzle)
 }
 
 /// Saves the seconds spent on `puzzle`.
 pub fn save_time(puzzle: &str, seconds: u32) {
     keep(TIME, puzzle, &seconds.to_string());
+}
+
+/// Removes a single progress entry if it belongs to `puzzle`.
+fn forget_if(key: &str, puzzle: &str) {
+    if saved(key, puzzle).is_some() {
+        if let Some(store) = storage() {
+            if let Err(e) = store.remove_item(key) {
+                tracing::warn!(key, error = ?e, "could not clear stale progress");
+            }
+        }
+    }
+}
+
+/// Removes saved moves, clue marks, and elapsed time belonging to `puzzle`,
+/// keeping all three progress entries consistent when saved moves cannot be
+/// replayed cleanly.
+pub fn clear_progress(puzzle: &str) {
+    for key in [MOVES, MARKS, TIME] {
+        forget_if(key, puzzle);
+    }
 }
 
 /// Removes the saved seconds, as when the timer is turned off. A refusal leaves
@@ -289,7 +370,10 @@ pub fn commit(data: RwSignal<PlayerData>, notice: RwSignal<Option<Notice>>, next
 
 #[cfg(test)]
 mod setup_tests {
-    use super::{parse_setup, SavedSetup};
+    use super::{
+        decode_moves_payload, encode_moves_payload, format_moves, parse_marks, parse_moves,
+        parse_setup, parse_time, SavedSetup,
+    };
     use zebra_core::play::Failure;
 
     #[test]
@@ -312,5 +396,52 @@ mod setup_tests {
         for bad in ["", "4|5", "4|5||nope", "4|5||quiet|x"] {
             assert_eq!(parse_setup(bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn moves_payload_round_trips_warned_flag_and_scopes_by_puzzle_id() {
+        let id = "3x4/1/warning/v1/00";
+        let other = "3x4/1/loss/v1/00";
+
+        let unaided = format_moves(id, false, "H001K000");
+        assert_eq!(unaided, format!("{id}|H001K000"));
+        assert_eq!(parse_moves(&unaided, id), Some((false, "H001K000")));
+        assert_eq!(parse_moves(&unaided, other), None);
+
+        let warned_with_steps = format_moves(id, true, "H001");
+        assert_eq!(warned_with_steps, format!("{id}|!H001"));
+        assert_eq!(parse_moves(&warned_with_steps, id), Some((true, "H001")));
+        assert_eq!(parse_moves(&warned_with_steps, other), None);
+
+        let warned_empty = format_moves(id, true, "");
+        assert_eq!(warned_empty, format!("{id}|!"));
+        assert_eq!(parse_moves(&warned_empty, id), Some((true, "")));
+
+        assert_eq!(
+            decode_moves_payload(&encode_moves_payload(true, "C012")),
+            (true, "C012")
+        );
+        assert_eq!(
+            decode_moves_payload(&encode_moves_payload(false, "C012")),
+            (false, "C012")
+        );
+    }
+
+    #[test]
+    fn marks_and_time_entries_scope_by_puzzle_id_and_reject_bad_data() {
+        let id = "3x4/1/warning/v1/00";
+        let other = "3x4/1/quiet/v1/00";
+
+        assert_eq!(
+            parse_marks(&format!("{id}|101"), id, 3),
+            Some(vec![true, false, true])
+        );
+        assert_eq!(parse_marks(&format!("{id}|101"), other, 3), None);
+        assert_eq!(parse_marks(&format!("{id}|10"), id, 3), None);
+        assert_eq!(parse_marks(&format!("{id}|10x"), id, 3), None);
+
+        assert_eq!(parse_time(&format!("{id}|42"), id), Some(42));
+        assert_eq!(parse_time(&format!("{id}|42"), other), None);
+        assert_eq!(parse_time(&format!("{id}|nope"), id), None);
     }
 }

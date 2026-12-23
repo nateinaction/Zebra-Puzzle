@@ -1,5 +1,6 @@
-//! A feedback button at the lower right that opens a notes form. What is typed
-//! is kept in the browser's `localStorage` as it changes, and nowhere else.
+//! Feedback controls: a button in the top bar that opens a notes dialog. What
+//! is typed is kept in the browser's `localStorage` as it changes, and nowhere
+//! else.
 
 use leptos::prelude::*;
 
@@ -9,27 +10,23 @@ use crate::i18n::I18n;
 use crate::storage;
 use crate::ui::ModalDialog;
 
-/// The floating button and the notes dialog it opens.
+/// The top-bar button that opens the feedback notes dialog.
 #[component]
 #[allow(
     clippy::must_use_candidate,
     reason = "the component macro generates this signature"
 )]
-pub fn Feedback(
+pub fn FeedbackButton(
     /// The language in force.
     i18n: I18n,
+    /// Whether the feedback dialog is open.
+    open: RwSignal<bool>,
 ) -> impl IntoView {
-    const FOCUS_CYCLE: &[&str] = &[dom_ids::FEEDBACK_CLOSE, dom_ids::FEEDBACK_NOTES];
-    let open = RwSignal::new(false);
-    let notes = RwSignal::new(storage::load_feedback());
-    let on_close = Callback::new(move |()| {
-        open.set(false);
-        focus_soon(dom_ids::FEEDBACK_BUTTON.to_string());
-    });
     view! {
         <button
             type="button"
             id=dom_ids::FEEDBACK_BUTTON
+            aria-haspopup="dialog"
             on:click=move |_| {
                 open.set(true);
                 focus_soon(dom_ids::FEEDBACK_NOTES.to_string());
@@ -37,6 +34,29 @@ pub fn Feedback(
         >
             {move || i18n.say("feedback-open", &[])}
         </button>
+    }
+}
+
+/// The modal notes dialog opened by [`FeedbackButton`].
+#[component]
+#[allow(
+    clippy::must_use_candidate,
+    reason = "the component macro generates this signature"
+)]
+pub fn FeedbackDialog(
+    /// The language in force.
+    i18n: I18n,
+    /// Whether the dialog is open.
+    open: RwSignal<bool>,
+    /// The notes text, shared with the shell so erasing local data clears it in place.
+    notes: RwSignal<String>,
+) -> impl IntoView {
+    const FOCUS_CYCLE: &[&str] = &[dom_ids::FEEDBACK_CLOSE, dom_ids::FEEDBACK_NOTES];
+    let on_close = Callback::new(move |()| {
+        open.set(false);
+        focus_soon(dom_ids::FEEDBACK_BUTTON.to_string());
+    });
+    view! {
         <ModalDialog
             open=open.into()
             dialog_class="explainer feedback"
@@ -51,6 +71,7 @@ pub fn Feedback(
             <p>{move || i18n.say("feedback-help", &[])}</p>
             <textarea
                 id=dom_ids::FEEDBACK_NOTES
+                aria-labelledby=dom_ids::FEEDBACK_TITLE
                 rows="8"
                 placeholder=move || i18n.say("feedback-placeholder", &[])
                 prop:value=move || notes.get()
