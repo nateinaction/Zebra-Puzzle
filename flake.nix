@@ -165,10 +165,10 @@
               };
             };
             repoOnly = {
-              # Work lands on master through a pull request.
+              # Work lands on main through a pull request.
               no-commit-to-branch = {
                 enable = true;
-                settings.branch = [ "master" ];
+                settings.branch = [ "main" ];
               };
               # Scans what is staged, so a secret is stopped before history.
               gitleaks.enable = true;

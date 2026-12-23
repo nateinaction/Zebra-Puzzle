@@ -1,4 +1,4 @@
-// Enriches size-report.json with baseline deltas vs. master and optional
+// Enriches size-report.json with baseline deltas vs. main and optional
 // twiggy WASM size attribution, and writes the Markdown summary table.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -77,7 +77,7 @@ if (mdOutPath) {
 
 if (hasBaseline(enriched)) {
   const shaNote = enriched.baseline?.sha ? ` (${enriched.baseline.sha.slice(0, 7)})` : '';
-  console.log(`\nDeltas vs. master${shaNote} (gzip):`);
+  console.log(`\nDeltas vs. main${shaNote} (gzip):`);
   for (const f of enriched.files) {
     console.log(`  ${f.file.padEnd(22)} ${formatDelta(f.gzipDelta, f.baselineGzip)}`);
   }

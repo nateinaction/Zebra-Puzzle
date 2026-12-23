@@ -3,14 +3,14 @@ on:
   pull_request:
   merge_group:
   push:
-    branches: [master]
+    branches: [main]
 
 permissions:
   contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   RUSTFLAGS: -D warnings
@@ -390,12 +390,12 @@ jobs:
           nix build '.#site^out,profile' -L
           test -f result-profile/zebra-web.wasm
       - name: Pack site archive and Pages bundle
-        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
           tar -czf zebra-site.tar.gz -C result .
           cp -rL result _site
       - name: Upload site archive
-        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: zebra-site
@@ -403,7 +403,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Upload Pages artifact
-        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: _site
@@ -415,7 +415,7 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: e2e/package-lock.json
-      - name: Fetch master size baseline
+      - name: Fetch main size baseline
         id: fetch_baseline
         continue-on-error: true
         env:
@@ -430,7 +430,7 @@ jobs:
             --clobber; then
             echo "Downloaded baseline-size-report.json from ci-assets."
           else
-            echo "No master size baseline found in ci-assets; skipping deltas."
+            echo "No main size baseline found in ci-assets; skipping deltas."
           fi
           if gh release download ci-assets \
             --repo "$REPO" \
@@ -459,8 +459,8 @@ jobs:
             cat ci-out/size-report.md >> "$GITHUB_STEP_SUMMARY"
           fi
           exit "$status"
-      - name: Stage size baseline for master
-        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+      - name: Stage size baseline for main
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           SIZE_COMMIT_SHA: ${{ github.sha }}
         run: |
@@ -479,7 +479,7 @@ jobs:
           '
           gzip -9 -c result-profile/zebra-web.wasm > ci-baseline-out/baseline-zebra-web-pre-opt.wasm.gz
       - name: Upload size baseline input
-        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: size-baseline-input
@@ -621,11 +621,11 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  # Publishes the latest master size-report.json and pre-wasm-opt binary to the
+  # Publishes the latest main size-report.json and pre-wasm-opt binary to the
   # rolling ci-assets prerelease so PRs can report size deltas and twiggy diffs.
   publish-size-baseline:
     needs: [check, hooks, deny, fuzz, site, reproducible]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -652,9 +652,9 @@ jobs:
             gh release create ci-assets \
               --repo "$REPO" \
               --prerelease \
-              --target master \
+              --target main \
               --title "CI Visual Assets" \
-              --notes "Temporary PR visual regression diffs, E2E failure screenshots, and master size baselines. Managed automatically by CI."
+              --notes "Temporary PR visual regression diffs, E2E failure screenshots, and main size baselines. Managed automatically by CI."
           fi
           assets=(ci-baseline-out/baseline-size-report.json)
           if [ -f ci-baseline-out/baseline-zebra-web-pre-opt.wasm.gz ]; then
@@ -662,11 +662,11 @@ jobs:
           fi
           gh release upload ci-assets --repo "$REPO" --clobber "${assets[@]}"
 
-  # Tags and releases every conventional commit that lands on master, attaching
+  # Tags and releases every conventional commit that lands on main, attaching
   # the reproducible site archive. Runs only once every check above passes.
   release:
     needs: [check, hooks, deny, fuzz, site, reproducible]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -711,10 +711,10 @@ jobs:
           gh release upload "$tag" release-assets/zebra-site.tar.gz --clobber
 
   # Publishes the verified Pages artifact to GitHub Pages once every check passes
-  # on master. For manual redeploys without running CI, use deploy.yml.
+  # on main. For manual redeploys without running CI, use deploy.yml.
   deploy:
     needs: [check, hooks, deny, fuzz, site, reproducible]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

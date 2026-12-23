@@ -258,7 +258,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 90
       - name: Persist trends to orphan ci-metrics branch
-        if: github.ref == 'refs/heads/master' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}

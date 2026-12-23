@@ -103,7 +103,7 @@ function ensureRelease() {
       'release', 'create', releaseTag,
       '--repo', repo,
       '--prerelease',
-      '--target', 'master',
+      '--target', 'main',
       '--title', 'CI Visual Assets',
       '--notes', 'Temporary PR visual regression diffs and E2E failure screenshots. Managed automatically by CI.',
     ]);

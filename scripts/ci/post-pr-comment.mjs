@@ -575,7 +575,7 @@ export function renderComment(unified, urls = {}) {
   renderFuzzFailureSection(lines, fuzz);
   renderWrappedFailureSection(lines, 'Reproducible build failed', reproducible);
 
-  // Size budget section (with optional master delta and twiggy attribution)
+  // Size budget section (with optional main delta and twiggy attribution)
   lines.push(...renderSizeSection(size, { boldOverBudget: true }));
 
   // Mutation testing advisory (non-blocking)

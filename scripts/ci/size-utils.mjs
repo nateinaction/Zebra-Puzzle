@@ -294,7 +294,7 @@ export function renderTwiggyDetails(twiggy) {
 
   if (hasDiff) {
     lines.push(
-      `**Top ${twiggy.diff.length} size changes vs. master (\`twiggy diff\`)**`,
+      `**Top ${twiggy.diff.length} size changes vs. main (\`twiggy diff\`)**`,
       '',
       '| Item | Delta (B) |',
       '|---|---:|',
@@ -330,7 +330,7 @@ export function renderSizeSection(size, { boldOverBudget = true } = {}) {
 
   if (showDelta) {
     const shaSuffix = size.baseline?.sha ? ` (\`${size.baseline.sha.slice(0, 7)}\`)` : '';
-    lines.push(`Deltas compare gzip bytes against \`master\`${shaSuffix}.`, '');
+    lines.push(`Deltas compare gzip bytes against \`main\`${shaSuffix}.`, '');
     lines.push('| File | Raw (B) | Gzip (B) | Delta | Budget (B) | Status |');
     lines.push('|---|---:|---:|---:|---:|---|');
   } else {
