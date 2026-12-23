@@ -19,8 +19,8 @@
     --cell: #1b1e2a; --answer: #232b4a; --focus: #9db4ff; --bad: #f2b8b5; --good: #8fd694;
     --cellbg: #2c3244; --ok: #1a3526; --box: #1f2331; --panel: #181b27; --acc: #9aa9ff;
     --hi: #7a6200; --lit: #ffd54f; --undone: #e0a6ff; --glow: 140 165 255; --tilebg: #ffffff1c;
-    --tint-near: #21303b; --tint-directional: #3b212e; --tint-vertical: #213b2e;
-    --tint-between: #3b2c21; --tint-open: #3b3421;
+    --tint-near: #1e3850; --tint-directional: #4a2238; --tint-vertical: #1c4231;
+    --tint-between: #4a321f; --tint-open: #43391c;
     --shape-red: #ff6b6b; --shape-blue: #64b5f6; --shape-green: #66bb6a;
     --shape-orange: #ffa726; --shape-purple: #c785eb; --shape-yellow: #ffd54f;
     --shadow: 0 1px 2px #0004; --float: 0 8px 28px #000a;
@@ -31,8 +31,8 @@
   --cell: #1b1e2a; --answer: #232b4a; --focus: #9db4ff; --bad: #f2b8b5; --good: #8fd694;
   --cellbg: #2c3244; --ok: #1a3526; --box: #1f2331; --panel: #181b27; --acc: #9aa9ff;
   --hi: #7a6200; --lit: #ffd54f; --undone: #e0a6ff; --glow: 140 165 255; --tilebg: #ffffff1c;
-  --tint-near: #21303b; --tint-directional: #3b212e; --tint-vertical: #213b2e;
-  --tint-between: #3b2c21; --tint-open: #3b3421;
+  --tint-near: #1e3850; --tint-directional: #4a2238; --tint-vertical: #1c4231;
+  --tint-between: #4a321f; --tint-open: #43391c;
   --shape-red: #ff6b6b; --shape-blue: #64b5f6; --shape-green: #66bb6a;
   --shape-orange: #ffa726; --shape-purple: #c785eb; --shape-yellow: #ffd54f;
   --shadow: 0 1px 2px #0004; --float: 0 8px 28px #000a;
@@ -191,7 +191,8 @@ a:focus, input:focus, form button:focus, button.help:focus, .dialog-close:focus,
 }
 
 /* ---------------------------------------------------------------------------
-   Clue dock, paged clue cards, filters, and stretched arrows.
+   Clue dock, paged clue cards, filters, and stretched arrows. The dock is a bar
+   along the bottom; "Clue rail" below moves it to the right in landscape.
    --------------------------------------------------------------------------- */
 .clue-dock { position: sticky; bottom: 0; z-index: 50; margin: 8px -16px 0; background: var(--panel); border-top: 1px solid var(--line); box-shadow: 0 -6px 20px #1b1f2e1f; }
 @media (max-width: 600px) {
@@ -202,7 +203,12 @@ a:focus, input:focus, form button:focus, button.help:focus, .dialog-close:focus,
 .clue-area { display: grid; grid-template-columns: 2.75rem minmax(0, 1fr) 2.75rem; }
 .clue-panel { grid-column: 2; grid-row: 1; max-height: 38vh; margin: 0; padding: 10px 4px 6px; display: flex; flex-wrap: wrap; align-content: flex-start; justify-content: safe center; gap: 8px; touch-action: pan-y pinch-zoom; }
 .clue-panel:not(:has(.popover)) { overflow: auto; }
-.dock-turn { grid-row: 1; padding: 0; font-size: 1.5rem; font-weight: 700; line-height: 1; background: none; color: var(--acc); border: 0; cursor: pointer; }
+.dock-turn { grid-row: 1; display: flex; align-items: center; justify-content: center; padding: 0; background: none; color: var(--acc); border: 0; cursor: pointer; }
+.clue-dock .dock-turn { font-size: 0; }
+/* A drawn chevron, not the text arrow: it centres exactly and keeps its weight in every font. */
+.dock-turn::before { content: ""; width: 0.8rem; height: 0.8rem; border: solid currentColor; border-width: 3px 3px 0 0; }
+#dock-previous::before { transform: translateX(25%) rotate(-135deg); }
+#dock-next::before { transform: translateX(-25%) rotate(45deg); }
 #dock-previous { grid-column: 1; }
 #dock-next { grid-column: 3; }
 .clue-panel h2, .clue-group h3 { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip: rect(0 0 0 0); }
@@ -216,23 +222,33 @@ a:focus, input:focus, form button:focus, button.help:focus, .dialog-close:focus,
 .dock-note { margin: 0; padding: 10px 12px 0; font-weight: 600; }
 .dock-note:empty { display: none; }
 
-.dock-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; padding: 6px max(6px, 50% - 28rem) 8px; font-size: 0.78rem; }
+/* Filters and undo share one even grid. A chip that is on wears its clues' tint. */
+.dock-bar { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 6px max(8px, 50% - 28rem) 8px; font-size: 0.78rem; line-height: 1.2; }
 .dock-filters { display: contents; }
-.dock-filters-label { display: inline-flex; align-items: center; gap: 3px; font-weight: 700; }
-.dock-filters-label svg { width: 0.95rem; height: 0.95rem; fill: currentColor; }
-.dock-bar button { padding: 4px; background: var(--box); color: var(--fg); border: 1px solid var(--edge); cursor: pointer; }
-.dock-filters button { display: inline-flex; align-items: center; gap: 3px; }
-.dock-count { font-size: 0.72rem; font-variant-numeric: tabular-nums; color: var(--muted); }
-.dock-filters button::before { content: "" / ""; width: 0.875rem; height: 0.875rem; border: 2px solid currentColor; font-size: 0.72rem; font-weight: 700; line-height: 0.7rem; text-align: center; }
-.dock-filters button[aria-pressed="true"]::before { content: "\2713" / ""; background: var(--acc); color: var(--bg); border-color: var(--acc); }
-.dock-bar .dock-undo { margin-left: auto; font-weight: 700; }
+.dock-filters-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.dock-filters-label svg { width: 0.8rem; height: 0.8rem; fill: currentColor; }
+.dock-bar button { padding: 4px 6px; background: var(--box); color: var(--fg); border: 1px solid var(--edge); cursor: pointer; }
+.dock-filters button { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 6px; text-align: left; }
+.dock-filters [data-kind="near"] { --tint: var(--tint-near); }
+.dock-filters [data-kind="directional"] { --tint: var(--tint-directional); }
+.dock-filters [data-kind="vertical"] { --tint: var(--tint-vertical); }
+.dock-filters [data-kind="between"] { --tint: var(--tint-between); }
+.dock-filters button[aria-pressed="true"] { background: var(--tint, var(--cellbg)); border-color: color-mix(in srgb, var(--tint, var(--cellbg)) 75%, var(--fg)); }
+.dock-chip-label { overflow-wrap: anywhere; hyphens: auto; }
+.dock-count { font-size: 0.75rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.dock-filters button::before { content: "" / ""; width: 0.95rem; height: 0.95rem; border: 2px solid currentColor; font-size: 0.72rem; font-weight: 700; line-height: 0.75rem; text-align: center; }
+.dock-filters button[aria-pressed="true"]::before { content: "\2713" / ""; background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.dock-bar .dock-undo { font-weight: 700; text-transform: capitalize; }
+.dock-bar .dock-undo:not(:disabled) { color: var(--acc); border-color: var(--acc); }
+
+@media (min-width: 40rem) { .dock-bar { grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr)); } }
 
 /* A clue's popup opens above the card, over the dock. */
 .clue-panel .popover { position: absolute; left: 0; right: auto; top: auto; bottom: calc(100% + 4px); z-index: 70; width: max-content; touch-action: none; }
 .clue-panel .popover button { flex: 1 0 auto; touch-action: none; }
 .clue-panel .popover .explain { flex: 0 0 auto; min-width: 2.75rem; font-weight: 700; }
 
-.clue { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 4px; border: 2px solid transparent; border-radius: 0; background: var(--tint, var(--cell)); }
+.clue { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 5px; border: 1px solid color-mix(in srgb, var(--tint, var(--cell)) 80%, var(--fg)); border-radius: 0; background: var(--tint, var(--cell)); box-shadow: 0 1px 3px #1b1f2e26; }
 .clue[data-kind="near"] { --tint: var(--tint-near); }
 .clue[data-kind="directional"] { --tint: var(--tint-directional); }
 .clue[data-kind="vertical"] { --tint: var(--tint-vertical); }
@@ -290,6 +306,65 @@ a:focus, input:focus, form button:focus, button.help:focus, .dialog-close:focus,
   .clue-panel .stretch-arrow[data-start="true"]::before, .clue-panel .stretch-arrow[data-end="true"]::after { content: ""; position: absolute; top: 50%; width: 0.6rem; height: 0.9rem; margin-top: -0.45rem; background: var(--fg); }
   .clue-panel .stretch-arrow[data-start="true"]::before { left: 0; clip-path: polygon(0 50%, 100% 0, 100% 100%); }
   .clue-panel .stretch-arrow[data-end="true"]::after { right: 0; clip-path: polygon(100% 50%, 0 0, 0 100%); }
+}
+
+/* ---------------------------------------------------------------------------
+   Clue rail: in landscape height is scarce and width is not, so the dock stands
+   at the right, full height, and the page keeps clear of it. Windows too narrow
+   for a board beside it (a phone-sized or heavily zoomed one) keep the bottom bar.
+   --------------------------------------------------------------------------- */
+@media (orientation: landscape) and (min-width: 40rem) {
+  :root { --rail: clamp(15.5rem, 28vw, 26rem); }
+  /* Only while the puzzle is on show, not behind the settings. */
+  body:has(.clue-dock):not(:has([hidden] .clue-dock)) { padding-right: calc(var(--rail) + 16px); }
+  /* The board gives up width to the rail: crowded cells may go down to the 28 px floor. */
+  .board-stage[data-n="5"], .board[data-n="5"], .board-stage[data-n="6"], .board[data-n="6"], .board-stage[data-n="7"], .board[data-n="7"] { --cand: 1.75rem; }
+
+  .clue-dock { position: fixed; top: 0; right: 0; bottom: 0; width: var(--rail); margin: 0; display: grid; grid-template-columns: 3.5rem minmax(0, 1fr) 3.5rem; grid-template-rows: minmax(0, 1fr) minmax(2.75rem, auto) auto auto; border-top: 0; border-left: 1px solid var(--line); box-shadow: -6px 0 20px #1b1f2e1f; }
+  .clue-area { display: contents; }
+  .clue-panel { grid-column: 1 / -1; max-height: none; min-height: 0; padding: 10px; flex-flow: column nowrap; gap: 10px; }
+  .dock-turn { grid-row: 2; }
+  .dock-meta { grid-column: 2; grid-row: 2; flex-wrap: nowrap; padding: 0; }
+  .dock-page { white-space: nowrap; }
+  .clue-dock .dock-clear-highlight { padding: 2px 6px; font-size: 0.72rem; line-height: 1.1; }
+  .dock-note { grid-column: 1 / -1; grid-row: 3; }
+  .dock-bar { grid-column: 1 / -1; grid-row: 4; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 8px 10px 10px; border-top: 1px solid var(--edge); }
+
+  /* Cards line up in columns, a group per kind. */
+  .clue-group { display: block; flex: none; }
+  .clue-group:not(:has(.clue[data-cur]:not([data-hide]))) { display: none; }
+  .clue-group ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr)); gap: 8px; }
+  .clue-group:has(.clue[data-kind="between"]) ul { grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); }
+  .clue-group:has(.clue[data-kind="vertical"]) ul { display: flex; flex-flow: row wrap; gap: 6px; }
+  .clue-group:has(.words:not([hidden])) ul { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .clue .words { align-self: stretch; max-width: none; text-align: left; }
+  .clue-panel .clue-btn { flex: 1; }
+  .clue-panel .tile { width: 2.6rem; height: 2.6rem; font-size: 1.7rem; }
+  .clue-panel .stack .tile { width: 2.4rem; height: 2.4rem; }
+  .clue-panel .picture:not(.stack) .stretch-arrow { min-width: 1.5rem; }
+  .clue-panel .picture.stack .tag { font-size: 1.25rem; line-height: 1; }
+
+  /* The popup opens under its card, as the first card has no room above it. */
+  .clue-panel .popover { top: calc(100% + 4px); bottom: auto; }
+}
+/* With height to spare, the rail names each group of clues and the filters. */
+@media (orientation: landscape) and (min-width: 40rem) and (min-height: 37.5rem) {
+  .clue-group h3, .dock-filters-label { position: static; width: auto; height: auto; clip: auto; clip-path: none; font-size: 0.72rem; font-weight: 700; line-height: 1.2; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
+  .clue-group h3 { margin: 0 0 5px; }
+  .dock-filters-label { grid-column: 1 / -1; display: flex; align-items: center; gap: 5px; padding: 2px 0; }
+}
+/* On a phone on its side, smaller tiles and three chips a row leave the clues the room. */
+@media (orientation: landscape) and (min-width: 40rem) and (max-height: 30rem) {
+  .clue-panel { padding: 6px 8px; gap: 6px; }
+  .clue-group ul, .clue-group:has(.clue[data-kind="vertical"]) ul { gap: 6px; }
+  .clue-group ul { grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr)); }
+  .clue-group:has(.clue[data-kind="between"]) ul { grid-template-columns: minmax(0, 1fr); }
+  .clue { padding: 3px; }
+  .clue-panel .tile, .clue-panel .stack .tile { width: 2.1rem; height: 2.1rem; font-size: 1.4rem; }
+  .dock-bar { grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 4px 6px 6px; font-size: 0.68rem; line-height: 1.1; }
+  .dock-bar button { padding: 3px 4px; }
+  .dock-filters button { grid-template-columns: auto minmax(0, 1fr); gap: 2px 4px; }
+  .dock-chip-label { grid-column: 1 / -1; grid-row: 2; }
 }
 
 /* ---------------------------------------------------------------------------

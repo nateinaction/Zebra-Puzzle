@@ -1,5 +1,6 @@
 //! The clue area and the bar under it: the clues a page at a time, with arrows
-//! at its sides and swipes to turn the page, then the filters and undo.
+//! and swipes to turn the page, then the filters and undo. The styles put it
+//! along the bottom, or down the right side in landscape.
 //!
 //! The clue area shows as many clues as fit, a page at a time. Which clues
 //! pass the filters and where the page starts is the [`Pager`]; how many fit
@@ -454,6 +455,7 @@ fn filters(
             };
             view! {
                 <button type="button"
+                    data-kind=kind.attr()
                     aria-pressed=move || bool_attr(pager.with(|p| p.shows_kind(kind)))
                     aria-describedby=desc_id.clone()
                     on:click=move |_| pager.update(|p| *p = p.toggled_kind(kind))>
