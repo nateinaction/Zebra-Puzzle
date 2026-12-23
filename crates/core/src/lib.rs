@@ -17,6 +17,9 @@ mod tile_data;
 pub mod tiles;
 pub mod verify;
 
+pub use deduce::{deduce_with_stats, narrow_with_stats, DeduceStats};
+pub use generate::{generate_with_stats, ClueCounts, GenerateStats};
+
 #[cfg(test)]
 mod testing;
 
