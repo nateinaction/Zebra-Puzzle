@@ -69,6 +69,25 @@ fn lost_at(action: Action) -> Option<(usize, usize, Option<usize>)> {
     }
 }
 
+/// The sound cue for a single move outcome, or `None` when the move stays
+/// silent (under `Quiet`, for a refusal, or when taking a move back).
+const fn move_cue(action: Action, outcome: Outcome, failure: Failure) -> Option<Cue> {
+    match outcome {
+        Outcome::Applied => {
+            let judged = matches!(action, Action::Choose { .. } | Action::Hide { .. });
+            if judged && !matches!(failure, Failure::Quiet) {
+                Some(Cue::Correct)
+            } else {
+                None
+            }
+        }
+        Outcome::Warning { .. } => Some(Cue::Wrong),
+        Outcome::Refused(_) => None,
+        Outcome::Won => Some(Cue::Win),
+        Outcome::Lost { .. } => Some(Cue::Loss),
+    }
+}
+
 const fn bool_attr(on: bool) -> &'static str {
     if on {
         "true"
@@ -569,7 +588,7 @@ fn Game(
         );
     };
 
-    let apply_one = move |action: Action, auto: bool| -> Outcome {
+    let apply_one = move |action: Action, auto: bool| -> (Outcome, Option<Cue>) {
         let (next, outcome) = play.get_untracked().step(action);
         play.set(next);
         if matches!(
@@ -590,15 +609,8 @@ fn Game(
                 } else {
                     announce(describe(action));
                 }
-                // Under Quiet nothing marks a single move, or it would say
-                // whether the move was right.
-                let judged = matches!(action, Action::Choose { .. } | Action::Hide { .. });
-                if judged && config.failure != Failure::Quiet {
-                    cue(Cue::Correct);
-                }
             }
             Outcome::Warning { broken: clue } => {
-                cue(Cue::Wrong);
                 warned.set(true);
                 broken.set(clue);
                 // Generic on purpose: naming the clue would give the answer away. The
@@ -607,12 +619,10 @@ fn Game(
             }
             Outcome::Refused(_) => show(say("announce-refused", &[]), false),
             Outcome::Won => {
-                cue(Cue::Win);
                 broken.set(None);
                 show(say("won", &[]), false);
             }
             Outcome::Lost { broken: clue } => {
-                cue(Cue::Loss);
                 failed.set(lost_at(action));
                 let text = if clue.is_some() {
                     say("lost", &[])
@@ -624,7 +634,7 @@ fn Game(
                 announce(text);
             }
         }
-        outcome
+        (outcome, move_cue(action, outcome, config.failure))
     };
 
     // A move can leave a cell with one candidate; that cell is then answered,
@@ -634,19 +644,25 @@ fn Game(
     // and answering the cell again at once would undo the reset.
     let apply = move |action: Action| {
         undone.set(Vec::new());
-        let mut outcome = apply_one(action, false);
-        if matches!(action, Action::Clear { .. } | Action::Restore { .. }) {
-            return;
-        }
-        let cells = view.with_untracked(|v| v.cells.iter().map(Vec::len).sum::<usize>());
-        for _ in 0..cells {
-            if outcome != Outcome::Applied {
-                break;
+        let (mut outcome, mut chosen_cue) = apply_one(action, false);
+        if !matches!(action, Action::Clear { .. } | Action::Restore { .. }) {
+            let cells = view.with_untracked(|v| v.cells.iter().map(Vec::len).sum::<usize>());
+            for _ in 0..cells {
+                if outcome != Outcome::Applied {
+                    break;
+                }
+                let Some(next) = play.get_untracked().forced() else {
+                    break;
+                };
+                let (next_outcome, next_cue) = apply_one(next, true);
+                outcome = next_outcome;
+                chosen_cue = sound::prefer(chosen_cue, next_cue);
             }
-            let Some(next) = play.get_untracked().forced() else {
-                break;
-            };
-            outcome = apply_one(next, true);
+        }
+        // Play at most one cue per player action so forced-move cascades do
+        // not stack oscillators or overlap Correct with Win/Loss.
+        if let Some(which) = chosen_cue {
+            cue(which);
         }
     };
 
@@ -1058,5 +1074,112 @@ fn Game(
                 <clues::Panel items=clue_items mode=clue_mode used=clues_used broken highlight popup=clue_pop undone=undone_clue on_toggle=Callback::new(toggle_clue) say=say_plain open />
             </ClueDock>
         </main>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use zebra_core::play::{Action, CellId, Failure, Outcome, Refusal};
+
+    use super::move_cue;
+    use crate::sound::{self, Cue};
+
+    const CELL: CellId = CellId {
+        category: 0,
+        position: 0,
+    };
+
+    #[test]
+    fn quiet_mode_stays_silent_on_single_moves_but_sounds_on_finish() {
+        let choose = Action::Choose {
+            cell: CELL,
+            tile: 0,
+        };
+        assert_eq!(move_cue(choose, Outcome::Applied, Failure::Quiet), None);
+        assert_eq!(
+            move_cue(choose, Outcome::Won, Failure::Quiet),
+            Some(Cue::Win)
+        );
+        assert_eq!(
+            move_cue(choose, Outcome::Lost { broken: None }, Failure::Quiet),
+            Some(Cue::Loss)
+        );
+    }
+
+    #[test]
+    fn clear_restore_and_refusal_are_silent() {
+        assert_eq!(
+            move_cue(
+                Action::Clear { cell: CELL },
+                Outcome::Applied,
+                Failure::WarningOnly
+            ),
+            None
+        );
+        assert_eq!(
+            move_cue(
+                Action::Restore {
+                    cell: CELL,
+                    tile: 0
+                },
+                Outcome::Applied,
+                Failure::WarningOnly
+            ),
+            None
+        );
+        assert_eq!(
+            move_cue(
+                Action::Choose {
+                    cell: CELL,
+                    tile: 0
+                },
+                Outcome::Refused(Refusal::Finished),
+                Failure::WarningOnly
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn forced_cascade_reduces_to_single_highest_priority_cue() {
+        let choose = Action::Choose {
+            cell: CELL,
+            tile: 0,
+        };
+        let mut cue = move_cue(choose, Outcome::Applied, Failure::WarningOnly);
+        cue = sound::prefer(
+            cue,
+            move_cue(choose, Outcome::Applied, Failure::WarningOnly),
+        );
+        cue = sound::prefer(cue, move_cue(choose, Outcome::Won, Failure::WarningOnly));
+        assert_eq!(cue, Some(Cue::Win));
+
+        let hide = Action::Hide {
+            cell: CELL,
+            tile: 1,
+        };
+        assert_eq!(
+            move_cue(hide, Outcome::Applied, Failure::WarningOnly),
+            Some(Cue::Correct)
+        );
+        assert_eq!(
+            move_cue(
+                hide,
+                Outcome::Warning { broken: Some(0) },
+                Failure::WarningOnly
+            ),
+            Some(Cue::Wrong)
+        );
+
+        let mut loss_cue = move_cue(choose, Outcome::Applied, Failure::LossOnFail);
+        loss_cue = sound::prefer(
+            loss_cue,
+            move_cue(
+                choose,
+                Outcome::Lost { broken: Some(0) },
+                Failure::LossOnFail,
+            ),
+        );
+        assert_eq!(loss_cue, Some(Cue::Loss));
     }
 }
