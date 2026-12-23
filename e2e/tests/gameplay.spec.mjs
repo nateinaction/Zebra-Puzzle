@@ -112,6 +112,9 @@ test('the timer is off by default, and once on it times, saves and averages solv
   await page.clock.runFor(65000);
   const shown = await time.textContent();
   assert.match(shown, /^Time: 1:0[4-6]$/);
+  // The dial shows the seconds past the minute.
+  const seconds = Number(shown.split(':').at(-1));
+  assert.equal(await page.locator('.timer-arc').getAttribute('stroke-dasharray'), `${seconds} 60`);
   // A reload carries on from there.
   await page.reload();
   await page.waitForSelector('[role=grid]');

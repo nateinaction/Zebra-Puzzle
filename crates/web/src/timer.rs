@@ -24,6 +24,33 @@ pub fn clock(seconds: u64) -> String {
     }
 }
 
+/// What the timer shows at one moment: a time, and how far round its dial is.
+///
+/// [`track`] counts and saves seconds played, whatever is on show; a reading is
+/// worked out from that count. A timer that shows something else, such as the
+/// time left of a limit, needs only another constructor here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Reading {
+    /// The time in figures, in seconds.
+    pub seconds: u64,
+    /// How much of the dial is filled, out of [`Reading::of`].
+    pub filled: u32,
+    /// The whole dial. Never zero.
+    pub of: u32,
+}
+
+impl Reading {
+    /// The time played so far. The dial goes round once a minute.
+    #[must_use]
+    pub fn played(elapsed: u32) -> Self {
+        Self {
+            seconds: u64::from(elapsed),
+            filled: elapsed % 60,
+            of: 60,
+        }
+    }
+}
+
 /// The count to carry on from when the timer is on: what was saved for this
 /// puzzle, or zero for one not begun. A puzzle begun without the timer is not
 /// timed (`None`), since its time would be too short and spoil the average.
@@ -176,7 +203,7 @@ pub fn track(
 
 #[cfg(test)]
 mod tests {
-    use super::{clock, resume_or_start, should_persist_time, starting};
+    use super::{clock, resume_or_start, should_persist_time, starting, Reading};
 
     #[test]
     fn seconds_read_as_a_clock() {
@@ -185,6 +212,18 @@ mod tests {
         assert_eq!(clock(754), "12:34");
         assert_eq!(clock(3600), "1:00:00");
         assert_eq!(clock(3_725), "1:02:05");
+    }
+
+    #[test]
+    fn the_dial_goes_round_once_a_minute() {
+        let dial = |elapsed| {
+            let reading = Reading::played(elapsed);
+            (reading.seconds, reading.filled, reading.of)
+        };
+        assert_eq!(dial(0), (0, 0, 60));
+        assert_eq!(dial(45), (45, 45, 60));
+        assert_eq!(dial(60), (60, 0, 60));
+        assert_eq!(dial(3_725), (3_725, 5, 60));
     }
 
     #[test]

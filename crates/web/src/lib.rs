@@ -26,6 +26,7 @@ pub mod storage;
 pub mod teach;
 pub mod teach_view;
 pub mod timer;
+pub mod timer_view;
 pub mod toast;
 pub mod toolbar;
 pub mod ui;

@@ -442,7 +442,23 @@ a:focus, input:focus, form button:focus, button.help:focus, .dialog-close:focus,
 .status-actions button { font: inherit; font-weight: 600; padding: 6px 14px; min-height: 2.75rem; background: var(--cell); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
 .status-actions button.status-new { background: var(--acc); color: var(--bg); border-color: var(--acc); }
 .code { font-family: ui-monospace, monospace; font-size: 0.75rem; color: var(--muted); word-break: break-all; text-align: center; }
-.timer { margin: 0; font-variant-numeric: tabular-nums; }
+
+/* The timer: a quiet pill over the board, with figures of one width so it holds still. */
+.timer { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px 8px; width: fit-content; max-width: 100%; margin: 0 auto 10px; padding: 3px 16px 3px 10px; background: var(--cell); border: 1px solid var(--edge); border-radius: 1.1rem; box-shadow: var(--shadow); font-variant-numeric: tabular-nums; line-height: 1.5; }
+.timer-dial { flex: none; width: 1.5rem; height: 1.5rem; fill: none; stroke: var(--acc); stroke-width: 2; }
+.timer .timer-track { stroke: var(--edge); }
+.timer .timer-arc { stroke-width: 2.5; }
+.timer-label { color: var(--muted); font-size: 0.85rem; }
+.timer-time { font-size: 1.2rem; font-weight: 700; }
+.timer-average { padding-left: 10px; border-left: 1px solid var(--edge); }
+.timer-average .timer-time { font-size: 1rem; }
+.timer[data-status="won"] { border-color: var(--good); }
+.timer[data-status="won"] .timer-dial { stroke: var(--good); }
+.timer[data-status="lost"] .timer-dial { stroke: var(--muted); }
+@media (max-width: 600px) {
+  /* A long average goes on a line of its own, where a divider would divide nothing. */
+  .timer-average { flex-basis: 100%; padding: 0; border: 0; text-align: center; }
+}
 
 /* Play-by-play toast drops in from the top and can be swiped away. */
 .toast { position: fixed; z-index: 100; top: 8px; left: 50%; max-width: min(32rem, calc(100% - 16px)); padding: 10px 16px; transform: translate(-50%, -150%); opacity: 0; background: var(--bg); color: var(--fg); border: 2px solid var(--acc); font-weight: 600; border-radius: 8px; box-shadow: var(--float); touch-action: none; user-select: none; }

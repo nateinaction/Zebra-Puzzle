@@ -92,6 +92,33 @@ function collectLayoutMetrics() {
 
 // Each scenario: a name, a viewport, a colour scheme, the query, and optional steps.
 const scenarios = [
+  ...[
+    ['phone-small-timer', phone, 'light', small, 754],
+    ['phone-landscape-large-timer', phoneLandscape, 'light', large, 42],
+    ['desktop-small-timer-dark', desktop, 'dark', small, 3725],
+  ].map(([name, viewport, scheme, query, seconds]) => ({
+    name, viewport, scheme, query, fakeClock: true,
+    steps: async (page) => {
+      await page.locator('#menu-button').click();
+      await page.locator('#menu-settings').click();
+      await page.locator('#timer-toggle').check();
+      await page.locator('#screen-back').click();
+      await page.getByRole('timer').waitFor();
+      // Jumping ahead ticks once, which saves a time, then holds the clock. With
+      // it held, a saved time read back on reload is the same on every run.
+      await page.clock.pauseAt(new Date('2026-01-01T01:00:00Z'));
+      await page.waitForFunction(() => localStorage.getItem('zebra.time') !== null);
+      await page.evaluate((s) => {
+        const [puzzle] = localStorage.getItem('zebra.time').split('|');
+        localStorage.setItem('zebra.time', `${puzzle}|${s}`);
+      }, seconds);
+      await page.reload();
+      await page.getByRole('timer').waitFor();
+      // Half a second lets the clue dock lay out its pages, short of the next tick.
+      await page.clock.runFor(500);
+      await page.locator('.clue[data-cur]').first().waitFor();
+    },
+  })),
   { name: 'phone-small-light', viewport: phone, scheme: 'light', query: small },
   { name: 'phone-small-dark', viewport: phone, scheme: 'dark', query: small },
   { name: 'phone-large-light', viewport: phone, scheme: 'light', query: large },
@@ -217,6 +244,7 @@ for (const s of scenarios) {
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   try {
+    if (s.fakeClock) await page.clock.install({ time: new Date('2026-01-01T00:00:00Z') });
     await page.goto(`${base}/?${s.query}`);
     await page.waitForSelector(s.ready ?? '[role=grid]');
     await s.steps?.(page);
