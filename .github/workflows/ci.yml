@@ -7,6 +7,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
+
 env:
   RUSTFLAGS: -D warnings
   CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER: wasm-bindgen-test-runner
@@ -19,21 +23,83 @@ jobs:
       - uses: actions/checkout@v4
       - uses: DeterminateSystems/nix-installer-action@v16
       - uses: DeterminateSystems/magic-nix-cache-action@v8
-      - name: Format
-        run: nix develop --command cargo fmt --all --check
-      - name: Lint
-        run: nix develop --command cargo clippy --workspace --all-targets --target x86_64-unknown-linux-gnu -- -D warnings
-      - name: Lint wasm32
-        run: nix develop --command cargo clippy -p zebra-core -p zebra-text -p zebra-data --target wasm32-unknown-unknown -- -D warnings
-      - name: Test native
-        run: nix develop --command cargo test --workspace
-      # Each bench runs once, untimed, so one whose input drifted out of range
-      # fails here instead of timing an error path. Timing is manual: see
-      # docs/benchmarks.md.
-      - name: Benches run
-        run: nix develop --command cargo test -p zebra-core -p zebra-text -p zebra-data --benches
-      - name: Test wasm32
-        run: nix develop --command cargo test -p zebra-core -p zebra-text -p zebra-data --target wasm32-unknown-unknown
+      - name: Cache Cargo target
+        uses: actions/cache@v4
+        with:
+          path: |
+            target/debug
+            target/wasm32-unknown-unknown
+            target/x86_64-unknown-linux-gnu
+          key: cargo-check-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: |
+            cargo-check-${{ runner.os }}-
+      # Run all checks without short-circuiting so a single push surfaces every
+      # clippy, native, policy, bench, and wasm32 failure together.
+      - name: Run Rust and policy checks
+        run: |
+          mkdir -p ci-out/check
+          run_clippy() {
+            id="$1"
+            shift
+            set +e
+            nix develop --command "$@" --message-format=json -- -D warnings \
+              > "ci-out/check/${id}.jsonl"
+            status=$?
+            set -e
+            echo "$status" > "ci-out/check/${id}.exit"
+            if [ "$status" -ne 0 ]; then
+              nix develop --command node -e '
+                const fs = require("node:fs");
+                for (const line of fs.readFileSync(process.argv[1], "utf8").split("\n")) {
+                  if (!line.startsWith("{")) continue;
+                  try {
+                    const m = JSON.parse(line);
+                    if (m.reason === "compiler-message" && m.message?.rendered) {
+                      process.stdout.write(m.message.rendered);
+                    }
+                  } catch {}
+                }
+              ' "ci-out/check/${id}.jsonl"
+            fi
+          }
+          run_test() {
+            id="$1"
+            shift
+            set +e
+            nix develop --command "$@" 2>&1 | tee "ci-out/check/${id}.log"
+            status=${PIPESTATUS[0]}
+            set -e
+            echo "$status" > "ci-out/check/${id}.exit"
+          }
+          run_clippy clippy_native cargo clippy --workspace --all-targets --target x86_64-unknown-linux-gnu
+          run_clippy clippy_wasm32 cargo clippy -p zebra-core -p zebra-text -p zebra-data -p zebra-web --target wasm32-unknown-unknown
+          run_test test_native cargo test --workspace
+          # Each bench runs once, untimed, so one whose input drifted out of range
+          # fails here instead of timing an error path. Timing is manual: see
+          # docs/benchmarks.md.
+          run_test benches cargo test -p zebra-core -p zebra-text -p zebra-data --benches
+          run_test test_wasm32 cargo test -p zebra-core -p zebra-text -p zebra-data --target wasm32-unknown-unknown
+      - name: Summarize Rust checks
+        if: always()
+        run: |
+          nix develop --command node scripts/ci/parse-cargo.mjs \
+            ci-out/check ci-out/check-report.json ci-out/check-summary.md
+          cat ci-out/check-summary.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload check report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: check-report
+          path: ci-out/check-report.json
+          if-no-files-found: ignore
+      - name: Fail if any Rust check failed
+        run: |
+          for f in ci-out/check/*.exit; do
+            if [ "$(cat "$f")" != "0" ]; then
+              echo "Rust check failed: $f"
+              exit 1
+            fi
+          done
 
   hooks:
     # The hooks from flake.nix over the whole tree. The ones that read commit
@@ -57,6 +123,18 @@ jobs:
       - name: Licences, advisories, bans and sources
         run: nix develop --command cargo deny check
 
+  reproducible:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: DeterminateSystems/nix-installer-action@v16
+      - uses: DeterminateSystems/magic-nix-cache-action@v8
+      - name: Build the site
+        run: nix build .#site -L
+      - name: Building again gives identical output
+        run: nix build .#site --rebuild
+
   site:
     # Playwright does not support the newest Ubuntu image yet.
     runs-on: ubuntu-24.04
@@ -67,35 +145,140 @@ jobs:
       - uses: DeterminateSystems/magic-nix-cache-action@v8
       - name: Build the site
         run: nix build .#site -L
-      - name: Building again gives identical output
-        run: nix build .#site --rebuild
       - name: Size report and budget
+        id: size
+        continue-on-error: true
         run: |
-          ./scripts/size-report.sh result size-budget.txt | tee -a "$GITHUB_STEP_SUMMARY"
+          set +e
+          SIZE_JSON_OUT=ci-out/size-report.json SIZE_MD_OUT=ci-out/size-report.md \
+            ./scripts/size-report.sh result size-budget.txt
+          status=$?
+          set -e
+          cat ci-out/size-report.md >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
       # The browser steps use the runner's own Node, outside the Nix shell,
       # so the browser finds the system libraries it needs.
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
+          cache-dependency-path: e2e/package-lock.json
+      - name: Cache Playwright browser
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-ubuntu-24.04-${{ hashFiles('e2e/package-lock.json') }}
       - name: Install the browser
         run: cd e2e && npm ci && npx playwright install --with-deps chromium
       - name: Browser checks against the built site
-        run: |
-          python3 -m http.server 8765 --bind 127.0.0.1 --directory result &
-          server=$!
-          sleep 2
-          (cd e2e && node play.mjs) ; status=$?
-          kill $server
-          exit $status
+        id: e2e
+        continue-on-error: true
+        run: cd e2e && npm test
+      - name: Summarize E2E results
+        if: always()
+        run: node scripts/ci/summarize-e2e.mjs e2e/out/e2e-results.json ci-out/e2e-summary.json
       # Screenshots of fixed scenarios against committed baselines (e2e/visual).
       # Text and emoji come from the system fonts, so the baselines are kept per
       # platform; CI uses the linux set. See docs/visual-regression.md.
+      # Always runs after a site build so E2E failures never hide visual diffs.
       - name: Visual regression
-        run: cd e2e && node visual.mjs
+        id: visual
+        continue-on-error: true
+        run: cd e2e && npm run visual
       - name: Keep the screenshots and diffs
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: visual-linux
           path: e2e/visual/out
+          if-no-files-found: ignore
+      - name: Keep E2E results and failure artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-artifacts
+          path: e2e/out
+          if-no-files-found: ignore
+      - name: Upload site report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: site-report
+          path: ci-out
+          if-no-files-found: ignore
+      - name: Fail if any site gate failed
+        run: |
+          if [ "${{ steps.size.outcome }}" != "success" ] || \
+             [ "${{ steps.e2e.outcome }}" != "success" ] || \
+             [ "${{ steps.visual.outcome }}" != "success" ]; then
+            echo "Site gate failed (size=${{ steps.size.outcome }}, e2e=${{ steps.e2e.outcome }}, visual=${{ steps.visual.outcome }})"
+            exit 1
+          fi
+
+  report:
+    needs: [check, hooks, deny, site, reproducible]
+    if: always() && github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Download CI artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Upload failing visual and E2E images
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          VISUAL_DIR: artifacts/visual-linux
+          E2E_SUMMARY_PATH: artifacts/site-report/e2e-summary.json
+          E2E_ARTIFACTS_DIR: artifacts/e2e-artifacts
+          ASSET_URLS_OUT: ci-out/asset-urls.json
+        run: node scripts/ci/upload-visual-assets.mjs
+      - name: Build unified diagnostics and post PR comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          RUN_ID: ${{ github.run_id }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          POST_COMMENT: ${{ github.event.pull_request.head.repo.full_name == github.repository && '1' || '0' }}
+          JOB_STATUSES: ${{ toJSON(needs) }}
+          CHECK_REPORT_PATH: artifacts/check-report/check-report.json
+          E2E_SUMMARY_PATH: artifacts/site-report/e2e-summary.json
+          VISUAL_REPORT_PATH: artifacts/visual-linux/report.json
+          SIZE_REPORT_PATH: artifacts/site-report/size-report.json
+          ASSET_URLS_PATH: ci-out/asset-urls.json
+          CI_REPORT_OUT: ci-out/ci-report.json
+        run: |
+          PR_BODY=""
+          CHANGED_FILES=""
+          if [ "$POST_COMMENT" = "1" ]; then
+            PR_BODY=$(gh pr view "$PR_NUMBER" --json body --jq '.body // ""')
+            CHANGED_FILES=$(gh pr view "$PR_NUMBER" --json files --jq '.files[].path')
+          fi
+          export PR_BODY CHANGED_FILES
+          JOB_STATUSES=$(node -e '
+            const needs = JSON.parse(process.env.JOB_STATUSES);
+            const out = {};
+            for (const [k, v] of Object.entries(needs)) out[k] = v.result;
+            process.stdout.write(JSON.stringify(out));
+          ')
+          export JOB_STATUSES
+          node scripts/ci/post-pr-comment.mjs
+      - name: Upload unified CI diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-diagnostics
+          path: ci-out/ci-report.json
           if-no-files-found: ignore

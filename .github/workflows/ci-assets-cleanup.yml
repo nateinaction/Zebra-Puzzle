@@ -1,0 +1,29 @@
+name: ci-assets-cleanup
+on:
+  pull_request:
+    types: [closed]
+
+permissions:
+  contents: write
+
+jobs:
+  cleanup:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Delete PR assets from ci-assets prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          if ! gh release view ci-assets --repo "$GITHUB_REPOSITORY" --json tagName >/dev/null 2>&1; then
+            echo "No ci-assets release found; nothing to clean."
+            exit 0
+          fi
+          prefix="pr-${PR_NUMBER}-"
+          assets=$(gh release view ci-assets --repo "$GITHUB_REPOSITORY" --json assets \
+            --jq ".assets[].name | select(startswith(\"${prefix}\"))")
+          for name in $assets; do
+            gh release delete-asset ci-assets "$name" --repo "$GITHUB_REPOSITORY" --yes || true
+          done

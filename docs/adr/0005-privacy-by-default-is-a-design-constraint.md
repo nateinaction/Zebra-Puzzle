@@ -36,9 +36,9 @@ Methods: **Test**, **Lint**, **Checklist**, **Player test**, **Intent** (see ADR
 
 ### Where these checks live
 
-- **Nothing leaves the device, no third-party requests:** the Content Security Policy in `site/index.html` (`default-src 'none'`, `connect-src 'self'`), `e2e/play.mjs` (records every request in a play session and fails on any policy violation or foreign origin), and `crates/policy/tests/policy.rs` (no network API outside the service worker's cache fallback, and no external origin named in the site files).
-- **Unreadable settings mean the private defaults:** `e2e/play.mjs` stores corrupt data and checks the defaults and the notice.
-- **Honest deletion:** `e2e/play.mjs` checks erase empties storage, and the screen says it cannot reach exported files or other copies.
+- **Nothing leaves the device, no third-party requests:** the Content Security Policy in `site/index.html` (`default-src 'none'`, `connect-src 'self'`), `e2e/tests/security-offline-a11y.spec.mjs` (records every request in a play session and fails on any policy violation or foreign origin), and `crates/policy/tests/policy.rs` (no network API outside the service worker's cache fallback, and no external origin named in the site files).
+- **Unreadable settings mean the private defaults:** `e2e/tests/setup-and-data.spec.mjs` stores corrupt data and checks the defaults and the notice.
+- **Honest deletion:** `e2e/tests/setup-and-data.spec.mjs` checks erase empties storage, and the screen says it cannot reach exported files or other copies.
 
 ### Not automated yet
 

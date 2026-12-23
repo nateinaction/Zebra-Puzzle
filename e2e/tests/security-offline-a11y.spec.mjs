@@ -1,0 +1,113 @@
+import assert from 'node:assert/strict';
+import AxeBuilder from '@axe-core/playwright';
+import {
+  chooseLanguage,
+  closeSettings,
+  openClueExplanation,
+  openDataPage,
+  openSettings,
+  settings,
+  test,
+} from './fixtures.mjs';
+
+test('the page works under its Content Security Policy and talks only to its own server', async ({ page, baseURL }) => {
+  const violations = [];
+  const foreign = [];
+  await page.addInitScript(() => {
+    window.__csp = [];
+    document.addEventListener('securitypolicyviolation', (e) => window.__csp.push(`${e.violatedDirective} ${e.blockedURI}`));
+  });
+  page.on('console', (m) => { if (/Content Security Policy|Refused to/.test(m.text())) violations.push(m.text()); });
+  page.on('request', (r) => {
+    const url = new URL(r.url());
+    if (!['data:', 'blob:'].includes(url.protocol) && url.origin !== new URL(baseURL).origin) foreign.push(r.url());
+  });
+  const csp = (await (await page.request.get('/index.html')).text()).match(/Content-Security-Policy"\s+content="([^"]+)"/);
+  if (!csp) return; // the development build has no policy; only the real site is checked
+  await page.goto(`/?${settings}&failure=warning`);
+  await page.waitForSelector('[role=grid]');
+  await page.locator('[data-state=open] button.cand[data-status=candidate]').first().click();
+  await page.locator('#pop-primary').click();
+  await chooseLanguage(page, 'Español');
+  await openClueExplanation(page);
+  await page.goto('/');
+  await openDataPage(page);
+  assert.deepEqual(await page.evaluate(() => window.__csp), []);
+  assert.deepEqual(violations, []);
+  assert.deepEqual(foreign, []);
+});
+
+test('after one visit the game reloads and plays offline', async ({ page, context }) => {
+  const probe = await page.request.get('/sw.js');
+  if (!probe.ok()) return; // the development build has no service worker
+  await page.goto('/');
+  await page.getByRole('heading', { name: 'New puzzle' }).waitFor();
+  // Wait for the worker to take over and fill its cache.
+  await page.waitForFunction(async () => {
+    const reg = await navigator.serviceWorker.ready;
+    const keys = await caches.keys();
+    const files = keys.length ? await (await caches.open(keys[0])).keys() : [];
+    return Boolean(reg.active) && files.length >= 6;
+  });
+  await page.reload();
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  await context.setOffline(true);
+  // Export works with no network at all.
+  await page.goto('/');
+  await openDataPage(page);
+  assert.match(await page.locator('#download').getAttribute('href'), /^data:application\/json/);
+  await page.goto(`/?${settings}&failure=warning`);
+  await page.waitForSelector('[role=grid]');
+  await page.locator('[data-state=open] button.cand[data-status=candidate]').first().click();
+  await page.locator('#pop-primary').click();
+  await page.locator('.announcer p').first().waitFor();
+  await page.goto('/');
+  await page.getByRole('heading', { name: 'New puzzle' }).waitFor();
+  await context.setOffline(false);
+});
+
+// An automated audit of the built page against WCAG 2.2 A and AA. It finds
+// what a tool can see; the release checklist adds a human screen-reader pass.
+async function audit(page, label) {
+  const found = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+    .analyze();
+  const summary = found.violations.map((v) => `${v.id}: ${v.help} (${v.nodes.length} nodes, e.g. ${v.nodes[0].target.join(' ')})`);
+  assert.deepEqual(summary, [], `${label} has accessibility violations`);
+}
+
+test('an automated accessibility audit finds nothing on the main pages, in both themes and languages', async ({ page }) => {
+  for (const [theme, lang] of [['light', 'English'], ['dark', 'Español'], ['light', 'Deutsch'], ['dark', 'Русский']]) {
+    await page.goto('/');
+    await page.getByRole('heading', { name: /puzzle|rompecabezas|rätsel|quebra|головоломка/i, level: 2 }).waitFor();
+    await openSettings(page);
+    await page.selectOption('#theme', theme);
+    await page.locator('#lang').selectOption({ label: lang });
+    await audit(page, `settings (${theme}, ${lang})`);
+    await closeSettings(page);
+    await page.locator('#menu-button').click();
+    await page.locator('#menu').waitFor();
+    await audit(page, `menu open (${theme}, ${lang})`);
+    await page.keyboard.press('Escape');
+    await audit(page, `setup (${theme}, ${lang})`);
+    await openDataPage(page);
+    await audit(page, `setup with data open (${theme}, ${lang})`);
+    await page.goto(`/?${settings}&failure=warning`);
+    await page.waitForSelector('[role=grid]');
+    await audit(page, `game (${theme}, ${lang})`);
+    await page.locator('[data-state=open] button.cand[data-status=candidate]').first().click();
+    await page.locator('[role=dialog]').waitFor();
+    await audit(page, `game with the popover open (${theme}, ${lang})`);
+    await page.keyboard.press('Escape');
+    await page.locator('.clue .clue-btn').first().click();
+    await page.locator('.clue [role=dialog]').waitFor();
+    await audit(page, `game with a clue popup open (${theme}, ${lang})`);
+    await page.keyboard.press('Escape');
+    await openClueExplanation(page);
+    await page.getByRole('dialog').waitFor();
+    await audit(page, `game with an explanation open (${theme}, ${lang})`);
+    await page.goto('/?help=1');
+    await page.locator('.explain-body').first().waitFor();
+    await audit(page, `help page (${theme}, ${lang})`);
+  }
+});

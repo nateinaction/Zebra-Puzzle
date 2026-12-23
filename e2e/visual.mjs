@@ -5,14 +5,15 @@
 //
 // Text and emoji are drawn by the operating system's fonts, so baselines are
 // kept per platform: baseline/<platform>/<name>.png. CI (linux) has its own set.
-// Actual images and diffs land in out/ (ignored by git; CI uploads them).
+// Actual images, diffs, failing baselines, and report.json land in out/
+// (ignored by git; CI uploads them).
 import fs from 'node:fs';
-import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright';
+import { chromium } from '@playwright/test';
 import { PNG } from 'pngjs';
 import pixelmatch from 'pixelmatch';
+import { startServer } from './serve.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const site = path.resolve(here, process.env.SITE_DIR ?? '../result');
@@ -24,26 +25,20 @@ const outDir = path.join(here, 'visual', 'out');
 const PIXEL_THRESHOLD = 0.1;
 const MAX_DIFF_SHARE = 0.001;
 
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm' };
-function serve() {
-  const server = http.createServer((req, res) => {
-    const rel = new URL(req.url, 'http://x').pathname;
-    const file = path.resolve(site, `.${rel === '/' ? '/index.html' : rel}`);
-    // Refuse any path that leaves the site directory.
-    if (!file.startsWith(site + path.sep)) { res.writeHead(403); res.end(); return; }
-    fs.readFile(file, (err, data) => {
-      if (err) { res.writeHead(404); res.end(); return; }
-      res.writeHead(200, { 'content-type': types[path.extname(file)] ?? 'application/octet-stream' });
-      res.end(data);
-    });
-  });
-  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server)));
-}
-
 const small = 'c=3&p=4&o=1&seed=11';
 const large = 'c=6&p=6&o=4&seed=7';
 const phone = { width: 390, height: 844 };
 const desktop = { width: 1280, height: 800 };
+
+// Pads a PNG into a larger transparent canvas so pixelmatch can still produce
+// a diff image when dimensions change between baseline and actual.
+function padPng(src, width, height) {
+  if (src.width === width && src.height === height) return src;
+  const out = new PNG({ width, height, fill: true });
+  out.data.fill(0);
+  PNG.bitblt(src, out, 0, 0, src.width, src.height, 0, 0);
+  return out;
+}
 
 // Each scenario: a name, a viewport, a colour scheme, the query, and optional steps.
 const scenarios = [
@@ -136,12 +131,20 @@ const scenarios = [
   },
 ];
 
+fs.rmSync(outDir, { recursive: true, force: true });
 fs.mkdirSync(outDir, { recursive: true });
 if (update) fs.mkdirSync(baseDir, { recursive: true });
-const server = await serve();
+
+const server = await startServer(site);
 const base = `http://127.0.0.1:${server.address().port}`;
 const browser = await chromium.launch();
-let failed = 0;
+const report = {
+  platform: process.platform,
+  passed: 0,
+  failed: 0,
+  updated: 0,
+  scenarios: [],
+};
 
 for (const s of scenarios) {
   // Reduced motion switches off the hover fade, so shots never catch a transition.
@@ -162,35 +165,99 @@ for (const s of scenarios) {
     await page.evaluate(() => document.fonts.ready);
     const actual = await page.screenshot({ fullPage: true });
     if (errors.length) throw new Error(`page errors: ${errors.join('; ')}`);
-    fs.writeFileSync(path.join(outDir, `${s.name}.png`), actual);
-    const basePath = path.join(baseDir, `${s.name}.png`);
+
+    const actualFile = `${s.name}.png`;
+    fs.writeFileSync(path.join(outDir, actualFile), actual);
+    const got = PNG.sync.read(actual);
+    const basePath = path.join(baseDir, actualFile);
+
     if (update) {
       fs.writeFileSync(basePath, actual);
+      report.updated += 1;
+      report.scenarios.push({
+        name: s.name,
+        status: 'updated',
+        width: got.width,
+        height: got.height,
+        actual: actualFile,
+      });
       console.log(`wrote ${path.relative(here, basePath)}`);
     } else if (!fs.existsSync(basePath)) {
-      throw new Error(`no baseline at ${path.relative(here, basePath)} (run with UPDATE=1 on this platform)`);
+      const message = `no baseline at ${path.relative(here, basePath)} (run with UPDATE=1 on this platform)`;
+      report.failed += 1;
+      report.scenarios.push({
+        name: s.name,
+        status: 'missing_baseline',
+        width: got.width,
+        height: got.height,
+        actual: actualFile,
+        message,
+      });
+      console.log(`FAIL ${s.name}\n     ${message}`);
     } else {
-      const want = PNG.sync.read(fs.readFileSync(basePath));
-      const got = PNG.sync.read(actual);
-      if (want.width !== got.width || want.height !== got.height) {
-        throw new Error(`size changed from ${want.width}x${want.height} to ${got.width}x${got.height}`);
+      const wantBuf = fs.readFileSync(basePath);
+      const want = PNG.sync.read(wantBuf);
+      const maxW = Math.max(want.width, got.width);
+      const maxH = Math.max(want.height, got.height);
+      const paddedWant = padPng(want, maxW, maxH);
+      const paddedGot = padPng(got, maxW, maxH);
+      const diff = new PNG({ width: maxW, height: maxH });
+      const count = pixelmatch(paddedWant.data, paddedGot.data, diff.data, maxW, maxH, { threshold: PIXEL_THRESHOLD });
+      const share = count / (maxW * maxH);
+      const sizeChanged = want.width !== got.width || want.height !== got.height;
+
+      if (sizeChanged || share > MAX_DIFF_SHARE) {
+        const diffFile = `${s.name}.diff.png`;
+        const baseFile = `${s.name}.baseline.png`;
+        fs.writeFileSync(path.join(outDir, diffFile), PNG.sync.write(diff));
+        fs.writeFileSync(path.join(outDir, baseFile), wantBuf);
+        const message = sizeChanged
+          ? `size changed from ${want.width}x${want.height} to ${got.width}x${got.height} (${count} pixels differ, ${(share * 100).toFixed(2)}%)`
+          : `${count} pixels differ (${(share * 100).toFixed(2)}%), see visual/out/${diffFile}`;
+        report.failed += 1;
+        report.scenarios.push({
+          name: s.name,
+          status: sizeChanged ? 'size_changed' : 'diff',
+          width: got.width,
+          height: got.height,
+          expectedWidth: want.width,
+          expectedHeight: want.height,
+          diffPixels: count,
+          diffShare: Number(share.toFixed(6)),
+          actual: actualFile,
+          baseline: baseFile,
+          diff: diffFile,
+          message,
+        });
+        console.log(`FAIL ${s.name}\n     ${message}`);
+      } else {
+        report.passed += 1;
+        report.scenarios.push({
+          name: s.name,
+          status: 'ok',
+          width: got.width,
+          height: got.height,
+          diffPixels: count,
+          diffShare: Number(share.toFixed(6)),
+          actual: actualFile,
+        });
+        console.log(`ok   ${s.name}`);
       }
-      const diff = new PNG({ width: got.width, height: got.height });
-      const count = pixelmatch(want.data, got.data, diff.data, got.width, got.height, { threshold: PIXEL_THRESHOLD });
-      const share = count / (got.width * got.height);
-      if (share > MAX_DIFF_SHARE) {
-        fs.writeFileSync(path.join(outDir, `${s.name}.diff.png`), PNG.sync.write(diff));
-        throw new Error(`${count} pixels differ (${(share * 100).toFixed(2)}%), see visual/out/${s.name}.diff.png`);
-      }
-      console.log(`ok   ${s.name}`);
     }
   } catch (e) {
-    failed += 1;
+    report.failed += 1;
+    report.scenarios.push({
+      name: s.name,
+      status: 'error',
+      message: e.message,
+    });
     console.log(`FAIL ${s.name}\n     ${e.message}`);
   } finally {
     await context.close();
   }
 }
+
+fs.writeFileSync(path.join(outDir, 'report.json'), `${JSON.stringify(report, null, 2)}\n`);
 await browser.close();
 server.close();
-process.exitCode = failed ? 1 : 0;
+process.exitCode = report.failed ? 1 : 0;

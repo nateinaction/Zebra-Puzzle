@@ -1,0 +1,160 @@
+import assert from 'node:assert/strict';
+import {
+  box,
+  chooseClueView,
+  openClueExplanation,
+  phoneTest,
+} from './fixtures.mjs';
+
+phoneTest('on a phone the board comes first, all clues follow, and the page never scrolls sideways', async ({ page }) => {
+  for (const size of ['c=4&p=5&o=2', 'c=6&p=6&o=3']) {
+    await page.goto(`/?${size}&seed=5&failure=warning`);
+    await page.waitForSelector('[role=grid]');
+    const grid = await box(page, '[role=grid]');
+    const clues = await box(page, '.clue');
+    assert.ok(grid.y < clues.y, `${size}: board above clues`);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    assert.ok(overflow <= 0, `${size}: page overflows by ${overflow}px`);
+  }
+});
+
+phoneTest('candidates meet the agreed touch target on every board size', async ({ page }) => {
+  // Floor: 24 CSS px (WCAG 2.2 AA). Comfortable: 44 px, kept whenever the
+  // cell holds four or fewer candidates. Larger boards step down, never below 28.
+  const sizes = [[3, 4], [4, 4], [4, 5], [5, 5], [6, 6], [6, 8], [8, 8]];
+  for (const [c, p] of sizes) {
+    await page.goto(`/?c=${c}&p=${p}&o=0&seed=9&failure=warning`);
+    await page.waitForSelector('[role=grid]');
+    const smallest = await page.$$eval('.cand', (els) =>
+      Math.min(...els.map((e) => { const r = e.getBoundingClientRect(); return Math.min(r.width, r.height); })));
+    assert.ok(smallest >= 24, `${c}x${p} target is ${smallest}px, below the 24px floor`);
+    if (p <= 4) assert.ok(smallest >= 44, `${c}x${p} target is ${smallest}px, below 44px`);
+  }
+});
+
+phoneTest('rotating keeps focus and reading order, and the arrows follow the screen', async ({ page }) => {
+  await page.goto('/?c=4&p=5&o=0&seed=3&failure=warning');
+  await page.waitForSelector('[role=grid]');
+  const at = async (id) => (await box(page, `#${id}`));
+  // Portrait: a category is a column and positions run down.
+  const a = await at('cell-0-0');
+  const b = await at('cell-0-1');
+  const c = await at('cell-1-0');
+  assert.ok(Math.abs(a.x - b.x) < 2 && b.y > a.y, 'positions run down in portrait');
+  assert.ok(Math.abs(a.y - c.y) < 2 && c.x > a.x, 'categories run across in portrait');
+  // Every cell is the same size, so positions line up across categories.
+  const sizes = await page.$$eval('[role=gridcell]', (cs) => cs.map((cell) => { const r = cell.getBoundingClientRect(); return `${Math.round(r.width)}x${Math.round(r.height)}`; }));
+  assert.equal(new Set(sizes).size, 1, `cell sizes differ: ${[...new Set(sizes)].join(' ')}`);
+  await page.locator('#cell-0-0').focus();
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'cell-0-1');
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'cell-1-1');
+  // Rotate to landscape: same focus, same document order, arrows swap.
+  await page.setViewportSize({ width: 844, height: 390 });
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'cell-1-1');
+  const a2 = await at('cell-0-0');
+  const b2 = await at('cell-0-1');
+  assert.ok(Math.abs(a2.y - b2.y) < 2 && b2.x > a2.x, 'positions run across in landscape');
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'cell-1-2');
+  const order = await page.$$eval('[role=gridcell]', (cs) => cs.map((x) => x.id));
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.deepEqual(await page.$$eval('[role=gridcell]', (cs) => cs.map((x) => x.id)), order);
+  // Announcements still work after rotating.
+  await page.locator('#cell-1-2').focus();
+  await page.keyboard.press('i');
+  await page.locator('.announcer p', { hasText: 'Candidates:' }).first().waitFor();
+});
+
+phoneTest('clues are worded for the way the board is turned, and follow a rotation', async ({ page }) => {
+  await page.goto('/?c=4&p=5&o=0&seed=3&failure=warning');
+  await page.waitForSelector('[role=grid]');
+  await chooseClueView(page, 'words');
+  const words = () => page.locator('.clue-group .words').allTextContents();
+  const headings = () => page.locator('.clue-group h3').allTextContents();
+  const directional = page.locator('.clue[data-kind=directional] .words');
+  assert.ok((await directional.count()) > 0, 'this puzzle has a left/above clue');
+  // Portrait: positions run down, so "left of" is "above".
+  assert.ok((await words()).every((w) => !/left of/.test(w)), 'no "left of" in portrait');
+  assert.ok((await directional.first().textContent()).includes('somewhere above'));
+  assert.ok((await headings()).some((h) => h.startsWith('Above')));
+  assert.ok((await headings()).every((h) => !h.startsWith('Left of')));
+  // Rotating rewords the clues without a reload.
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.waitForFunction(() => document.querySelector('.clue[data-kind=directional] .words')?.textContent.includes('to the left of'));
+  assert.ok((await headings()).some((h) => h.startsWith('Left of')));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForFunction(() => document.querySelector('.clue[data-kind=directional] .words')?.textContent.includes('somewhere above'));
+});
+
+phoneTest('the help dialog is a modal with a big close button in its top right, and a tap outside closes it', async ({ page }) => {
+  await page.goto('/?c=4&p=5&o=0&seed=3&failure=warning');
+  await page.waitForSelector('.clue-group');
+  const open = async () => {
+    await openClueExplanation(page, 'tap');
+    await page.getByRole('dialog').waitFor();
+  };
+  await open();
+  const dialog = await box(page, '[role=dialog]');
+  const close = await box(page, '#explain-close');
+  assert.ok(close.width >= 44 && close.height >= 44, `close is ${close.width}x${close.height}`);
+  assert.ok(close.x + close.width > dialog.x + dialog.width - 16 && close.y < dialog.y + 16, 'close sits in the top right');
+  const view = page.viewportSize();
+  assert.ok(dialog.x >= 0 && dialog.y >= 0 && dialog.x + dialog.width <= view.width && dialog.y + dialog.height <= view.height, 'dialog fits the screen');
+  assert.equal(await page.locator('[role=dialog]').getAttribute('aria-modal'), 'true');
+  // A tap inside the card leaves it open; a tap on the backdrop closes it.
+  await page.locator('[role=dialog] h3').tap();
+  assert.equal(await page.getByRole('dialog').count(), 1);
+  await page.touchscreen.tap(4, 4);
+  await page.waitForFunction(() => !document.querySelector('[role=dialog]'));
+  await open();
+  await page.locator('#explain-close').tap();
+  await page.waitForFunction(() => !document.querySelector('[role=dialog]'));
+});
+
+phoneTest('the tile popover is a sheet that is fully visible, labelled and easy to tap', async ({ page }) => {
+  await page.goto('/?c=4&p=5&o=0&seed=3&failure=warning');
+  await page.waitForSelector('[role=grid]');
+  // The last category and last position are the hardest to fit.
+  const cand = page.locator('#cand-3-4-0');
+  await cand.scrollIntoViewIfNeeded();
+  await cand.tap();
+  const dialog = page.locator('[role=dialog]');
+  await dialog.waitFor();
+  assert.ok((await dialog.getAttribute('aria-label')).length > 0);
+  const view = page.viewportSize();
+  const d = await dialog.boundingBox();
+  assert.ok(d.x >= 0 && d.y >= 0 && d.x + d.width <= view.width && d.y + d.height <= view.height + 1, 'popover inside the screen');
+  for (const button of await dialog.locator('button').all()) {
+    assert.ok((await button.boundingBox()).height >= 44, 'popover buttons are at least 44px tall');
+  }
+  await page.waitForFunction(() => document.activeElement?.id === 'pop-primary');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => document.activeElement?.id === 'cand-3-4-0');
+  // Tapping Choose plays the move.
+  await cand.tap();
+  await page.locator('#pop-primary').tap();
+  // Either the move or a warning is announced; which one depends on the puzzle.
+  await page.locator('.announcer p').first().waitFor();
+});
+
+// Above the phone sheet breakpoint the popover hangs under its cell, so the
+// rightmost column must pull it back onto the screen.
+phoneTest.describe('wide touch screen', () => {
+  phoneTest.use({ viewport: { width: 700, height: 900 } });
+
+  phoneTest('the tile popover beside the rightmost column stays on the screen', async ({ page }) => {
+    await page.goto('/?c=4&p=5&o=0&seed=3&failure=warning');
+    await page.waitForSelector('[role=grid]');
+    const cand = page.locator('#cand-3-4-0');
+    await cand.scrollIntoViewIfNeeded();
+    await cand.tap();
+    const dialog = page.locator('[role=dialog]');
+    await dialog.waitFor();
+    await page.waitForFunction(() => document.activeElement?.id === 'pop-primary');
+    const view = page.viewportSize();
+    const d = await dialog.boundingBox();
+    assert.ok(d.x >= 0 && d.x + d.width <= view.width, `popover inside the width (${d.x}..${d.x + d.width} of ${view.width})`);
+  });
+});
