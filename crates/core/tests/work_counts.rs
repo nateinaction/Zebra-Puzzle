@@ -64,8 +64,9 @@ fn ceiling(baseline: u32, headroom_pct: u32) -> u32 {
 const HEADROOM_PCT: u32 = 10;
 
 // Measured baseline from `cargo test -p zebra-core --test work_counts -- --nocapture`
-// on epic/130-wave1 (520f58e). Update these numbers only after verifying an
-// intentional generator or deduction change.
+// after #139 divide-and-conquer incremental pruning (fewer total sweeps and
+// ~6x faster wall time, with more incremental `narrow` checkpoints). Update
+// these numbers only after verifying an intentional generator or deduction change.
 const CORPUS: &[CorpusSpec] = &[
     CorpusSpec {
         categories: 3,
@@ -75,8 +76,8 @@ const CORPUS: &[CorpusSpec] = &[
         baseline: WorkTotals {
             attempts: 5,
             rounds: 5,
-            deduce_calls: 104,
-            deduce_sweeps: 293,
+            deduce_calls: 124,
+            deduce_sweeps: 257,
         },
     },
     CorpusSpec {
@@ -87,8 +88,8 @@ const CORPUS: &[CorpusSpec] = &[
         baseline: WorkTotals {
             attempts: 5,
             rounds: 12,
-            deduce_calls: 138,
-            deduce_sweeps: 427,
+            deduce_calls: 192,
+            deduce_sweeps: 443,
         },
     },
     CorpusSpec {
@@ -99,8 +100,8 @@ const CORPUS: &[CorpusSpec] = &[
         baseline: WorkTotals {
             attempts: 4,
             rounds: 4,
-            deduce_calls: 150,
-            deduce_sweeps: 528,
+            deduce_calls: 192,
+            deduce_sweeps: 462,
         },
     },
     CorpusSpec {
@@ -111,8 +112,8 @@ const CORPUS: &[CorpusSpec] = &[
         baseline: WorkTotals {
             attempts: 4,
             rounds: 5,
-            deduce_calls: 134,
-            deduce_sweeps: 546,
+            deduce_calls: 187,
+            deduce_sweeps: 485,
         },
     },
     CorpusSpec {
@@ -123,8 +124,8 @@ const CORPUS: &[CorpusSpec] = &[
         baseline: WorkTotals {
             attempts: 3,
             rounds: 3,
-            deduce_calls: 174,
-            deduce_sweeps: 744,
+            deduce_calls: 227,
+            deduce_sweeps: 593,
         },
     },
     CorpusSpec {
@@ -135,8 +136,8 @@ const CORPUS: &[CorpusSpec] = &[
         baseline: WorkTotals {
             attempts: 3,
             rounds: 10,
-            deduce_calls: 265,
-            deduce_sweeps: 1372,
+            deduce_calls: 419,
+            deduce_sweeps: 1239,
         },
     },
     CorpusSpec {
@@ -147,8 +148,8 @@ const CORPUS: &[CorpusSpec] = &[
         baseline: WorkTotals {
             attempts: 3,
             rounds: 3,
-            deduce_calls: 208,
-            deduce_sweeps: 1067,
+            deduce_calls: 263,
+            deduce_sweeps: 777,
         },
     },
     CorpusSpec {
@@ -159,8 +160,8 @@ const CORPUS: &[CorpusSpec] = &[
         baseline: WorkTotals {
             attempts: 3,
             rounds: 28,
-            deduce_calls: 734,
-            deduce_sweeps: 3911,
+            deduce_calls: 1275,
+            deduce_sweeps: 3919,
         },
     },
     CorpusSpec {
@@ -171,8 +172,8 @@ const CORPUS: &[CorpusSpec] = &[
         baseline: WorkTotals {
             attempts: 2,
             rounds: 2,
-            deduce_calls: 198,
-            deduce_sweeps: 1104,
+            deduce_calls: 247,
+            deduce_sweeps: 797,
         },
     },
     CorpusSpec {
@@ -183,8 +184,8 @@ const CORPUS: &[CorpusSpec] = &[
         baseline: WorkTotals {
             attempts: 2,
             rounds: 18,
-            deduce_calls: 662,
-            deduce_sweeps: 4106,
+            deduce_calls: 1191,
+            deduce_sweeps: 3994,
         },
     },
 ];
