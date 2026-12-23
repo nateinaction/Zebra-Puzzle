@@ -266,7 +266,9 @@ pub fn Note(
                 <span>{move || i18n.say(message, &[])}</span>
                 <button type="button" on:click=move |_| {
                     let mut next = data.get_untracked();
-                    next.tips.dismissed.push(id.to_string());
+                    if !next.tips.dismissed.iter().any(|d| d == id) {
+                        next.tips.dismissed.push(id.to_string());
+                    }
                     commit(data, notice, next);
                 }>{move || i18n.say("note-dismiss", &[])}</button>
             </aside>

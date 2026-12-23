@@ -77,17 +77,27 @@ impl Candidates {
         Grid::new(self.board, cells).ok()
     }
 
+    /// Bit mask for `position`, or `0` when `position` is not on the board.
+    fn position_bit(&self, position: u8) -> u8 {
+        if position < self.board.positions() {
+            1u8.checked_shl(u32::from(position)).unwrap_or(0)
+        } else {
+            0
+        }
+    }
+
     /// Assumes `tile` sits at `position`.
     #[must_use]
     pub fn with_tile_at(mut self, tile: Tile, position: u8) -> Self {
-        self.restrict(tile, 1u8 << position);
+        let bit = self.position_bit(position);
+        self.restrict(tile, bit);
         self
     }
 
     /// Assumes `tile` does not sit at `position`.
     #[must_use]
     pub fn without_tile_at(mut self, tile: Tile, position: u8) -> Self {
-        let keep = !(1u8 << position);
+        let keep = !self.position_bit(position);
         self.restrict(tile, keep);
         self
     }
@@ -376,5 +386,26 @@ mod tests {
             },
         ];
         assert!(deduce(board(3, 4), &clues).is_contradiction());
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn out_of_range_positions_never_panic_or_wrap() {
+        let start = Candidates::new(board(3, 4));
+        for position in [4u8, 7, 8, 9, 255] {
+            let placed = start.clone().with_tile_at(tile(0, 0), position);
+            assert_eq!(mask(&placed, 0, 0), 0, "with_tile_at({position})");
+            assert!(placed.is_contradiction(), "with_tile_at({position})");
+            assert_eq!(mask(&placed, 0, 1), 0b1111);
+
+            let ruled_out = start.clone().without_tile_at(tile(0, 0), position);
+            assert_eq!(ruled_out, start, "without_tile_at({position})");
+        }
+
+        // Valid positions still narrow as expected.
+        let fixed = start.clone().with_tile_at(tile(1, 2), 3);
+        assert_eq!(mask(&fixed, 1, 2), 0b1000);
+        let removed = start.without_tile_at(tile(1, 2), 0);
+        assert_eq!(mask(&removed, 1, 2), 0b1110);
     }
 }
