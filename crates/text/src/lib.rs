@@ -45,9 +45,123 @@ pub enum TextError {
     UnnamedTile(Tile),
 }
 
+const CASE_DEF: u8 = 1 << 0;
+const CASE_OF: u8 = 1 << 1;
+const CASE_DAT: u8 = 1 << 2;
+const CASE_INS: u8 = 1 << 3;
+
+const B_KEYS: [&str; 4] = ["b", "b_of", "b_dat", "b_ins"];
+const C_KEYS: [&str; 4] = ["c", "c_of", "c_dat", "c_ins"];
+
+/// Which grammatical cases each clue message references, precomputed once from
+/// the FTL source so `Text::clue` only formats the cases a sentence uses.
+#[derive(Clone, Copy, Debug, Default)]
+struct ClueCases {
+    near: u8,
+    directional: u8,
+    directional_turned: u8,
+    vertical: u8,
+    between_b: u8,
+    between_c: u8,
+}
+
+fn is_ident_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_' || b == b'-'
+}
+
+fn has_var(body: &str, var: &str) -> bool {
+    let bytes = body.as_bytes();
+    let needle = var.as_bytes();
+    if bytes.len() < needle.len() + 1 {
+        return false;
+    }
+    let mut i = 0;
+    while i + 1 + needle.len() <= bytes.len() {
+        if bytes.get(i) == Some(&b'$') && bytes.get(i + 1..i + 1 + needle.len()) == Some(needle) {
+            let after = bytes.get(i + 1 + needle.len()).copied();
+            if !after.is_some_and(is_ident_byte) {
+                return true;
+            }
+        }
+        i += 1;
+    }
+    false
+}
+
+fn cases_in_body(body: &str, keys: [&str; 4]) -> u8 {
+    let [def, of, dat, ins] = keys;
+    let mut mask = 0u8;
+    if has_var(body, def) {
+        mask |= CASE_DEF;
+    }
+    if has_var(body, of) {
+        mask |= CASE_OF;
+    }
+    if has_var(body, dat) {
+        mask |= CASE_DAT;
+    }
+    if has_var(body, ins) {
+        mask |= CASE_INS;
+    }
+    mask
+}
+
+fn scan_clue_cases(ftl: &str) -> ClueCases {
+    let mut out = ClueCases::default();
+    let mut current: Option<&str> = None;
+    for line in ftl.lines() {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with('#') {
+            continue;
+        }
+        let body = if !line.starts_with([' ', '\t']) && !trimmed.is_empty() {
+            current = None;
+            if let Some((id, rest)) = line.split_once('=') {
+                let id = id.trim();
+                if matches!(
+                    id,
+                    "clue-near"
+                        | "clue-directional"
+                        | "clue-directional-turned"
+                        | "clue-vertical"
+                        | "clue-between"
+                ) {
+                    current = Some(id);
+                    Some(rest)
+                } else {
+                    None
+                }
+            } else {
+                None
+            }
+        } else if current.is_some() {
+            Some(line)
+        } else {
+            None
+        };
+        if let (Some(id), Some(body)) = (current, body) {
+            match id {
+                "clue-near" => out.near |= cases_in_body(body, B_KEYS),
+                "clue-directional" => out.directional |= cases_in_body(body, B_KEYS),
+                "clue-directional-turned" => {
+                    out.directional_turned |= cases_in_body(body, B_KEYS);
+                }
+                "clue-vertical" => out.vertical |= cases_in_body(body, B_KEYS),
+                "clue-between" => {
+                    out.between_b |= cases_in_body(body, B_KEYS);
+                    out.between_c |= cases_in_body(body, C_KEYS);
+                }
+                _ => {}
+            }
+        }
+    }
+    out
+}
+
 /// The sentences of one language.
 pub struct Text {
     bundle: FluentBundle<FluentResource>,
+    cases: ClueCases,
 }
 
 impl Text {
@@ -76,14 +190,11 @@ impl Text {
         bundle
             .add_resource(resource)
             .map_err(|errors| TextError::BadSource(format!("{errors:?}")))?;
-        Ok(Self { bundle })
+        let cases = scan_clue_cases(ftl);
+        Ok(Self { bundle, cases })
     }
 
-    /// A message with the given text arguments.
-    ///
-    /// # Errors
-    /// Returns a [`TextError`] if the message is missing or cannot be filled in.
-    pub fn format(&self, id: &str, args: &[(&str, &str)]) -> Result<String, TextError> {
+    fn format_args(&self, id: &str, args: Option<&FluentArgs<'_>>) -> Result<String, TextError> {
         let message = self
             .bundle
             .get_message(id)
@@ -91,19 +202,28 @@ impl Text {
         let pattern = message
             .value()
             .ok_or_else(|| TextError::MissingMessage(id.to_string()))?;
-        let mut fluent_args = FluentArgs::new();
-        for &(key, value) in args {
-            fluent_args.set(key, value.to_string());
-        }
         let mut errors = Vec::new();
-        let text = self
-            .bundle
-            .format_pattern(pattern, Some(&fluent_args), &mut errors);
+        let text = self.bundle.format_pattern(pattern, args, &mut errors);
         if errors.is_empty() {
             Ok(text.into_owned())
         } else {
             Err(TextError::Format(format!("{id}: {errors:?}")))
         }
+    }
+
+    /// A message with the given text arguments.
+    ///
+    /// # Errors
+    /// Returns a [`TextError`] if the message is missing or cannot be filled in.
+    pub fn format(&self, id: &str, args: &[(&str, &str)]) -> Result<String, TextError> {
+        if args.is_empty() {
+            return self.format_args(id, None);
+        }
+        let mut fluent_args = FluentArgs::with_capacity(args.len());
+        for &(key, value) in args {
+            fluent_args.set(key, value);
+        }
+        self.format_args(id, Some(&fluent_args))
     }
 
     /// True if the file defines a message with this id.
@@ -154,30 +274,44 @@ impl Text {
     ) -> Result<String, TextError> {
         let named = |t: Tile| name(t).ok_or(TextError::UnnamedTile(t));
         match *clue {
-            Clue::Near(a, b) => self.sentence("clue-near", &named(a)?, &[("b", &named(b)?)], &[]),
+            Clue::Near(a, b) => {
+                let mut args = FluentArgs::with_capacity(2);
+                args.set("a", self.tile_phrase("tile-subject", &named(a)?)?);
+                self.add_object_phrases(&mut args, B_KEYS, self.cases.near, &named(b)?)?;
+                self.format_args("clue-near", Some(&args)).map(capitalized)
+            }
             Clue::Directional { left, right } => {
-                let id = if turned {
-                    "clue-directional-turned"
+                let (id, cases) = if turned {
+                    ("clue-directional-turned", self.cases.directional_turned)
                 } else {
-                    "clue-directional"
+                    ("clue-directional", self.cases.directional)
                 };
-                self.sentence(id, &named(left)?, &[("b", &named(right)?)], &[])
+                let mut args = FluentArgs::with_capacity(2);
+                args.set("a", self.tile_phrase("tile-subject", &named(left)?)?);
+                self.add_object_phrases(&mut args, B_KEYS, cases, &named(right)?)?;
+                self.format_args(id, Some(&args)).map(capitalized)
             }
             Clue::Vertical(a, b) => {
-                self.sentence("clue-vertical", &named(a)?, &[("b", &named(b)?)], &[])
+                let mut args = FluentArgs::with_capacity(2);
+                args.set("a", self.tile_phrase("tile-subject", &named(a)?)?);
+                self.add_object_phrases(&mut args, B_KEYS, self.cases.vertical, &named(b)?)?;
+                self.format_args("clue-vertical", Some(&args))
+                    .map(capitalized)
             }
-            Clue::Between { middle, a, b } => self.sentence(
-                "clue-between",
-                &named(middle)?,
-                &[("b", &named(a)?), ("c", &named(b)?)],
-                &[],
-            ),
-            Clue::Open { tile, position } => self.sentence(
-                "clue-open",
-                &named(tile)?,
-                &[],
-                &[("position", (u16::from(position) + 1).to_string())],
-            ),
+            Clue::Between { middle, a, b } => {
+                let mut args = FluentArgs::with_capacity(3);
+                args.set("a", self.tile_phrase("tile-subject", &named(middle)?)?);
+                self.add_object_phrases(&mut args, B_KEYS, self.cases.between_b, &named(a)?)?;
+                self.add_object_phrases(&mut args, C_KEYS, self.cases.between_c, &named(b)?)?;
+                self.format_args("clue-between", Some(&args))
+                    .map(capitalized)
+            }
+            Clue::Open { tile, position } => {
+                let mut args = FluentArgs::with_capacity(2);
+                args.set("a", self.tile_phrase("tile-subject", &named(tile)?)?);
+                args.set("position", (u16::from(position) + 1).to_string());
+                self.format_args("clue-open", Some(&args)).map(capitalized)
+            }
         }
     }
 
@@ -204,42 +338,29 @@ impl Text {
         )
     }
 
-    /// The phrases for a tile that is not the subject of its sentence, as the
-    /// arguments of the clue message: `{key}` after a plain preposition or
-    /// conjunction, `{key}_of` after one that takes "of", and `{key}_dat` and
-    /// `{key}_ins` where the language has a dative or instrumental case (a
-    /// language that has none simply does not define those messages).
-    fn object_phrases(&self, key: &str, name: &Name) -> Result<Vec<(String, String)>, TextError> {
-        let mut phrases = vec![
-            (key.to_string(), self.tile_phrase("tile-def", name)?),
-            (format!("{key}_of"), self.tile_phrase("tile-of", name)?),
+    /// Formats only the grammatical cases (`{key}`, `{key}_of`, `{key}_dat`,
+    /// `{key}_ins`) that the target clue message actually references.
+    fn add_object_phrases(
+        &self,
+        args: &mut FluentArgs<'_>,
+        keys: [&'static str; 4],
+        cases: u8,
+        name: &Name,
+    ) -> Result<(), TextError> {
+        const TABLE: [(u8, usize, &str); 4] = [
+            (CASE_DEF, 0, "tile-def"),
+            (CASE_OF, 1, "tile-of"),
+            (CASE_DAT, 2, "tile-dat"),
+            (CASE_INS, 3, "tile-ins"),
         ];
-        for (suffix, message) in [("dat", "tile-dat"), ("ins", "tile-ins")] {
-            if self.has_message(message) {
-                phrases.push((format!("{key}_{suffix}"), self.tile_phrase(message, name)?));
+        for (bit, idx, message) in TABLE {
+            if cases & bit != 0 {
+                if let Some(&key) = keys.get(idx) {
+                    args.set(key, self.tile_phrase(message, name)?);
+                }
             }
         }
-        Ok(phrases)
-    }
-
-    /// A clue message with a subject tile and some other tiles, named `b`, `c`.
-    fn sentence(
-        &self,
-        id: &str,
-        subject: &Name,
-        others: &[(&str, &Name)],
-        extra: &[(&str, String)],
-    ) -> Result<String, TextError> {
-        let mut owned = vec![("a".to_string(), self.tile_phrase("tile-subject", subject)?)];
-        for (key, name) in others {
-            owned.extend(self.object_phrases(key, name)?);
-        }
-        owned.extend(extra.iter().map(|(k, v)| ((*k).to_string(), v.clone())));
-        let args: Vec<(&str, &str)> = owned
-            .iter()
-            .map(|(k, v)| (k.as_str(), v.as_str()))
-            .collect();
-        self.format(id, &args).map(capitalized)
+        Ok(())
     }
 }
 

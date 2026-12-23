@@ -8,7 +8,7 @@ use rand_chacha::rand_core::{RngCore, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 
 use crate::clue::Clue;
-use crate::deduce::{deduce, narrow, solves};
+use crate::deduce::{deduce, filter_clue, narrow, solves};
 use crate::grid::{Board, Grid, Tile};
 use crate::params::Params;
 use crate::puzzle::Puzzle;
@@ -201,18 +201,17 @@ fn grow(board: Board, start: Vec<Clue>, pool: &[Clue]) -> Option<Vec<Clue>> {
     let mut clues = start;
     let mut state = deduce(board, &clues);
     for clue in pool {
-        if state.to_grid().is_some() {
+        if state.is_solved() {
             break;
         }
-        clues.push(*clue);
-        let next = narrow(state.clone(), &clues);
-        if next == state {
-            clues.pop();
-        } else {
-            state = next;
+        let mut next = state;
+        if !filter_clue(&mut next, *clue) {
+            continue;
         }
+        clues.push(*clue);
+        state = narrow(next, &clues);
     }
-    state.to_grid().is_some().then_some(clues)
+    state.is_solved().then_some(clues)
 }
 
 /// One greedy removal pass in seeded order: a clue goes if the rest still
@@ -228,7 +227,7 @@ fn prune(board: Board, clues: Vec<Clue>, rng: &mut Rng) -> Vec<Clue> {
     let mut kept = order.clone();
     for clue in &order {
         let without: Vec<Clue> = kept.iter().copied().filter(|c| c != clue).collect();
-        if solves(board, &without).is_some() {
+        if deduce(board, &without).is_solved() {
             kept = without;
         }
     }

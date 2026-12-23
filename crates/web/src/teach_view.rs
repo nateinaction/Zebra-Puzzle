@@ -7,7 +7,7 @@
 
 use leptos::prelude::*;
 use zebra_core::grid::Tile;
-use zebra_core::tiles::{builtin, Family, Name};
+use zebra_core::tiles::{builtin_sets, Family, Name};
 use zebra_data::PlayerData;
 
 use crate::art::art_view;
@@ -20,7 +20,7 @@ use crate::toolbar::Screen;
 
 /// The animals, fruit and food families the examples draw from.
 fn example_families() -> Vec<Family> {
-    let sets = builtin();
+    let sets = builtin_sets();
     ["animals", "fruit", "food"]
         .iter()
         .filter_map(|id| {

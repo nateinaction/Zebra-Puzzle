@@ -8,9 +8,10 @@ use zebra_core::params::{
     recommended_open_cap, Params, ParamsError, MIN_CATEGORIES, MIN_POSITIONS,
 };
 use zebra_core::play::Failure;
-use zebra_core::tiles::{builtin, draw_families, DrawError};
+use zebra_core::puzzle::Puzzle;
+use zebra_core::tiles::{builtin_sets, draw_families, DrawError, Family};
 
-use crate::config::seed_hex;
+use crate::config::{seed_hex, Config};
 
 /// Why the form could not start a puzzle.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -84,6 +85,72 @@ fn number(text: &str) -> Result<u8, SetupError> {
     text.trim().parse().map_err(|_| SetupError::NotANumber)
 }
 
+/// A validated, generated puzzle ready to play, together with the query string
+/// that reproduces it.
+#[derive(Clone, Debug)]
+pub struct Planned {
+    /// The query string (`?c=...&p=...&o=...&failure=...&seed=...`).
+    pub query: String,
+    /// The parsed configuration.
+    pub config: Config,
+    /// The generated puzzle.
+    pub puzzle: Puzzle,
+    /// The tile families drawn for each category.
+    pub families: Vec<Family>,
+}
+
+/// Deterministic key derived from the seed for drawing tile families.
+#[must_use]
+pub(crate) fn family_key(seed: &[u8; 32]) -> u64 {
+    seed.iter()
+        .take(8)
+        .fold(0u64, |acc, &b| (acc << 8) | u64::from(b))
+}
+
+/// Validates the form, draws tile families, generates the puzzle once, and
+/// returns everything needed to start playing without regenerating on reload.
+///
+/// # Errors
+/// Returns a [`SetupError`] for a field that is not a number, settings the
+/// core refuses, too few enabled tile sets, or settings for which no puzzle
+/// exists.
+pub fn build(
+    categories: &str,
+    positions: &str,
+    open: &str,
+    failure: Failure,
+    enabled: &[String],
+    seed: [u8; 32],
+) -> Result<Planned, SetupError> {
+    let (c, p, o) = (number(categories)?, number(positions)?, number(open)?);
+    let params = Params::new(c, p, o, seed).map_err(SetupError::Params)?;
+    let ids: Vec<&str> = enabled.iter().map(String::as_str).collect();
+    let families = draw_families(builtin_sets(), &ids, c, family_key(&seed))
+        .map_err(SetupError::Tiles)?
+        .into_iter()
+        .map(|f| f.family.clone())
+        .collect();
+    let puzzle = generate(&params).map_err(SetupError::Generate)?;
+    let query = format!(
+        "?c={c}&p={p}&o={o}&failure={}&seed={}",
+        failure.token(),
+        seed_hex(&seed)
+    );
+    let config = Config {
+        categories: c,
+        positions: p,
+        open: o,
+        failure,
+        seed,
+    };
+    Ok(Planned {
+        query,
+        config,
+        puzzle,
+        families,
+    })
+}
+
 /// Turns the form into the address query for a puzzle, after proving that a
 /// puzzle exists for it. The seed is part of the query, so the same address
 /// always gives the same puzzle.
@@ -99,16 +166,7 @@ pub fn plan(
     enabled: &[String],
     seed: [u8; 32],
 ) -> Result<String, SetupError> {
-    let (c, p, o) = (number(categories)?, number(positions)?, number(open)?);
-    let params = Params::new(c, p, o, seed).map_err(SetupError::Params)?;
-    let ids: Vec<&str> = enabled.iter().map(String::as_str).collect();
-    draw_families(&builtin(), &ids, c, 0).map_err(SetupError::Tiles)?;
-    generate(&params).map_err(SetupError::Generate)?;
-    Ok(format!(
-        "?c={c}&p={p}&o={o}&failure={}&seed={}",
-        failure.token(),
-        seed_hex(&seed)
-    ))
+    build(categories, positions, open, failure, enabled, seed).map(|p| p.query)
 }
 
 #[cfg(test)]
@@ -147,14 +205,19 @@ mod tests {
 
     #[test]
     fn a_good_form_gives_an_address_that_reproduces_the_puzzle() {
+        let planned =
+            super::build("3", "4", "1", Failure::LossOnFail, &both(), [9; 32]).expect("build");
         let query = plan("3", "4", "1", Failure::LossOnFail, &both(), [9; 32]).expect("plan");
+        assert_eq!(planned.query, query);
         let config = parse_query(&query, || Err("no randomness".into())).expect("config");
+        assert_eq!(planned.config, config);
         assert_eq!(
             (config.categories, config.positions, config.open),
             (3, 4, 1)
         );
         assert_eq!(config.failure, Failure::LossOnFail);
         assert_eq!(config.seed, [9; 32]);
+        assert_eq!(planned.families.len(), 3);
     }
 
     #[test]

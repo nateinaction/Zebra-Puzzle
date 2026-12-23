@@ -27,6 +27,9 @@ pub fn count_solutions(board: Board, clues: &[Clue], limit: u64) -> Result<u64, 
     if let Some(index) = clues.iter().position(|c| !c.is_well_formed(board)) {
         return Err(SolveError::IllFormedClue(index));
     }
+    if limit == 0 {
+        return Ok(0);
+    }
     let perms = permutations(board.positions());
     let search = Search {
         board,

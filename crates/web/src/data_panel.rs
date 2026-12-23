@@ -2,7 +2,7 @@
 //! export, import and erase. Written plainly: the data is only on this device.
 
 use leptos::prelude::*;
-use zebra_core::tiles::{builtin, Art};
+use zebra_core::tiles::{builtin_sets, Art};
 use zebra_data::{all_tile_sets, from_json, preview, to_json, DataError, PlayerData, Preview};
 
 use crate::dom::focus_soon;
@@ -125,11 +125,12 @@ pub fn DataPanel(
         .into_any()
     };
 
-    let tile_set_boxes = builtin()
-        .into_iter()
+    let tile_set_boxes = builtin_sets()
+        .iter()
         .map(|set| {
             let id = set.id.clone();
             let checked_id = id.clone();
+            let label_for = format!("ts-{}", set.id);
             let key = if id == "shapes" { "tileset-shapes".to_string() } else { format!("family-{id}") };
             let label = say(&key, &[]);
             let preview: String = set
@@ -151,7 +152,7 @@ pub fn DataPanel(
                             }
                             commit(data, notice, next);
                         } />
-                    <label for=format!("ts-{}", set.id)><span aria-hidden="true">{preview}</span>" "{label}</label>
+                    <label for=label_for><span aria-hidden="true">{preview}</span>" "{label}</label>
                 </p>
             }
         })

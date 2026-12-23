@@ -50,7 +50,7 @@ fn search(
     nodes: &mut u64,
     node_limit: u64,
 ) -> Result<bool, Exhausted> {
-    if state.to_grid().is_some() {
+    if state.is_solved() {
         return Ok(true);
     }
     if chosen.len() == k {
@@ -63,13 +63,13 @@ fn search(
     let tail = pool.get(from..).unwrap_or_default();
     // Monotone: if even every remaining clue cannot finish, no choice can.
     let all: Vec<Clue> = chosen.iter().chain(tail).copied().collect();
-    if narrow(state.clone(), &all).to_grid().is_none() {
+    if !narrow(*state, &all).is_solved() {
         return Ok(false);
     }
     for (i, clue) in tail.iter().enumerate() {
         let mut next_chosen = chosen.to_vec();
         next_chosen.push(*clue);
-        let next = narrow(state.clone(), &next_chosen);
+        let next = narrow(*state, &next_chosen);
         if search(
             pool,
             from + i + 1,
