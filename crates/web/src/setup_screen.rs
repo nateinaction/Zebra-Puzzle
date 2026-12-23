@@ -6,24 +6,13 @@ use zebra_core::play::Failure;
 
 use zebra_data::{default_open, PlayerData};
 
+use crate::config::random_seed;
 use crate::i18n::I18n;
 use crate::setup::{build, open_cap, presets, Planned, SetupError};
 use crate::storage::{load_setup, save_setup, Notice, SavedSetup};
 use crate::teach::Topic;
 use crate::teach_view::HelpButton;
 use zebra_text::Arg;
-
-fn seed() -> Result<[u8; 32], String> {
-    let crypto = web_sys::window()
-        .ok_or("no window")?
-        .crypto()
-        .map_err(|e| format!("{e:?}"))?;
-    let mut bytes = [0u8; 32];
-    crypto
-        .get_random_values_with_u8_array(&mut bytes)
-        .map_err(|e| format!("{e:?}"))?;
-    Ok(bytes)
-}
 
 /// The setup screen: board size, given positions and the failure setting.
 #[component]
@@ -99,20 +88,26 @@ pub fn SetupScreen(
         }
     };
 
+    let numbers_untracked = move || {
+        let c = categories.get_untracked().trim().parse::<u8>().unwrap_or(4);
+        let p = positions.get_untracked().trim().parse::<u8>().unwrap_or(5);
+        (c, p)
+    };
     let submit = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
-        let outcome: Result<Planned, String> =
-            seed().map_err(|e| format!("[{e}]")).and_then(|seed| {
+        let outcome: Result<Planned, String> = random_seed()
+            .map_err(|e| format!("[{e}]"))
+            .and_then(|seed| {
                 build(
-                    &categories.get(),
-                    &positions.get(),
-                    &open.get(),
-                    failure.get(),
+                    &categories.get_untracked(),
+                    &positions.get_untracked(),
+                    &open.get_untracked(),
+                    failure.get_untracked(),
                     &data.with_untracked(|d| d.tile_sets.enabled.clone()),
                     seed,
                 )
                 .map_err(|e: SetupError| {
-                    let (c, p) = numbers();
+                    let (c, p) = numbers_untracked();
                     let (id, args) = e.message(c, p);
                     say(id, &args)
                 })

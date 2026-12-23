@@ -7,7 +7,7 @@ import { test as base } from '@playwright/test';
 
 export const settings = 'c=3&p=4&o=1&seed=11';
 // A puzzle with all four listed kinds of clue, more than one phone screen of them.
-export const allKinds = 'c=4&p=6&o=3&seed=7&failure=warning';
+export const allKinds = 'c=4&p=6&o=3&seed=4&failure=warning';
 
 export const test = base.extend({
   allowConsoleErrors: [false, { option: true }],

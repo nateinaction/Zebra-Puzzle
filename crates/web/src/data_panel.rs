@@ -6,11 +6,11 @@ use zebra_core::tiles::{builtin_sets, Art};
 use zebra_data::{all_tile_sets, from_json, preview, to_json, DataError, PlayerData, Preview};
 use zebra_text::Arg;
 
-use crate::dom::focus_soon;
 use crate::i18n::I18n;
 use crate::storage::{commit, erase, Notice};
 use crate::timer::clock;
 use crate::toolbar::Screen;
+use crate::ui::BackButton;
 
 /// A `data:` address that downloads `json`, percent-encoded.
 #[must_use]
@@ -220,12 +220,7 @@ pub fn DataPanel(
     view! {
         <main class="settings data" id="data">
             <h2>{move || say("data-heading", &[])}</h2>
-            <p>
-                <button type="button" id="screen-back" on:click=move |_| {
-                    screen.set(Screen::Play);
-                    focus_soon("menu-button".to_string());
-                }>{move || say("back-to-puzzle", &[])}</button>
-            </p>
+            <BackButton i18n screen />
             <p>{move || say("data-local-only", &[])}</p>
             <h3>{move || say("data-totals", &[])}</h3>
             {totals}

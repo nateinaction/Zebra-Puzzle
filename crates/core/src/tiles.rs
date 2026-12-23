@@ -937,9 +937,54 @@ mod tests {
         for set in sets.iter().filter(|s| s.id != "shapes") {
             assert_eq!(set.families.len(), 1, "{}", set.id);
             assert_eq!(set.families[0].id, set.id);
-            assert_eq!(set.families[0].tiles.len(), MIN_FAMILY_SIZE, "{}", set.id);
+            assert!(set.families[0].tiles.len() >= MIN_FAMILY_SIZE, "{}", set.id);
         }
         assert!(sets.len() > 30);
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn every_built_in_emoji_family_has_at_least_nine_tiles_and_draws_cleanly() {
+        let sets = builtin();
+        let emoji_sets: Vec<&TileSet> = sets.iter().filter(|s| s.id != "shapes").collect();
+        assert_eq!(emoji_sets.len(), 34);
+        for set in &emoji_sets {
+            for family in &set.families {
+                assert!(
+                    family.tiles.len() >= 9,
+                    "{}/{} has only {} tiles; expected at least 9",
+                    set.id,
+                    family.id,
+                    family.tiles.len()
+                );
+                assert!(
+                    family
+                        .tiles
+                        .iter()
+                        .all(|t| t.art != Art::Emoji("\u{1FAC8}".into())),
+                    "{}/{} still uses Unicode 17.0 sasquatch emoji",
+                    set.id,
+                    family.id
+                );
+            }
+        }
+        let emoji_ids: Vec<&str> = emoji_sets.iter().map(|s| s.id.as_str()).collect();
+        for categories in crate::params::MIN_CATEGORIES..=crate::grid::MAX_DIMENSION {
+            for key in 0..20 {
+                let drawn = draw_families(&sets, &emoji_ids, categories, key).expect("enough");
+                assert_eq!(drawn.len(), usize::from(categories));
+                for fam in &drawn {
+                    for positions in crate::params::MIN_POSITIONS..=crate::grid::MAX_DIMENSION {
+                        let subset = fam
+                            .family
+                            .tiles
+                            .get(..usize::from(positions))
+                            .expect("family has enough tiles for any valid board");
+                        assert_eq!(subset.len(), usize::from(positions));
+                    }
+                }
+            }
+        }
     }
 
     #[test]

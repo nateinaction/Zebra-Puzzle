@@ -1,18 +1,22 @@
 //! The browser front end. It reads the world, calls the core and writes the
 //! result back; the rules live in `zebra-core`.
 
+pub mod announcer;
 pub mod app;
 pub mod art;
+pub mod board;
 pub mod clue_dock;
 pub mod clues;
 pub mod config;
 pub mod data_panel;
 pub mod dom;
+pub mod dom_ids;
 pub mod feedback;
 pub mod game;
 pub mod i18n;
 pub mod log;
 pub mod pager;
+pub mod session;
 pub mod settings;
 pub mod setup;
 pub mod setup_screen;
@@ -23,6 +27,7 @@ pub mod teach_view;
 pub mod timer;
 pub mod toast;
 pub mod toolbar;
+pub mod ui;
 
 #[cfg(test)]
 mod contrast;

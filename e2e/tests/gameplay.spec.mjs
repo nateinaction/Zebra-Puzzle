@@ -215,19 +215,102 @@ test('a warning highlights the clue without quoting it', async ({ page }) => {
 });
 
 test('an answered cell can be reset to its candidates, even if one candidate is left', async ({ page }) => {
-  await page.goto(`/?${settings}&failure=quiet`);
+  const rows = await loseAndRead(page);
+  await page.goto(`/?${settings}&failure=warning`);
   await page.waitForSelector('[role=grid]');
   const cell = page.locator('[role=gridcell][data-state=open]').first();
   const id = await cell.getAttribute('id');
-  // Rule tiles out until one is left: the game then answers the cell itself.
-  for (let i = 0; i < 6 && (await page.locator(`#${id}`).getAttribute('data-state')) === 'open'; i++) {
-    await page.locator(`#${id} button.cand[data-status=candidate]`).first().click();
+  const [, r, c] = id.split('-').map(Number);
+  const answer = rows[r][c];
+  // Rule wrong tiles out until only the answer is left: the game then answers the cell itself.
+  const wrongTiles = rows[r].filter((name) => name !== answer);
+  for (const name of wrongTiles) {
+    if ((await page.locator(`#${id}`).getAttribute('data-state')) !== 'open') break;
+    const cand = page.locator(`#${id} button[aria-label^="${name},"]`);
+    if ((await cand.getAttribute('data-status')) !== 'candidate') continue;
+    await cand.click();
     await page.locator('[role=dialog] button').nth(1).click();
   }
   assert.equal(await page.locator(`#${id}`).getAttribute('data-state'), 'answered');
   await page.locator(`#${id}`).click({ position: { x: 3, y: 3 } });
   await page.locator('#pop-primary').click();
   assert.equal(await page.locator(`#${id}`).getAttribute('data-state'), 'open', 'the reset stuck');
+});
+
+test('under Quiet, hiding candidates never auto-chooses or loses early, and mistakes can be restored', async ({ page }) => {
+  await page.goto(`/?${settings}&failure=quiet`);
+  await page.waitForSelector('[role=grid]');
+  const cell = page.locator('[role=gridcell][data-state=open]').first();
+  const id = await cell.getAttribute('id');
+  const candidates = () => page.locator(`#${id} button.cand[data-status=candidate]`);
+  const initial = await candidates().count();
+  assert.ok(initial >= 2);
+  // Hide every candidate except one: Quiet must not auto-choose the remaining tile.
+  for (let i = 0; i < initial - 1; i += 1) {
+    await candidates().first().click();
+    await page.locator('[role=dialog] button').nth(1).click();
+  }
+  assert.equal(await page.locator(`#${id}`).getAttribute('data-state'), 'open');
+  assert.equal(await candidates().count(), 1);
+  // Hide the last remaining candidate: Quiet must not end in a loss.
+  await candidates().first().click();
+  await page.locator('[role=dialog] button').nth(1).click();
+  assert.equal(await page.locator(`#${id}`).getAttribute('data-state'), 'open');
+  assert.equal(await candidates().count(), 0);
+  assert.equal(await page.locator('.status-lost').count(), 0);
+  assert.equal(await page.getByRole('button', { name: 'Undo the last move' }).isDisabled(), false);
+  // Restoring a hidden candidate makes it selectable again.
+  await page.locator(`#${id} button.cand[data-status=hidden]`).first().click();
+  await page.locator('#pop-primary').click();
+  assert.equal(await candidates().count(), 1);
+});
+
+test('under Quiet, filling the whole board settles as Lost when wrong and Won after fixing mistakes', async ({ page }) => {
+  const rows = await loseAndRead(page);
+  // Filling the board with a wrong answer loses only once every cell is answered.
+  await page.evaluate(() => localStorage.clear());
+  await page.goto(`/?${settings}&failure=quiet`);
+  await page.waitForSelector('[role=grid]');
+  const firstOpen = page.locator('[role=gridcell][data-state=open]').first();
+  const [, fr, fc] = (await firstOpen.getAttribute('id')).split('-').map(Number);
+  const candLabels = await firstOpen
+    .locator('button.cand[data-status=candidate]')
+    .evaluateAll((bs) => bs.map((b) => b.getAttribute('aria-label')));
+  const wrongLabel = candLabels.find((l) => !l.startsWith(`${rows[fr][fc]},`));
+  assert.ok(wrongLabel, 'a wrong candidate exists in the first open cell');
+  await firstOpen.locator(`button[aria-label="${wrongLabel}"]`).click();
+  await page.locator('#pop-primary').click();
+  assert.equal(await page.locator('.status-lost').count(), 0);
+  for (let r = 0; r < 3; r++) {
+    for (let c = 0; c < 4; c++) {
+      const cell = page.locator(`#cell-${r}-${c}`);
+      if ((await cell.getAttribute('data-state')) !== 'open') continue;
+      await choose(page, cell.locator('button.cand[data-status=candidate]').first());
+    }
+  }
+  await page.locator('.status-lost').waitFor();
+  assert.equal(await page.locator('[data-state=open]').count(), 0);
+
+  // A wrong answer can be cleared and fixed before the board is full, ending in a Win.
+  await page.evaluate(() => localStorage.clear());
+  await page.goto(`/?${settings}&failure=quiet`);
+  await page.waitForSelector('[role=grid]');
+  const cell0 = page.locator(`#cell-${fr}-${fc}`);
+  await cell0.locator(`button[aria-label="${wrongLabel}"]`).click();
+  await page.locator('#pop-primary').click();
+  await cell0.click({ position: { x: 3, y: 3 } });
+  await page.locator('#pop-primary').click();
+  assert.equal(await cell0.getAttribute('data-state'), 'open');
+  for (let r = 0; r < 3; r++) {
+    for (let c = 0; c < 4; c++) {
+      const cell = page.locator(`#cell-${r}-${c}`);
+      if ((await cell.getAttribute('data-state')) !== 'open') continue;
+      await cell.locator(`button[aria-label^="${rows[r][c]},"]`).click();
+      await page.locator('#pop-primary').click();
+    }
+  }
+  await page.getByText('You solved it.').first().waitFor();
+  assert.equal(await page.locator('[data-state=open]').count(), 0);
 });
 
 test('an answered cell shows only the picture, with no word under it', async ({ page }) => {

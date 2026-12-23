@@ -12,6 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use zebra_core::grid::MAX_DIMENSION;
+use zebra_core::language::Language;
 use zebra_core::params::{recommended_open_cap, MIN_CATEGORIES, MIN_POSITIONS};
 use zebra_core::play::Failure;
 
@@ -58,6 +59,56 @@ pub enum Lang {
     Portuguese,
     /// Russian.
     Russian,
+}
+
+impl Lang {
+    /// Every stored language variant, kept in lockstep with [`Language::ALL`].
+    pub const ALL: [Self; Language::ALL.len()] = [
+        Self::English,
+        Self::Spanish,
+        Self::French,
+        Self::German,
+        Self::Portuguese,
+        Self::Russian,
+    ];
+
+    /// Converts a core [`Language`] into its stored [`Lang`] representation.
+    #[must_use]
+    pub const fn from_language(language: Language) -> Self {
+        match language {
+            Language::English => Self::English,
+            Language::Spanish => Self::Spanish,
+            Language::French => Self::French,
+            Language::German => Self::German,
+            Language::Portuguese => Self::Portuguese,
+            Language::Russian => Self::Russian,
+        }
+    }
+
+    /// Converts a stored [`Lang`] back into a core [`Language`].
+    #[must_use]
+    pub const fn to_language(self) -> Language {
+        match self {
+            Self::English => Language::English,
+            Self::Spanish => Language::Spanish,
+            Self::French => Language::French,
+            Self::German => Language::German,
+            Self::Portuguese => Language::Portuguese,
+            Self::Russian => Language::Russian,
+        }
+    }
+}
+
+impl From<Language> for Lang {
+    fn from(language: Language) -> Self {
+        Self::from_language(language)
+    }
+}
+
+impl From<Lang> for Language {
+    fn from(lang: Lang) -> Self {
+        lang.to_language()
+    }
 }
 
 /// Settings section.
@@ -1005,5 +1056,23 @@ mod tests {
         old.tile_sets.enabled = vec!["music".to_string()];
         let kept = from_json(&to_json(&old).expect("json")).expect("loads");
         assert_eq!(kept.tile_sets.enabled, vec!["music".to_string()]);
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn stored_languages_stay_in_parity_with_core_languages() {
+        use super::Lang;
+        use zebra_core::language::Language;
+
+        assert_eq!(Lang::ALL.len(), Language::ALL.len());
+        for (lang, core) in Lang::ALL.into_iter().zip(Language::ALL) {
+            assert_eq!(Lang::from(core), lang);
+            assert_eq!(Language::from(lang), core);
+
+            let mut data = PlayerData::default();
+            data.settings.language = Some(lang);
+            let loaded = from_json(&to_json(&data).expect("json")).expect("loads");
+            assert_eq!(loaded.settings.language, Some(lang));
+        }
     }
 }

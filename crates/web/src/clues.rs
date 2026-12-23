@@ -14,7 +14,9 @@ use zebra_core::clue::Clue;
 use zebra_core::grid::Tile;
 
 use crate::dom::focus_soon;
+use crate::dom_ids;
 use crate::teach::Topic;
+use crate::ui::bool_attr;
 
 /// The five kinds of clue, in the order the panel groups them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -118,15 +120,6 @@ pub fn mentions(clue: &Clue, category: u8, index: u8) -> bool {
     }
 }
 
-/// The (category, position) cell an open clue reveals, if it is one.
-#[must_use]
-pub const fn open_cell(clue: &Clue) -> Option<(u8, u8)> {
-    match *clue {
-        Clue::Open { tile, position } => Some((tile.category, position)),
-        _ => None,
-    }
-}
-
 /// One clue, ready to show.
 pub struct Item {
     /// Index in the puzzle's clue list.
@@ -139,23 +132,23 @@ pub struct Item {
     pub picture: AnyView,
 }
 
-/// The indices of `clues` grouped by kind, in panel order, keeping each
-/// group in puzzle order and leaving out empty groups.
+/// Groups listed items by [`Kind`] in panel order, preserving puzzle order
+/// within each group and omitting empty or unlisted groups.
 #[must_use]
-pub fn grouped(clues: &[Clue]) -> Vec<(Kind, Vec<usize>)> {
-    ORDER
-        .iter()
-        .map(|&kind| {
-            let indices = clues
-                .iter()
-                .enumerate()
-                .filter(|(_, c)| Kind::of(c) == kind)
-                .map(|(i, _)| i)
-                .collect::<Vec<_>>();
-            (kind, indices)
-        })
-        .filter(|(_, indices)| !indices.is_empty())
-        .collect()
+pub fn group_listed<T>(items: Vec<T>, kind_of: impl Fn(&T) -> Kind) -> Vec<(Kind, Vec<T>)> {
+    let mut by_kind: Vec<(Kind, Vec<T>)> = Vec::new();
+    for item in items {
+        let kind = kind_of(&item);
+        if !listed(kind) {
+            continue;
+        }
+        match by_kind.iter_mut().find(|(k, _)| *k == kind) {
+            Some((_, group)) => group.push(item),
+            None => by_kind.push((kind, vec![item])),
+        }
+    }
+    by_kind.sort_by_key(|(kind, _)| ORDER.iter().position(|k| k == kind));
+    by_kind
 }
 
 /// An arrow, drawn with its head at the right unless `left`, and at both
@@ -264,14 +257,7 @@ where
         on_toggle,
         open,
     };
-    let mut by_kind: Vec<(Kind, Vec<Item>)> = Vec::new();
-    for item in items.into_iter().filter(|item| listed(item.kind)) {
-        match by_kind.iter_mut().find(|(k, _)| *k == item.kind) {
-            Some((_, group)) => group.push(item),
-            None => by_kind.push((item.kind, vec![item])),
-        }
-    }
-    by_kind.sort_by_key(|(kind, _)| ORDER.iter().position(|k| k == kind));
+    let by_kind = group_listed(items, |item| item.kind);
     by_kind
         .into_iter()
         .map(|(kind, group)| {
@@ -287,11 +273,6 @@ where
             }
         })
         .collect_view()
-}
-
-/// The element id of the button that opens a clue's popup.
-fn button_id(index: usize) -> String {
-    format!("clue-btn-{index}")
 }
 
 /// What the cards share with the rest of the page.
@@ -338,14 +319,14 @@ where
     let is_open = move || popup.get() == Some(index);
     let close = move || {
         popup.set(None);
-        focus_soon(button_id(index));
+        focus_soon(dom_ids::clue_button_id(index));
     };
     // The popup also leads to the explanation of this kind of clue.
     let explain = move |_| {
         popup.set(None);
-        crate::dom::focus_back_to(button_id(index));
+        crate::dom::focus_back_to(dom_ids::clue_button_id(index));
         open.set(Some(kind.topic()));
-        focus_soon("explain-close".to_string());
+        focus_soon(dom_ids::EXPLAIN_CLOSE.to_string());
     };
     let cross_out = move |_| {
         on_toggle.run(index);
@@ -358,12 +339,12 @@ where
     view! {
         <li
             class="clue"
-            id=format!("clue-{index}")
+            id=dom_ids::clue_id(index)
             data-kind=kind.attr()
-            data-used=move || if is_used() { "true" } else { "false" }
-            data-broken=move || if is_broken() { "true" } else { "false" }
-            data-lit=move || if is_lit() { "true" } else { "false" }
-            data-undone=move || if undone.get() == Some(index) { "true" } else { "false" }
+            data-used=move || bool_attr(is_used())
+            data-broken=move || bool_attr(is_broken())
+            data-lit=move || bool_attr(is_lit())
+            data-undone=move || bool_attr(undone.get() == Some(index))
             // Escape closes the popup from the card or from inside the popup.
             on:keydown=move |ev: web_sys::KeyboardEvent| {
                 if ev.key() == "Escape" && is_open() {
@@ -375,15 +356,15 @@ where
             <button
                 type="button"
                 class="clue-btn"
-                id=button_id(index)
+                id=dom_ids::clue_button_id(index)
                 aria-haspopup="dialog"
-                aria-expanded=move || if is_open() { "true" } else { "false" }
+                aria-expanded=move || bool_attr(is_open())
                 on:click=move |_| {
                     if is_open() {
                         popup.set(None);
                     } else {
                         popup.set(Some(index));
-                        focus_soon("clue-pop-primary".to_string());
+                        focus_soon(dom_ids::CLUE_POP_PRIMARY.to_string());
                         crate::dom::keep_clue_popover_in_view();
                     }
                 }
@@ -401,7 +382,7 @@ where
                     class="popover"
                     aria-label=move || sentence.get()
                 >
-                    <button type="button" id="clue-pop-primary" on:click=cross_out>
+                    <button type="button" id=dom_ids::CLUE_POP_PRIMARY on:click=cross_out>
                         {move || say(if is_used() { "clue-uncross" } else { "clue-cross-out" })}
                     </button>
                     <Show when=move || !is_used()>
@@ -418,7 +399,7 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::{grouped, listed, mentions, open_cell, Kind};
+    use super::{group_listed, listed, mentions, Kind};
     use zebra_core::clue::Clue;
     use zebra_core::grid::Tile;
 
@@ -441,18 +422,22 @@ mod tests {
             },
             Clue::Near(t(0, 2), t(1, 2)),
         ];
+        let indexed: Vec<(usize, Kind)> = clues
+            .iter()
+            .enumerate()
+            .map(|(i, c)| (i, Kind::of(c)))
+            .collect();
         assert_eq!(
-            grouped(&clues),
+            group_listed(indexed, |&(_, k)| k),
             vec![
-                (Kind::Open, vec![2]),
-                (Kind::Near, vec![1, 3]),
-                (Kind::Between, vec![0])
+                (Kind::Near, vec![(1, Kind::Near), (3, Kind::Near)]),
+                (Kind::Between, vec![(0, Kind::Between)]),
             ]
         );
     }
 
     #[test]
-    fn a_clue_names_the_tiles_it_mentions_and_an_open_clue_its_cell() {
+    fn a_clue_names_the_tiles_it_mentions() {
         let between = Clue::Between {
             middle: t(0, 0),
             a: t(1, 2),
@@ -465,8 +450,6 @@ mod tests {
             position: 2,
         };
         assert!(mentions(&open, 1, 1));
-        assert_eq!(open_cell(&open), Some((1, 2)));
-        assert_eq!(open_cell(&between), None);
     }
 
     #[test]

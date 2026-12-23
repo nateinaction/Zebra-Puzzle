@@ -7,7 +7,9 @@ use leptos::prelude::*;
 use zebra_data::{PlayerData, Theme};
 
 use crate::dom::focus_soon;
+use crate::dom_ids;
 use crate::i18n::{html_lang, I18n};
+use crate::ui::bool_attr;
 
 /// What the page is showing. The puzzle stays in place, hidden, while another
 /// screen is up, so coming back finds it as it was.
@@ -86,12 +88,12 @@ pub fn TopBar(
     let menu = RwSignal::new(false);
     let close = move || {
         menu.set(false);
-        focus_soon("menu-button".to_string());
+        focus_soon(dom_ids::MENU_BUTTON.to_string());
     };
     let go = move |to: Screen| {
         menu.set(false);
         screen.set(to);
-        focus_soon("screen-back".to_string());
+        focus_soon(dom_ids::SCREEN_BACK.to_string());
     };
     view! {
         <header
@@ -105,16 +107,16 @@ pub fn TopBar(
         >
             <button
                 type="button"
-                id="menu-button"
+                id=dom_ids::MENU_BUTTON
                 aria-label=move || i18n.say("menu-label", &[])
-                aria-controls="menu"
-                aria-expanded=move || if menu.get() { "true" } else { "false" }
+                aria-controls=dom_ids::MENU
+                aria-expanded=move || bool_attr(menu.get())
                 on:click=move |_| {
                     if menu.get_untracked() {
                         menu.set(false);
                     } else {
                         menu.set(true);
-                        focus_soon("menu-new".to_string());
+                        focus_soon(dom_ids::MENU_NEW.to_string());
                     }
                 }
             ></button>
@@ -122,17 +124,17 @@ pub fn TopBar(
             <Show when=move || menu.get()>
                 // A tap anywhere else closes the menu.
                 <div class="menu-scrim" on:click=move |_| menu.set(false)></div>
-                <nav id="menu" class="menu" aria-label=move || i18n.say("menu-label", &[])>
-                    <button type="button" id="menu-new" on:click=move |_| new_puzzle()>
+                <nav id=dom_ids::MENU class="menu" aria-label=move || i18n.say("menu-label", &[])>
+                    <button type="button" id=dom_ids::MENU_NEW on:click=move |_| new_puzzle()>
                         {move || i18n.say("new-puzzle", &[])}
                     </button>
-                    <button type="button" id="menu-settings" on:click=move |_| go(Screen::Settings)>
+                    <button type="button" id=dom_ids::MENU_SETTINGS on:click=move |_| go(Screen::Settings)>
                         {move || i18n.say("menu-settings", &[])}
                     </button>
-                    <button type="button" id="menu-data" on:click=move |_| go(Screen::Data)>
+                    <button type="button" id=dom_ids::MENU_DATA on:click=move |_| go(Screen::Data)>
                         {move || i18n.say("data-heading", &[])}
                     </button>
-                    <button type="button" id="menu-howto" on:click=move |_| go(Screen::Help)>
+                    <button type="button" id=dom_ids::MENU_HOWTO on:click=move |_| go(Screen::Help)>
                         {move || i18n.say("help-open", &[])}
                     </button>
                 </nav>

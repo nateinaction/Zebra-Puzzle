@@ -11,6 +11,7 @@ pub mod language;
 pub mod params;
 pub mod play;
 pub mod puzzle;
+pub mod session;
 pub mod solver;
 mod tile_data;
 pub mod tiles;

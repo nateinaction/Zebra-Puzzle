@@ -37,7 +37,6 @@ clue-open = { $a } ist in Position { $position }.
 warning-unknown = Dieser Zug ist nicht richtig.
 won = Du hast es gelöst.
 lost = Das Rätsel ist verloren.
-lost-stuck = Ein Feld hat keine Kandidaten mehr, das Rätsel kann also nicht mehr gelöst werden.
 failure-warning-only = Vor falschen Zügen warnen
 failure-loss-on-fail = Ein falscher Zug verliert das Rätsel
 failure-quiet = Nur prüfen, wenn das Brett voll ist

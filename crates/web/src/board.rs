@@ -1,0 +1,571 @@
+//! The puzzle board: a `role=grid` with roving focus, cell summaries, candidate
+//! tiles, tile/cell popover, and keyboard navigation.
+//!
+//! The board's structure never changes during play: cell and candidate nodes
+//! are updated in place, never moved or rebuilt, because the browser drops
+//! focus from a node that moves.
+
+use leptos::prelude::*;
+use leptos::wasm_bindgen::JsCast;
+use zebra_core::clue::Clue;
+use zebra_core::grid::Tile;
+use zebra_core::play::{Action, CellContent, CellId, CellView, View};
+use zebra_core::tiles::{Family, Name};
+use zebra_text::Arg;
+
+use crate::art::art_view;
+use crate::clues;
+use crate::dom::{focus_id, focus_soon, is_portrait, keep_popover_in_view};
+use crate::dom_ids;
+use crate::game::{
+    self, candidate_id, cell_id, parse_id, reach_attr, step_cell, tile_status, Focused, Step,
+    TileStatus,
+};
+use crate::i18n::I18n;
+use crate::ui::bool_attr;
+
+/// An index as the core's `u8`; boards are far smaller than 256, so the
+/// saturating fallback is never reached and could only fail to match.
+fn small(n: usize) -> u8 {
+    u8::try_from(n).unwrap_or(u8::MAX)
+}
+
+/// Compact `Copy` summary of one cell's state so per-cell memos avoid cloning
+/// `CellView` (`Vec<u8>`) and skip DOM updates on unchanged cells.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CellSummary {
+    Given(u8),
+    Answered(u8),
+    Open(u8),
+}
+
+impl CellSummary {
+    fn of(cv: &CellView) -> Self {
+        match &cv.content {
+            CellContent::Given(t) => Self::Given(*t),
+            CellContent::Answered(t) => Self::Answered(*t),
+            CellContent::Open(open) => Self::Open(small(open.len())),
+        }
+    }
+
+    const fn state(self) -> &'static str {
+        match self {
+            Self::Given(_) => "given",
+            Self::Answered(_) => "answered",
+            Self::Open(_) => "open",
+        }
+    }
+
+    fn answer(self) -> Option<usize> {
+        match self {
+            Self::Given(t) | Self::Answered(t) => Some(usize::from(t)),
+            Self::Open(_) => None,
+        }
+    }
+}
+
+/// What the board popover is open for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Pop {
+    r: usize,
+    c: usize,
+    /// The candidate tile, or `None` for the cell's own answer.
+    t: Option<usize>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PopAction {
+    Choose,
+    Hide,
+    Restore,
+    Clear,
+    Close,
+}
+
+/// The interactive puzzle board grid, candidate tiles, popover, and keyboard
+/// navigation.
+#[component]
+#[allow(
+    clippy::must_use_candidate,
+    reason = "the component macro generates this signature"
+)]
+#[allow(
+    clippy::too_many_lines,
+    reason = "builds the grid, cell memos, popover, and keyboard handlers together"
+)]
+pub fn Board(
+    /// Number of categories (rows).
+    categories: usize,
+    /// Number of positions (columns).
+    positions: usize,
+    /// Current semantic view of the puzzle.
+    view: Memo<View>,
+    /// Tile families drawn for each category.
+    families: StoredValue<Vec<Family>>,
+    /// Indexed clue list for highlight and cell detail lookups.
+    clue_table: StoredValue<Vec<Clue>>,
+    /// Currently highlighted clue index, if any.
+    highlight: RwSignal<Option<usize>>,
+    /// Currently open clue popup, coordinated so only one popup is open.
+    clue_pop: RwSignal<Option<usize>>,
+    /// Board popover signal, shared so Undo can close it.
+    popover_open: RwSignal<bool>,
+    /// Failing cell/tile marker on a lost puzzle.
+    failed: RwSignal<Option<(usize, usize, Option<usize>)>>,
+    /// Steps reverted by the most recent undo, marked until the next action.
+    undone: RwSignal<Vec<Step>>,
+    /// Dispatches a player board action.
+    on_action: Callback<Action>,
+    /// Announces a message to screen readers.
+    on_announce: Callback<String>,
+    /// Shows a toast and announces a message.
+    on_show: Callback<(String, bool)>,
+    /// Interface text and language.
+    i18n: I18n,
+) -> impl IntoView {
+    let cursor = RwSignal::new((0usize, 0usize));
+    let popover = RwSignal::new(None::<Pop>);
+    // The cell under the pointer; its row and column are lit, fading with distance.
+    let hover = RwSignal::new(None::<(usize, usize)>);
+    // Keep only one popup open at a time, and close the board popover when
+    // requested externally (e.g. on Undo).
+    Effect::new(move |_| {
+        if clue_pop.get().is_some() {
+            popover.set(None);
+            popover_open.set(false);
+        }
+    });
+    Effect::new(move |_| {
+        if !popover_open.get() {
+            popover.set(None);
+        }
+    });
+
+    // Candidates sit in a roughly square block inside each cell.
+    let columns = (1..=positions).find(|c| c * c >= positions).unwrap_or(1);
+    let candidate_rows = positions.div_ceil(columns);
+
+    let highlighted_clue = Memo::new(move |_| {
+        highlight
+            .get()
+            .and_then(|i| clue_table.with_value(|t| t.get(i).copied()))
+    });
+    // One Memo per (category, tile) shared across every cell in that row so
+    // toggling a clue highlight updates only the 2-3 tiles it mentions.
+    let lit_tile: Vec<Vec<Memo<bool>>> = (0..categories)
+        .map(|r| {
+            (0..positions)
+                .map(|t| {
+                    Memo::new(move |_| {
+                        highlighted_clue
+                            .get()
+                            .is_some_and(|cl| clues::mentions(&cl, small(r), small(t)))
+                    })
+                })
+                .collect()
+        })
+        .collect();
+
+    let say = move |id: &str, args: &[(&str, Arg<'_>)]| i18n.say(id, args);
+    let tile_name = move |r: usize, t: usize| -> String {
+        families.with_value(|f| {
+            f.get(r)
+                .and_then(|fam| fam.tiles.get(t))
+                .map(|d| d.names.get(i18n.language()).text.clone())
+                .unwrap_or_default()
+        })
+    };
+    let family_label = move |r: usize| -> String {
+        families.with_value(|f| {
+            f.get(r)
+                .map(|fam| {
+                    i18n.text(|t| {
+                        t.family_name(&fam.id)
+                            .unwrap_or_else(|e| format!("[{e:?}]"))
+                    })
+                })
+                .unwrap_or_default()
+        })
+    };
+    let name_of = move |tile: Tile| -> Option<Name> {
+        families.with_value(|f| {
+            f.get(usize::from(tile.category))
+                .and_then(|fam| fam.tiles.get(usize::from(tile.index)))
+                .map(|d| d.names.get(i18n.language()).clone())
+        })
+    };
+    let clue_sentence = move |clue: &Clue| -> String { i18n.clue(clue, name_of) };
+
+    let with_cell_untracked = move |r: usize, c: usize, f: &dyn Fn(&CellView) -> bool| {
+        view.with_untracked(|v| v.cells.get(r).and_then(|row| row.get(c)).is_some_and(f))
+    };
+
+    let open_popover = move |r: usize, c: usize, t: Option<usize>| {
+        if let Some(t) = t {
+            let ruled_out = with_cell_untracked(r, c, &|cv| {
+                tile_status(cv, small(t)) == TileStatus::RuledOut
+            });
+            if ruled_out {
+                on_show.run((
+                    say(
+                        "candidate-ruled-out",
+                        &[("tile", Arg::from(tile_name(r, t)))],
+                    ),
+                    false,
+                ));
+                return;
+            }
+        }
+        clue_pop.set(None);
+        popover_open.set(true);
+        popover.set(Some(Pop { r, c, t }));
+        focus_soon(dom_ids::POP_PRIMARY.to_string());
+        keep_popover_in_view();
+    };
+
+    let origin_id = move |p: Pop| match p.t {
+        Some(t) => candidate_id(p.r, p.c, t),
+        None => cell_id(p.r, p.c),
+    };
+
+    let do_pop = move |choice: PopAction| {
+        let Some(p) = popover.get_untracked() else {
+            return;
+        };
+        popover.set(None);
+        popover_open.set(false);
+        let cell = CellId {
+            category: small(p.r),
+            position: small(p.c),
+        };
+        let tile = p.t.and_then(|t| u8::try_from(t).ok());
+        let (action, back) = match (choice, tile) {
+            (PopAction::Choose, Some(tile)) => {
+                (Some(Action::Choose { cell, tile }), cell_id(p.r, p.c))
+            }
+            (PopAction::Hide, Some(tile)) => (Some(Action::Hide { cell, tile }), origin_id(p)),
+            (PopAction::Restore, Some(tile)) => {
+                (Some(Action::Restore { cell, tile }), origin_id(p))
+            }
+            (PopAction::Clear, _) => (Some(Action::Clear { cell }), cell_id(p.r, p.c)),
+            _ => (None, origin_id(p)),
+        };
+        if let Some(action) = action {
+            on_action.run(action);
+        }
+        focus_soon(back);
+    };
+
+    // The sentences of the clues that apply to a cell, in puzzle order.
+    let applicable_clues = move |indices: &[usize]| -> String {
+        view.with_untracked(|v| {
+            indices
+                .iter()
+                .filter_map(|&i| v.clues.get(i))
+                .map(|cv| clue_sentence(&cv.clue))
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+    };
+
+    let detail = move |r: usize, c: usize| {
+        let text_out = view.with_untracked(|v| {
+            let cv = v.cells.get(r).and_then(|row| row.get(c))?;
+            Some(match &cv.content {
+                CellContent::Open(open) if !open.is_empty() => say(
+                    "cell-detail",
+                    &[
+                        (
+                            "tiles",
+                            Arg::from(
+                                open.iter()
+                                    .map(|&t| tile_name(r, usize::from(t)))
+                                    .collect::<Vec<_>>()
+                                    .join(", "),
+                            ),
+                        ),
+                        ("clues", Arg::from(applicable_clues(&cv.clues))),
+                    ],
+                ),
+                _ => say("cell-detail-none", &[]),
+            })
+        });
+        if let Some(text_out) = text_out {
+            on_announce.run(text_out);
+        }
+    };
+
+    let on_grid_key = move |ev: web_sys::KeyboardEvent| {
+        let id = ev
+            .target()
+            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+            .map(|e| e.id())
+            .unwrap_or_default();
+        let key = ev.key();
+        match parse_id(&id) {
+            Some(Focused::Cell(r, c)) => {
+                let (nr, nc) = match key.as_str() {
+                    "i" => {
+                        detail(r, c);
+                        return;
+                    }
+                    "Enter" | " " => {
+                        ev.prevent_default();
+                        let summary = view.with_untracked(|v| {
+                            v.cells
+                                .get(r)
+                                .and_then(|row| row.get(c))
+                                .map(CellSummary::of)
+                        });
+                        match summary {
+                            Some(CellSummary::Open(_)) => focus_id(&candidate_id(r, c, 0)),
+                            Some(CellSummary::Answered(_)) => open_popover(r, c, None),
+                            _ => {}
+                        }
+                        return;
+                    }
+                    other => match step_cell(other, is_portrait(), (r, c), categories, positions) {
+                        Some(target) => target,
+                        None => return,
+                    },
+                };
+                ev.prevent_default();
+                cursor.set((nr, nc));
+                focus_id(&cell_id(nr, nc));
+            }
+            Some(Focused::Candidate(r, c, t)) => {
+                let next = match key.as_str() {
+                    "ArrowRight" | "ArrowDown" => (t + 1).min(positions - 1),
+                    "ArrowLeft" | "ArrowUp" => t.saturating_sub(1),
+                    "Escape" => {
+                        ev.prevent_default();
+                        focus_id(&cell_id(r, c));
+                        return;
+                    }
+                    "i" => {
+                        detail(r, c);
+                        return;
+                    }
+                    _ => return,
+                };
+                ev.prevent_default();
+                focus_id(&candidate_id(r, c, next));
+            }
+            None => {}
+        }
+    };
+
+    let cell = move |r: usize, c: usize| {
+        let summary = Memo::new(move |_| {
+            view.with(|v| {
+                v.cells
+                    .get(r)
+                    .and_then(|row| row.get(c))
+                    .map_or(CellSummary::Open(0), CellSummary::of)
+            })
+        });
+        let answer = Memo::new(move |_| summary.get().answer());
+        let hover_line = Memo::new(move |_| {
+            let h = hover.get();
+            (reach_attr(game::reach(h, r, c)), game::band(h, r, c))
+        });
+        let brief = move || match summary.get() {
+            CellSummary::Given(t) => say(
+                "cell-given",
+                &[
+                    ("family", Arg::from(family_label(r))),
+                    ("position", Arg::from(c + 1)),
+                    ("tile", Arg::from(tile_name(r, usize::from(t)))),
+                ],
+            ),
+            CellSummary::Answered(t) => say(
+                "cell-answered",
+                &[
+                    ("family", Arg::from(family_label(r))),
+                    ("position", Arg::from(c + 1)),
+                    ("tile", Arg::from(tile_name(r, usize::from(t)))),
+                ],
+            ),
+            CellSummary::Open(count) => say(
+                "cell-open",
+                &[
+                    ("family", Arg::from(family_label(r))),
+                    ("position", Arg::from(c + 1)),
+                    ("count", Arg::from(count)),
+                ],
+            ),
+        };
+        let candidates = (0..positions)
+            .map(|t| {
+                let status = Memo::new(move |_| {
+                    view.with(|v| {
+                        v.cells
+                            .get(r)
+                            .and_then(|row| row.get(c))
+                            .map_or(TileStatus::RuledOut, |cv| tile_status(cv, small(t)))
+                    })
+                });
+                let tile_lit = lit_tile.get(r).and_then(|row| row.get(t)).copied();
+                let label = move || {
+                    let id = match status.get() {
+                        TileStatus::Candidate => "candidate-open",
+                        TileStatus::Hidden => "candidate-hidden",
+                        TileStatus::RuledOut => "candidate-ruled-out",
+                    };
+                    say(id, &[("tile", Arg::from(tile_name(r, t)))])
+                };
+                let art = families.with_value(|f| {
+                    f.get(r).and_then(|fam| fam.tiles.get(t)).map(|d| art_view(&d.art))
+                });
+                view! {
+                    <button
+                        type="button"
+                        id=candidate_id(r, c, t)
+                        class="cand"
+                        tabindex="-1"
+                        data-status=move || status.get().attr()
+                        data-lit=move || bool_attr(tile_lit.is_some_and(|m| m.get()))
+                        data-failed=move || bool_attr(failed.get() == Some((r, c, Some(t))))
+                        data-undone=move || bool_attr(undone.with(|u| game::undone_at(u, r, c, Some(t))))
+                        aria-label=label
+                        aria-disabled=move || bool_attr(status.get() == TileStatus::RuledOut)
+                        on:click=move |_| {
+                            if popover.get_untracked() == Some(Pop { r, c, t: Some(t) }) {
+                                popover.set(None);
+                                popover_open.set(false);
+                            } else {
+                                open_popover(r, c, Some(t));
+                            }
+                        }
+                    >
+                        {art}
+                    </button>
+                }
+            })
+            .collect_view();
+        let answer_view = move || {
+            answer.get().map(|t| {
+                let art = families.with_value(|f| {
+                    f.get(r)
+                        .and_then(|fam| fam.tiles.get(t))
+                        .map(|d| art_view(&d.art))
+                });
+                view! { <span class="answer-art">{art}</span> }
+            })
+        };
+        let popover_here = move || popover.get().filter(|p| p.r == r && p.c == c);
+        view! {
+            <div
+                id=cell_id(r, c)
+                role="gridcell"
+                class="cell"
+                tabindex=move || if cursor.get() == (r, c) { "0" } else { "-1" }
+                aria-label=brief
+                data-state=move || summary.get().state()
+                data-lit="false"
+                data-failed=move || bool_attr(failed.get().is_some_and(|(fr, fc, _)| fr == r && fc == c))
+                data-undone=move || bool_attr(undone.with(|u| game::undone_at(u, r, c, None)))
+                data-glow=move || hover_line.get().0
+                data-band=move || hover_line.get().1
+                on:focusin=move |_| cursor.set((r, c))
+                on:mouseenter=move |_| hover.set(Some((r, c)))
+                on:mouseleave=move |_| hover.set(None)
+                on:click=move |ev| {
+                    // Tapping an answered cell offers to take the answer back,
+                    // as Enter does. Clicks inside the popover are its own.
+                    let inside_popover = ev
+                        .target()
+                        .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+                        .is_some_and(|e| e.closest(dom_ids::SEL_DIALOG).ok().flatten().is_some());
+                    if !inside_popover && matches!(summary.get_untracked(), CellSummary::Answered(_)) {
+                        open_popover(r, c, None);
+                    }
+                }
+            >
+                <div class="answer" hidden=move || answer.get().is_none()>{answer_view}</div>
+                <div class="candidates" role="group" data-cols=columns hidden=move || answer.get().is_some()>{candidates}</div>
+                <Show when=move || popover_here().is_some()>
+                    <div
+                        role="dialog"
+                        class="popover"
+                        aria-label=move || {
+                            popover_here()
+                                .and_then(|p| p.t.or_else(|| answer.get()))
+                                .map_or_else(String::new, |t| tile_name(r, t))
+                        }
+                        on:keydown=move |ev: web_sys::KeyboardEvent| {
+                            if ev.key() == "Escape" {
+                                ev.stop_propagation();
+                                do_pop(PopAction::Close);
+                            }
+                        }
+                    >
+                        {move || {
+                            let p = popover_here()?;
+                            let status = p.t.and_then(|t| {
+                                view.with(|v| {
+                                    v.cells
+                                        .get(r)
+                                        .and_then(|row| row.get(c))
+                                        .map(|cv| tile_status(cv, small(t)))
+                                })
+                            });
+                            let (first, second) = match (p.t, status) {
+                                (None, _) => (PopAction::Clear, "action-clear"),
+                                (Some(_), Some(TileStatus::Hidden)) => (PopAction::Restore, "action-restore"),
+                                (Some(_), _) => (PopAction::Choose, "action-choose"),
+                            };
+                            let hide = matches!(first, PopAction::Choose);
+                            // A hidden candidate has one way out: show it again. Re-clicking it closes the popover.
+                            let has_second = !matches!(first, PopAction::Restore);
+                            // The tile the buttons act on, drawn first so the choice is clear.
+                            let art = p.t.or_else(|| answer.get()).and_then(|t| {
+                                families.with_value(|f| {
+                                    f.get(r).and_then(|fam| fam.tiles.get(t)).map(|d| art_view(&d.art))
+                                })
+                            });
+                            Some(view! {
+                                <span class="pop-art">{art}</span>
+                                <button type="button" id=dom_ids::POP_PRIMARY on:click=move |_| do_pop(first)>
+                                    {move || say(second, &[])}
+                                </button>
+                                <Show when=move || has_second>
+                                <button type="button" on:click=move |_| do_pop(if hide { PopAction::Hide } else { PopAction::Close })>
+                                    {move || say(if hide { "action-hide" } else { "action-close" }, &[])}
+                                </button>
+                                </Show>
+                            })
+                        }}
+                    </div>
+                </Show>
+            </div>
+        }
+    };
+
+    let rows = (0..categories)
+        .map(|r| {
+            view! {
+                <div role="row" class="row">
+                    <div role="rowheader" class="rowhead">{move || family_label(r)}</div>
+                    {(0..positions).map(|c| cell(r, c)).collect_view()}
+                </div>
+            }
+        })
+        .collect_view();
+
+    view! {
+        <div class="board-wrap">
+            <div
+                role="grid"
+                class="board"
+                data-n=positions
+                data-cols=columns
+                data-rows=candidate_rows
+                aria-label=move || say("board-label", &[])
+                on:keydown=on_grid_key
+            >
+                {rows}
+            </div>
+        </div>
+    }
+}

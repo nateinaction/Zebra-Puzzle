@@ -204,4 +204,81 @@ mod tests {
             std::println!("CAP {c}x{p}: first failure after open={ceiling}");
         }
     }
+
+    #[test]
+    #[ignore = "measurement: run by hand or nightly"]
+    fn report_clue_balance() {
+        use crate::params::recommended_open_cap;
+        for (c, p) in [(3u8, 4u8), (4, 5), (5, 5), (5, 6), (6, 6), (6, 8), (8, 8)] {
+            for open in [0, recommended_open_cap(c, p)] {
+                let mut counts = [0usize; 4]; // V, N, D, B
+                let mut ok = 0usize;
+                let mut total_rel = 0usize;
+                let mut v_lt = 0usize;
+                let mut n_lt = 0usize;
+                let mut b_lt = 0usize;
+                let started = Instant::now();
+                for n in 1..=20u8 {
+                    let params = Params::new(c, p, open, seed(n)).expect("valid");
+                    if let Ok(puz) = generate(&params) {
+                        ok += 1;
+                        for clue in puz.clues() {
+                            match *clue {
+                                Clue::Vertical(a, b) => {
+                                    counts[0] += 1;
+                                    total_rel += 1;
+                                    if a.category < b.category {
+                                        v_lt += 1;
+                                    }
+                                }
+                                Clue::Near(a, b) => {
+                                    counts[1] += 1;
+                                    total_rel += 1;
+                                    if puz.solution().position_of(a) < puz.solution().position_of(b)
+                                    {
+                                        n_lt += 1;
+                                    }
+                                }
+                                Clue::Directional { .. } => {
+                                    counts[2] += 1;
+                                    total_rel += 1;
+                                }
+                                Clue::Between { a, b, .. } => {
+                                    counts[3] += 1;
+                                    total_rel += 1;
+                                    if puz.solution().position_of(a) < puz.solution().position_of(b)
+                                    {
+                                        b_lt += 1;
+                                    }
+                                }
+                                Clue::Open { .. } => {}
+                            }
+                        }
+                    }
+                }
+                let elapsed = started.elapsed();
+                let pct = |x: usize| {
+                    if total_rel == 0 {
+                        0
+                    } else {
+                        x * 100 / total_rel
+                    }
+                };
+                std::println!(
+                    "BAL {c}x{p} open={open:2}: ok={ok:2}/20 rel={total_rel:4} V={:2}%({}) N={:2}%({}) D={:2}%({}) B={:2}%({}) ord(V:{v_lt}/{} N:{n_lt}/{} B:{b_lt}/{}) in {elapsed:?}",
+                    pct(counts[0]),
+                    counts[0],
+                    pct(counts[1]),
+                    counts[1],
+                    pct(counts[2]),
+                    counts[2],
+                    pct(counts[3]),
+                    counts[3],
+                    counts[0],
+                    counts[1],
+                    counts[3],
+                );
+            }
+        }
+    }
 }

@@ -9,11 +9,17 @@ use rand_chacha::ChaCha8Rng;
 
 use crate::clue::Clue;
 use crate::deduce::{deduce, filter_clue, narrow, solves};
-use crate::grid::{Board, Grid, Tile};
+use crate::grid::{Board, Grid, Tile, MAX_DIMENSION};
 use crate::params::Params;
 use crate::puzzle::Puzzle;
 use crate::verify::VerifyError;
 
+/// Largest board dimension as `usize`, matching [`MAX_DIMENSION`].
+const MAX_DIM: usize = MAX_DIMENSION as usize;
+/// Per-kind draw weights per round-robin cycle (`[Vertical, Near, Directional,
+/// Between]`): 2-tile clues draw twice per 3-tile `Between` clue so higher-arity
+/// `Between` clues do not dominate larger boards.
+const KIND_WEIGHTS: [usize; 4] = [2, 2, 2, 1];
 /// How many random solutions to try before giving up.
 const MAX_ATTEMPTS: usize = 4;
 /// How many times to top up Open clues after pruning.
@@ -87,6 +93,11 @@ impl Rng {
         sample_below(n, || self.0.next_u64())
     }
 
+    /// A fair coin flip.
+    fn coin(&mut self) -> bool {
+        self.0.next_u64() & 1 == 1
+    }
+
     /// Fisher-Yates.
     fn shuffle<T>(&mut self, items: &mut [T]) {
         for i in (1..items.len()).rev() {
@@ -115,33 +126,177 @@ fn every_tile(board: Board) -> Vec<Tile> {
         .collect()
 }
 
-/// Every non-Open clue the solution satisfies, each stated once.
-pub(crate) fn true_clues(board: Board, solution: &Grid) -> Vec<Clue> {
-    let tiles = every_tile(board);
-    let holds = |c: &Clue| c.eval(|t| solution.position_of(t)) == Some(true);
-    let mut out = Vec::new();
-    for (i, &a) in tiles.iter().enumerate() {
-        for &b in tiles.iter().skip(i + 1) {
-            let candidates = [
-                Clue::Near(a, b),
-                Clue::Vertical(a, b),
-                Clue::Directional { left: a, right: b },
-                Clue::Directional { left: b, right: a },
-            ];
-            out.extend(
-                candidates
-                    .into_iter()
-                    .filter(|c| c.is_well_formed(board) && holds(c)),
-            );
-            for &c in tiles.iter().filter(|&&c| c != a && c != b) {
-                let between = Clue::Between { middle: c, a, b };
-                if between.is_well_formed(board) && holds(&between) {
-                    out.push(between);
+/// Groups the solution's tiles by position (`0..positions`), one tile per
+/// category in each position slice.
+fn tiles_by_position(board: Board, solution: &Grid) -> Vec<Vec<Tile>> {
+    let cats = usize::from(board.categories());
+    let pos = usize::from(board.positions());
+    let mut by_pos = vec![Vec::with_capacity(cats); pos];
+    for (category, row) in solution.cells().iter().enumerate() {
+        let Ok(category) = u8::try_from(category) else {
+            continue;
+        };
+        for (slot, &index) in by_pos.iter_mut().zip(row) {
+            slot.push(Tile { category, index });
+        }
+    }
+    by_pos
+}
+
+/// All non-Open clues satisfied by a solution, partitioned by kind.
+struct ClueBuckets {
+    vertical: Vec<Clue>,
+    near: Vec<Clue>,
+    directional: Vec<Clue>,
+    between: Vec<Clue>,
+}
+
+/// Builds every non-Open clue satisfied by `solution` in `O(C^3 P)` time by
+/// grouping tiles by position first.
+fn true_clue_buckets(board: Board, solution: &Grid) -> ClueBuckets {
+    let by_pos = tiles_by_position(board, solution);
+    let c = usize::from(board.categories());
+    let p = usize::from(board.positions());
+
+    let mut vertical = Vec::with_capacity(p * c * c.saturating_sub(1) / 2);
+    for col in &by_pos {
+        for (i, &a) in col.iter().enumerate() {
+            for &b in col.iter().skip(i + 1) {
+                vertical.push(Clue::Vertical(a, b));
+            }
+        }
+    }
+
+    let mut near = Vec::with_capacity(p.saturating_sub(1) * c * c);
+    for pair in by_pos.windows(2) {
+        if let [left, right] = pair {
+            for &a in left {
+                for &b in right {
+                    near.push(Clue::Near(a, b));
                 }
             }
         }
     }
-    out
+
+    let mut directional = Vec::with_capacity(p * p.saturating_sub(1) / 2 * c * c);
+    for (i, left_col) in by_pos.iter().enumerate() {
+        for right_col in by_pos.iter().skip(i + 1) {
+            for &left in left_col {
+                for &right in right_col {
+                    directional.push(Clue::Directional { left, right });
+                }
+            }
+        }
+    }
+
+    let mut between = Vec::with_capacity(p.saturating_sub(2) * c * c * c);
+    for triple in by_pos.windows(3) {
+        if let [left_col, mid_col, right_col] = triple {
+            for &middle in mid_col {
+                for &a in left_col {
+                    for &b in right_col {
+                        between.push(Clue::Between { middle, a, b });
+                    }
+                }
+            }
+        }
+    }
+
+    ClueBuckets {
+        vertical,
+        near,
+        directional,
+        between,
+    }
+}
+
+/// Every non-Open clue the solution satisfies, each stated once.
+#[cfg(test)]
+pub(crate) fn true_clues(board: Board, solution: &Grid) -> Vec<Clue> {
+    let buckets = true_clue_buckets(board, solution);
+    buckets
+        .vertical
+        .into_iter()
+        .chain(buckets.near)
+        .chain(buckets.directional)
+        .chain(buckets.between)
+        .collect()
+}
+
+/// Shuffles each clue-kind bucket independently, then interleaves them
+/// round-robin in a shuffled kind order so all four relational kinds get fair
+/// representation on larger boards.
+fn balanced_pool(board: Board, solution: &Grid, rng: &mut Rng) -> Vec<Clue> {
+    let ClueBuckets {
+        vertical,
+        near,
+        directional,
+        between,
+    } = true_clue_buckets(board, solution);
+    let mut buckets = [vertical, near, directional, between];
+    let total: usize = buckets.iter().map(Vec::len).sum();
+    for bucket in &mut buckets {
+        rng.shuffle(bucket);
+    }
+    let mut order = [0usize, 1, 2, 3];
+    rng.shuffle(&mut order);
+
+    let rounds = buckets
+        .iter()
+        .zip(KIND_WEIGHTS)
+        .map(|(bucket, weight)| bucket.len().div_ceil(weight))
+        .max()
+        .unwrap_or(0);
+    let mut cursors = [0usize; 4];
+    let mut pool = Vec::with_capacity(total);
+    for _ in 0..rounds {
+        for &kind in &order {
+            let Some(bucket) = buckets.get(kind) else {
+                continue;
+            };
+            let Some(cursor) = cursors.get_mut(kind) else {
+                continue;
+            };
+            let weight = KIND_WEIGHTS.get(kind).copied().unwrap_or(1);
+            let end = (*cursor + weight).min(bucket.len());
+            if let Some(slice) = bucket.get(*cursor..end) {
+                pool.extend_from_slice(slice);
+                *cursor = end;
+            }
+        }
+    }
+    pool
+}
+
+/// Randomises the two interchangeable tiles of a symmetric clue so earlier
+/// categories or further-left positions are not always named first.
+fn orient_clue(clue: Clue, rng: &mut Rng) -> Clue {
+    match clue {
+        Clue::Near(a, b) if rng.coin() => Clue::Near(b, a),
+        Clue::Vertical(a, b) if rng.coin() => Clue::Vertical(b, a),
+        Clue::Between { middle, a, b } if rng.coin() => Clue::Between { middle, a: b, b: a },
+        other => other,
+    }
+}
+
+/// Compact bitmask of tiles per category (`[category]` -> bit `index`).
+#[derive(Clone, Copy, Default)]
+struct TileSet([u8; MAX_DIM]);
+
+impl TileSet {
+    fn insert(&mut self, tile: Tile) {
+        if let Some(mask) = self.0.get_mut(usize::from(tile.category)) {
+            if let Some(bit) = 1u8.checked_shl(u32::from(tile.index)) {
+                *mask |= bit;
+            }
+        }
+    }
+
+    fn contains(self, tile: Tile) -> bool {
+        let mask = self.0.get(usize::from(tile.category)).copied().unwrap_or(0);
+        1u8.checked_shl(u32::from(tile.index))
+            .is_some_and(|bit| mask & bit != 0)
+    }
 }
 
 fn open_clue(solution: &Grid, tile: Tile) -> Option<Clue> {
@@ -149,26 +304,48 @@ fn open_clue(solution: &Grid, tile: Tile) -> Option<Clue> {
     Some(Clue::Open { tile, position })
 }
 
-/// Picks `count` Open clues from cells not already open.
+/// Picks `count` Open clues from cells not already open and not in `excluded`,
+/// keeping every category strictly below `positions` Open clues.
 fn pick_opens(
     board: Board,
     solution: &Grid,
     taken: &[Clue],
+    excluded: TileSet,
     count: usize,
     rng: &mut Rng,
 ) -> Vec<Clue> {
+    let max_per_category = usize::from(board.positions()).saturating_sub(1);
+    let mut cat_counts = [0usize; MAX_DIM];
+    let mut open_tiles = TileSet::default();
+    for clue in taken {
+        if let Clue::Open { tile, .. } = *clue {
+            open_tiles.insert(tile);
+            if let Some(slot) = cat_counts.get_mut(usize::from(tile.category)) {
+                *slot += 1;
+            }
+        }
+    }
     let mut tiles = every_tile(board);
-    tiles.retain(|&t| {
-        !taken
-            .iter()
-            .any(|c| matches!(c, Clue::Open { tile, .. } if *tile == t))
-    });
+    tiles.retain(|&t| !open_tiles.contains(t) && !excluded.contains(t));
     rng.shuffle(&mut tiles);
-    tiles
-        .into_iter()
-        .filter_map(|t| open_clue(solution, t))
-        .take(count)
-        .collect()
+
+    let mut chosen = Vec::with_capacity(count);
+    for tile in tiles {
+        if chosen.len() == count {
+            break;
+        }
+        let Some(slot) = cat_counts.get_mut(usize::from(tile.category)) else {
+            continue;
+        };
+        if *slot >= max_per_category {
+            continue;
+        }
+        if let Some(clue) = open_clue(solution, tile) {
+            *slot += 1;
+            chosen.push(clue);
+        }
+    }
+    chosen
 }
 
 fn open_count(clues: &[Clue]) -> usize {
@@ -186,17 +363,52 @@ pub(crate) fn build_clues(
     open: usize,
     rng: &mut Rng,
 ) -> Option<Vec<Clue>> {
-    let mut clues = pick_opens(board, solution, &[], open, rng);
-    let mut pool = true_clues(board, solution);
-    rng.shuffle(&mut pool);
+    // At most `positions - 1` Open clues can be necessary in any category.
+    let max_open =
+        usize::from(board.categories()) * usize::from(board.positions()).saturating_sub(1);
+    if open > max_open {
+        return None;
+    }
+
+    let mut clues = pick_opens(board, solution, &[], TileSet::default(), open, rng);
+    if clues.len() < open {
+        return None;
+    }
+    let pool = balanced_pool(board, solution, rng);
     clues = grow(board, clues, &pool)?;
+
+    let mut excluded = TileSet::default();
     for _ in 0..MAX_ROUNDS {
+        let mut before_opens = Vec::with_capacity(open);
+        for clue in &clues {
+            if let Clue::Open { tile, .. } = *clue {
+                before_opens.push(tile);
+            }
+        }
         clues = prune(board, clues, rng);
         let have = open_count(&clues);
         if have == open {
+            for clue in &mut clues {
+                *clue = orient_clue(*clue, rng);
+            }
             return Some(clues);
         }
-        let more = pick_opens(board, solution, &clues, open - have, rng);
+        let mut after_opens = TileSet::default();
+        for clue in &clues {
+            if let Clue::Open { tile, .. } = *clue {
+                after_opens.insert(tile);
+            }
+        }
+        for tile in before_opens {
+            if !after_opens.contains(tile) {
+                excluded.insert(tile);
+            }
+        }
+        let needed = open - have;
+        let more = pick_opens(board, solution, &clues, excluded, needed, rng);
+        if more.len() < needed {
+            return None;
+        }
         clues.extend(more);
     }
     None
@@ -307,11 +519,12 @@ mod tests {
     #[test]
     #[wasm_bindgen_test::wasm_bindgen_test]
     fn golden_vectors() {
-        let vectors: [(u8, u8, u8, u8, u64, usize); 4] = [
-            (3, 4, 0, 1, 0x4ce3_59a1_7710_3c4a, 6),
-            (3, 4, 2, 2, 0xe510_f250_80e8_b6b5, 7),
-            (4, 4, 1, 3, 0xfc0b_b4e3_9ee7_3664, 7),
-            (5, 5, 3, 4, 0x2833_ef1d_c8ba_f55d, 14),
+        let vectors: [(u8, u8, u8, u8, u64, usize); 5] = [
+            (3, 4, 0, 1, 0xacac_b35c_a07a_8ca7, 6),
+            (3, 4, 2, 2, 0x4d7c_9526_6d6b_f145, 6),
+            (4, 4, 1, 3, 0x3e4a_a7df_43ab_391a, 10),
+            (5, 5, 3, 4, 0xf70f_15cf_887c_fb02, 14),
+            (6, 6, 4, 5, 0x2fa4_443e_ba1d_9a93, 25),
         ];
         for (c, p, o, n, hash, clues) in vectors {
             let puz = make(c, p, o, n);
@@ -321,6 +534,101 @@ mod tests {
                 "{c}x{p} {o} {n}"
             );
         }
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn true_clue_buckets_matches_exhaustive_enumeration() {
+        use super::{every_tile, random_solution, true_clues, Rng};
+        use crate::grid::Board;
+
+        for (c, p, s) in [(3u8, 4u8, 1u8), (4, 4, 2), (4, 5, 3)] {
+            let board = Board::new(c, p).expect("board");
+            let mut rng = Rng::seeded(seed(s));
+            let solution = random_solution(board, &mut rng).expect("solution");
+            let fast = true_clues(board, &solution);
+
+            let tiles = every_tile(board);
+            let holds = |clue: &Clue| clue.eval(|t| solution.position_of(t)) == Some(true);
+            let mut expected_count = 0usize;
+            for (i, &a) in tiles.iter().enumerate() {
+                for &b in tiles.iter().skip(i + 1) {
+                    for cand in [
+                        Clue::Near(a, b),
+                        Clue::Vertical(a, b),
+                        Clue::Directional { left: a, right: b },
+                        Clue::Directional { left: b, right: a },
+                    ] {
+                        if cand.is_well_formed(board) && holds(&cand) {
+                            expected_count += 1;
+                        }
+                    }
+                    for &mid in tiles.iter().filter(|&&t| t != a && t != b) {
+                        let cand = Clue::Between { middle: mid, a, b };
+                        if cand.is_well_formed(board) && holds(&cand) {
+                            expected_count += 1;
+                        }
+                    }
+                }
+            }
+            assert_eq!(fast.len(), expected_count, "{c}x{p}");
+            for clue in &fast {
+                assert!(clue.is_well_formed(board), "{clue:?}");
+                assert!(holds(clue), "{clue:?}");
+            }
+            // No duplicate clues.
+            for (i, a) in fast.iter().enumerate() {
+                for b in fast.iter().skip(i + 1) {
+                    assert_ne!(a, b, "duplicate clue {a:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn symmetric_clues_randomise_subject_order() {
+        let mut vertical = (0usize, 0usize);
+        let mut near = (0usize, 0usize);
+        let mut between = (0usize, 0usize);
+        for s in 1..=12u8 {
+            let puz = make(5, 5, 0, s);
+            for clue in puz.clues() {
+                match *clue {
+                    Clue::Vertical(a, b) => {
+                        if a.category < b.category {
+                            vertical.0 += 1;
+                        } else {
+                            vertical.1 += 1;
+                        }
+                    }
+                    Clue::Near(a, b) => {
+                        if puz.solution().position_of(a) < puz.solution().position_of(b) {
+                            near.0 += 1;
+                        } else {
+                            near.1 += 1;
+                        }
+                    }
+                    Clue::Between { a, b, .. } => {
+                        if puz.solution().position_of(a) < puz.solution().position_of(b) {
+                            between.0 += 1;
+                        } else {
+                            between.1 += 1;
+                        }
+                    }
+                    Clue::Directional { .. } | Clue::Open { .. } => {}
+                }
+            }
+        }
+        assert!(
+            vertical.0 > 0 && vertical.1 > 0,
+            "Vertical order biased: {vertical:?}"
+        );
+        assert!(near.0 > 0 && near.1 > 0, "Near order biased: {near:?}");
+        assert!(
+            between.0 > 0 && between.1 > 0,
+            "Between order biased: {between:?}"
+        );
     }
 
     #[test]
@@ -406,6 +714,75 @@ mod properties {
             .iter()
             .filter(|c| matches!(c, Clue::Open { .. }))
             .count()
+    }
+
+    #[test]
+    fn larger_boards_have_balanced_clue_variety() {
+        for (categories, positions) in [(6u8, 6u8), (8, 8)] {
+            let mut vertical = 0usize;
+            let mut near = 0usize;
+            let mut directional = 0usize;
+            let mut between = 0usize;
+            for seed_byte in 1..=10u8 {
+                let params =
+                    Params::new(categories, positions, 0, [seed_byte; 32]).expect("valid params");
+                let puz = generate(&params).expect("a puzzle");
+                for clue in puz.clues() {
+                    match clue {
+                        Clue::Vertical(..) => vertical += 1,
+                        Clue::Near(..) => near += 1,
+                        Clue::Directional { .. } => directional += 1,
+                        Clue::Between { .. } => between += 1,
+                        Clue::Open { .. } => {}
+                    }
+                }
+            }
+            let total = vertical + near + directional + between;
+            assert!(total > 0);
+            // Every relational kind gets fair representation; Between no longer
+            // dominates and Vertical/Near are well represented.
+            assert!(
+                vertical * 100 >= total * 15,
+                "{categories}x{positions}: Vertical too low ({vertical}/{total})"
+            );
+            assert!(
+                near * 100 >= total * 8,
+                "{categories}x{positions}: Near too low ({near}/{total})"
+            );
+            assert!(
+                directional * 100 >= total * 15,
+                "{categories}x{positions}: Directional too low ({directional}/{total})"
+            );
+            assert!(
+                between * 100 <= total * 45,
+                "{categories}x{positions}: Between too dominant ({between}/{total})"
+            );
+        }
+    }
+
+    #[test]
+    fn recommended_open_cap_succeeds_across_boards_and_seeds() {
+        for (categories, positions) in [(3u8, 4u8), (4, 5), (5, 6), (6, 6), (8, 8)] {
+            let cap = recommended_open_cap(categories, positions);
+            for n in 1..=8u8 {
+                let seed: [u8; 32] = std::array::from_fn(|i| {
+                    n.wrapping_mul(41)
+                        .wrapping_add(u8::try_from(i).expect("small"))
+                });
+                let params = Params::new(categories, positions, cap, seed).expect("valid params");
+                let puz = generate(&params).expect("puzzle at recommended_open_cap");
+                assert_eq!(
+                    solves(puz.board(), puz.clues()).as_ref(),
+                    Some(puz.solution()),
+                    "{categories}x{positions} cap={cap} seed={n}"
+                );
+                assert_eq!(
+                    open_count(puz.clues()),
+                    usize::from(cap),
+                    "{categories}x{positions} cap={cap} seed={n}"
+                );
+            }
+        }
     }
 
     #[test]

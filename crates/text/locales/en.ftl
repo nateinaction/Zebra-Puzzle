@@ -16,7 +16,6 @@ clue-open = { $a } is in position { $position }.
 warning-unknown = That move is not right.
 won = You solved it.
 lost = The puzzle is lost.
-lost-stuck = A cell has no candidates left, so the puzzle cannot be finished.
 failure-warning-only = Warn me about wrong moves
 failure-loss-on-fail = A wrong move loses the puzzle
 failure-quiet = Check only when the board is full

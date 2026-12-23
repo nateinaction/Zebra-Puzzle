@@ -1,69 +1,85 @@
-//! `zebra-terminal <categories> <positions> <open> <warning|loss|quiet> <seed>`
+//! Interactive terminal front end for Zebra Puzzle.
 //!
+//! Accepts `<categories> <positions> <open> <warning|loss|quiet> <seed>`,
+//! a canonical 72-hex-digit `Params` code, or a web query string.
 //! Reads commands from standard input, one per line. See `zebra_terminal::parse`.
 
 use std::io::BufRead;
 use std::process::ExitCode;
 
 use zebra_core::generate::generate;
-use zebra_core::params::Params;
-use zebra_core::play::{Failure, Play, Status};
-use zebra_terminal::{parse, render};
+use zebra_core::play::Status;
+use zebra_core::session::Session;
+use zebra_terminal::{
+    format_action, format_generate_error, format_step, help_text, parse, parse_args, render,
+    Command,
+};
 
-fn setup(args: &[String]) -> Result<Play, String> {
-    let [categories, positions, open, failure, seed] = args else {
-        return Err(
-            "usage: zebra-terminal <categories> <positions> <open> <warning|loss|quiet> <seed>"
-                .into(),
-        );
-    };
-    let number = |s: &String| s.parse::<u8>().map_err(|e| format!("{s:?}: {e}"));
-    let failure = match failure.as_str() {
-        "warning" => Failure::WarningOnly,
-        "loss" => Failure::LossOnFail,
-        "quiet" => Failure::Quiet,
-        other => return Err(format!("unknown failure setting {other:?}")),
-    };
-    let seed_number: u64 = seed.parse().map_err(|e| format!("{seed:?}: {e}"))?;
-    let mut bytes = [0u8; 32];
-    for (slot, b) in bytes.iter_mut().zip(seed_number.to_le_bytes()) {
-        *slot = b;
-    }
-    let params = Params::new(
-        number(categories)?,
-        number(positions)?,
-        number(open)?,
-        bytes,
-    )
-    .map_err(|e| format!("{e:?}"))?;
-    let puzzle = generate(&params).map_err(|e| format!("{e:?}"))?;
-    Ok(Play::new(puzzle, failure))
+fn setup(args: &[String]) -> Result<Session, String> {
+    let (params, failure) = parse_args(args)?;
+    let puzzle = generate(&params).map_err(format_generate_error)?;
+    Ok(Session::from_puzzle(puzzle, failure))
 }
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let mut play = match setup(&args) {
-        Ok(play) => play,
+    let mut session = match setup(&args) {
+        Ok(session) => session,
         Err(message) => {
             eprintln!("{message}");
             return ExitCode::from(2);
         }
     };
-    println!("{}", render(&play.view()));
+    println!("{}", render(&session.view()));
     for line in std::io::stdin().lock().lines() {
         let Ok(line) = line else {
             eprintln!("could not read input");
             return ExitCode::from(1);
         };
+        if line.trim().is_empty() {
+            continue;
+        }
         match parse(&line) {
-            Ok(action) => {
-                let (next, outcome) = play.step(action);
-                play = next;
-                println!("{outcome:?}\n{}", render(&play.view()));
+            Ok(Command::Action(action)) => {
+                let step = session.apply(action);
+                let view = session.view();
+                println!("{}\n{}", format_step(&step, &view), render(&view));
             }
+            Ok(Command::Undo) => match session.undo() {
+                Some(undone) => {
+                    let forced_note = match undone.forced.len() {
+                        0 => String::new(),
+                        1 => " (and 1 forced move)".to_string(),
+                        n => format!(" (and {n} forced moves)"),
+                    };
+                    println!(
+                        "Undid {}{forced_note}.\n{}",
+                        format_action(undone.action),
+                        render(&session.view())
+                    );
+                }
+                None => println!("Nothing to undo."),
+            },
+            Ok(Command::Redo) => match session.redo() {
+                Some(redone) => {
+                    let forced_note = match redone.forced.len() {
+                        0 => String::new(),
+                        1 => " (and 1 forced move)".to_string(),
+                        n => format!(" (and {n} forced moves)"),
+                    };
+                    println!(
+                        "Redid {}{forced_note}.\n{}",
+                        format_action(redone.action),
+                        render(&session.view())
+                    );
+                }
+                None => println!("Nothing to redo."),
+            },
+            Ok(Command::Help) => println!("{}", help_text()),
+            Ok(Command::Quit) => break,
             Err(message) => println!("{message}"),
         }
-        if play.status() != Status::InProgress {
+        if session.status() != Status::InProgress {
             break;
         }
     }

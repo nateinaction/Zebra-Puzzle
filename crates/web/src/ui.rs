@@ -1,0 +1,177 @@
+//! Shared UI primitives used across screens and dialogs.
+
+use leptos::prelude::*;
+
+use crate::dom::{focus_id, focus_soon};
+use crate::dom_ids;
+use crate::i18n::I18n;
+use crate::toolbar::Screen;
+
+/// A boolean as the `"true"`/`"false"` string ARIA and our styles expect.
+#[must_use]
+pub const fn bool_attr(on: bool) -> &'static str {
+    if on {
+        "true"
+    } else {
+        "false"
+    }
+}
+
+/// The element id of the currently focused DOM element, if any.
+fn active_element_id() -> Option<String> {
+    web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.active_element())
+        .map(|e| e.id())
+}
+
+/// The next element id to focus inside a modal's Tab cycle.
+#[must_use]
+pub fn next_focus_id(cycle: &[&'static str], active: Option<&str>) -> Option<&'static str> {
+    if cycle.is_empty() {
+        return None;
+    }
+    let next_index = active
+        .and_then(|id| cycle.iter().position(|&item| item == id))
+        .map_or(0, |pos| (pos + 1) % cycle.len());
+    cycle.get(next_index).copied()
+}
+
+/// The "Back to puzzle" button shared by Settings, Data, and Help screens.
+#[component]
+#[allow(
+    clippy::must_use_candidate,
+    reason = "the component macro generates this signature"
+)]
+pub fn BackButton(
+    /// The language in force.
+    i18n: I18n,
+    /// The screen being shown, so Back returns to the puzzle.
+    screen: RwSignal<Screen>,
+) -> impl IntoView {
+    view! {
+        <p>
+            <button
+                type="button"
+                id=dom_ids::SCREEN_BACK
+                on:click=move |_| {
+                    screen.set(Screen::Play);
+                    focus_soon(dom_ids::MENU_BUTTON.to_string());
+                }
+            >
+                {move || i18n.say("back-to-puzzle", &[])}
+            </button>
+        </p>
+    }
+}
+
+/// A modal dialog over a clickable backdrop scrim, with Escape-to-close and
+/// trapped Tab focus cycling across `focus_cycle`.
+#[component]
+#[allow(
+    clippy::must_use_candidate,
+    reason = "the component macro generates this signature"
+)]
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "component props are taken by value"
+)]
+pub fn ModalDialog(
+    /// Whether the dialog is open.
+    open: Signal<bool>,
+    /// CSS class list for the dialog element.
+    dialog_class: &'static str,
+    /// CSS class list for the scrollable body wrapper inside the dialog.
+    body_class: &'static str,
+    /// Element id of the dialog's accessible heading.
+    title_id: &'static str,
+    /// Element id of the close button.
+    close_id: &'static str,
+    /// Ordered element ids kept in the dialog's Tab cycle.
+    focus_cycle: &'static [&'static str],
+    /// Called when the player dismisses the dialog via backdrop, Escape, or Close.
+    on_close: Callback<()>,
+    /// The language in force.
+    i18n: I18n,
+    /// Dialog body content.
+    children: ChildrenFn,
+) -> impl IntoView {
+    view! {
+        <Show when=move || open.get()>
+            // The backdrop closes the dialog when tapped; taps inside it do not.
+            <div
+                class="scrim"
+                on:click=move |ev: web_sys::MouseEvent| {
+                    if ev.target() == ev.current_target() {
+                        on_close.run(());
+                    }
+                }
+            >
+                <div
+                    role="dialog"
+                    aria-modal="true"
+                    class=dialog_class
+                    aria-labelledby=title_id
+                    on:keydown=move |ev: web_sys::KeyboardEvent| {
+                        match ev.key().as_str() {
+                            "Escape" => {
+                                ev.stop_propagation();
+                                on_close.run(());
+                            }
+                            "Tab" => {
+                                ev.prevent_default();
+                                if let Some(next_id) =
+                                    next_focus_id(focus_cycle, active_element_id().as_deref())
+                                {
+                                    focus_id(next_id);
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                >
+                    <button
+                        type="button"
+                        id=close_id
+                        class="dialog-close"
+                        aria-label=move || i18n.say("help-close", &[])
+                        on:click=move |_| on_close.run(())
+                    ></button>
+                    <div class=body_class>
+                        {children()}
+                    </div>
+                </div>
+            </div>
+        </Show>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{bool_attr, next_focus_id};
+
+    #[test]
+    fn bool_attr_matches_aria_strings() {
+        assert_eq!(bool_attr(true), "true");
+        assert_eq!(bool_attr(false), "false");
+    }
+
+    #[test]
+    fn focus_cycle_wraps_across_single_and_multi_control_dialogs() {
+        assert_eq!(next_focus_id(&[], None), None);
+        assert_eq!(next_focus_id(&["only"], None), Some("only"));
+        assert_eq!(next_focus_id(&["only"], Some("only")), Some("only"));
+        assert_eq!(
+            next_focus_id(&["close", "notes"], Some("close")),
+            Some("notes")
+        );
+        assert_eq!(
+            next_focus_id(&["close", "notes"], Some("notes")),
+            Some("close")
+        );
+        assert_eq!(
+            next_focus_id(&["close", "notes"], Some("outside")),
+            Some("close")
+        );
+    }
+}
