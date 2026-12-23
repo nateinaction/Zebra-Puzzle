@@ -11,7 +11,7 @@ before releasing; it runs the exact-minimum oracle and the Kani proofs.
 
 - [ ] `check`: format, lints (warnings are errors) on native and wasm32, tests on native and wasm32, golden vectors on both.
 - [ ] `deny`: licences, advisories, bans, sources.
-- [ ] `site` and `reproducible`: the site builds, builds again with identical bytes, stays inside `size-budget.txt`, and the whole browser suite (`e2e/tests/`) and Linux visual regression (`e2e/visual.mjs`) pass against the built site. That suite includes the automated accessibility audit (WCAG 2.2 A and AA, both themes, four languages), the Content Security Policy and no-foreign-request check, and offline play.
+- [ ] `site` and `reproducible`: the site builds, builds again with identical bytes, stays inside `size-budget.txt`, and the whole browser suite (`e2e/tests/`) and Linux visual regression (`e2e/visual.mjs`) pass against the built site. That suite includes the automated accessibility audit (WCAG 2.2 A and AA, both themes, across the six supported languages: English, Spanish, French, German, Portuguese, and Russian, with English, Spanish, German, and Russian audited in CI), the Content Security Policy and no-foreign-request check, and offline play.
 - [ ] `nightly`: oracle and measurements run; the Kani proofs pass (they have not been run yet at the time of writing).
 
 ## 2. People
@@ -48,8 +48,9 @@ history and nothing else depends on it.
 git rm -r index.html js styles images audio
 ```
 
-Then check `README` still says what the project is, and that the deployed site
-serves the new build from its root.
+- [ ] Remove the legacy jQuery files above.
+- [ ] Replace the legacy 2011 `README` (which still describes the old jQuery v0.07 page) with an up-to-date `README.md` describing the current project, how to build and test it, and where the docs live.
+- [ ] Confirm the deployed site serves the new build from its root.
 
 ## 5. Pull requests
 

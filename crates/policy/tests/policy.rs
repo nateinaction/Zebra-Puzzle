@@ -132,49 +132,422 @@ fn english_messages_avoid_the_words_the_glossary_forbids() {
     );
 }
 
-/// Text a player can read that is written straight into the views instead of
-/// coming from a message file.
-#[test]
-fn no_player_facing_text_is_hard_coded_in_the_views() {
+/// The 1-based line number of byte offset `offset` in `source`.
+fn line_at(source: &str, offset: usize) -> usize {
+    source[..offset].bytes().filter(|&b| b == b'\n').count() + 1
+}
+
+/// Advances past a Rust line (`//`) or nested block (`/* ... */`) comment.
+fn skip_rust_comment(bytes: &[u8], i: usize, end: usize) -> Option<usize> {
+    if i + 1 >= end || bytes[i] != b'/' {
+        return None;
+    }
+    if bytes[i + 1] == b'/' {
+        let mut j = i + 2;
+        while j < end && bytes[j] != b'\n' {
+            j += 1;
+        }
+        return Some(j);
+    }
+    if bytes[i + 1] == b'*' {
+        let mut j = i + 2;
+        let mut depth = 1usize;
+        while j + 1 < end && depth > 0 {
+            if bytes[j] == b'/' && bytes[j + 1] == b'*' {
+                depth += 1;
+                j += 2;
+            } else if bytes[j] == b'*' && bytes[j + 1] == b'/' {
+                depth -= 1;
+                j += 2;
+            } else {
+                j += 1;
+            }
+        }
+        return Some(j);
+    }
+    None
+}
+
+/// Decodes a Rust string literal (`"..."` or `r#"..."#`) starting at `i`,
+/// returning its decoded text and the byte index immediately after it.
+fn parse_rust_string(source: &str, i: usize, end: usize) -> Option<(String, usize)> {
+    let bytes = source.as_bytes();
+    if i >= end {
+        return None;
+    }
+    // Raw string: r"...", r#"..."#, etc.
+    if bytes[i] == b'r' {
+        let mut j = i + 1;
+        while j < end && bytes[j] == b'#' {
+            j += 1;
+        }
+        if j < end && bytes[j] == b'"' {
+            let hashes = j - (i + 1);
+            let content_start = j + 1;
+            j = content_start;
+            while j < end {
+                if bytes[j] == b'"'
+                    && j + 1 + hashes <= end
+                    && bytes[j + 1..j + 1 + hashes].iter().all(|&b| b == b'#')
+                {
+                    return Some((source[content_start..j].to_string(), j + 1 + hashes));
+                }
+                j += 1;
+            }
+            return Some((source[content_start..end].to_string(), end));
+        }
+        return None;
+    }
+    if bytes[i] != b'"' {
+        return None;
+    }
+    let mut out = String::new();
+    let mut chars = source[i + 1..end].char_indices().peekable();
+    while let Some((off, ch)) = chars.next() {
+        match ch {
+            '"' => return Some((out, i + 1 + off + 1)),
+            '\\' => match chars.next().map(|(_, c)| c) {
+                Some('n') => out.push('\n'),
+                Some('r') => out.push('\r'),
+                Some('t') => out.push('\t'),
+                Some('\\') => out.push('\\'),
+                Some('"') => out.push('"'),
+                Some('\'') => out.push('\''),
+                Some('0') => out.push('\0'),
+                Some('\n') => {
+                    while chars.peek().is_some_and(|&(_, c)| c.is_whitespace()) {
+                        chars.next();
+                    }
+                }
+                Some('x') => {
+                    let h1 = chars.next().map(|(_, c)| c);
+                    let h2 = chars.next().map(|(_, c)| c);
+                    if let (Some(a), Some(b)) = (h1, h2) {
+                        let hex = [a, b].into_iter().collect::<String>();
+                        if let Ok(v) = u8::from_str_radix(&hex, 16) {
+                            out.push(char::from(v));
+                        }
+                    }
+                }
+                Some('u') if chars.peek().is_some_and(|&(_, c)| c == '{') => {
+                    chars.next();
+                    let mut hex = String::new();
+                    for (_, c) in chars.by_ref() {
+                        if c == '}' {
+                            break;
+                        }
+                        if c != '_' {
+                            hex.push(c);
+                        }
+                    }
+                    if let Some(decoded) =
+                        u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32)
+                    {
+                        out.push(decoded);
+                    }
+                }
+                Some(other) => out.push(other),
+                None => break,
+            },
+            other => out.push(other),
+        }
+    }
+    Some((out, end))
+}
+
+/// Skips a Rust char literal (`'a'`, `'\n'`, `'\u{...}'`), returning `None`
+/// for lifetimes like `'static`.
+fn skip_rust_char(source: &str, i: usize, end: usize) -> Option<usize> {
+    let bytes = source.as_bytes();
+    if i >= end || bytes[i] != b'\'' {
+        return None;
+    }
+    let rest = &source[i + 1..end];
+    if rest.starts_with('\\') {
+        let mut iter = rest.char_indices().skip(1);
+        for (off, c) in iter.by_ref() {
+            if c == '\'' {
+                return Some(i + 1 + off + 1);
+            }
+            if c == '\n' {
+                return None;
+            }
+        }
+        return None;
+    }
+    let mut iter = rest.char_indices();
+    let (_, first) = iter.next()?;
+    if first == '\'' || first == '\n' {
+        return None;
+    }
+    let (close_off, second) = iter.next()?;
+    (second == '\'').then_some(i + 1 + close_off + 1)
+}
+
+/// Finds the byte index of the matching closing delimiter (`}`, `)`, `]`) for
+/// the opening delimiter at `open`, skipping comments, strings and chars.
+fn find_matching_delim(source: &str, open: usize, end: usize) -> usize {
+    let bytes = source.as_bytes();
+    let (up, down) = match bytes[open] {
+        b'{' => (b'{', b'}'),
+        b'(' => (b'(', b')'),
+        b'[' => (b'[', b']'),
+        _ => return open,
+    };
+    let mut i = open + 1;
+    let mut depth = 1usize;
+    while i < end && depth > 0 {
+        if let Some(next) = skip_rust_comment(bytes, i, end) {
+            i = next;
+        } else if let Some((_, next)) = parse_rust_string(source, i, end) {
+            i = next;
+        } else if let Some(next) = skip_rust_char(source, i, end) {
+            i = next;
+        } else if bytes[i] == up {
+            depth += 1;
+            i += 1;
+        } else if bytes[i] == down {
+            depth -= 1;
+            if depth == 0 {
+                return i;
+            }
+            i += 1;
+        } else {
+            i += 1;
+        }
+    }
+    end
+}
+
+fn is_ident_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_'
+}
+
+/// If `view! {` starts at `i`, returns the byte index of the opening `{`.
+fn view_macro_brace(bytes: &[u8], i: usize, start: usize, end: usize) -> Option<usize> {
+    if i > start && is_ident_byte(bytes[i - 1]) {
+        return None;
+    }
+    if i + 4 > end || &bytes[i..i + 4] != b"view" {
+        return None;
+    }
+    let mut j = i + 4;
+    while j < end && bytes[j].is_ascii_whitespace() {
+        j += 1;
+    }
+    if j >= end || bytes[j] != b'!' {
+        return None;
+    }
+    j += 1;
+    while j < end && bytes[j].is_ascii_whitespace() {
+        j += 1;
+    }
+    (j < end && bytes[j] == b'{').then_some(j)
+}
+
+/// Scans Rust code in `source[start..end]` for `view! { ... }` blocks.
+fn scan_rust_for_views(
+    path: &str,
+    source: &str,
+    start: usize,
+    end: usize,
+    allowed: &[&str],
+    found: &mut Vec<String>,
+) {
+    let bytes = source.as_bytes();
+    let mut i = start;
+    while i < end {
+        if let Some(next) = skip_rust_comment(bytes, i, end) {
+            i = next;
+        } else if let Some((_, next)) = parse_rust_string(source, i, end) {
+            i = next;
+        } else if let Some(next) = skip_rust_char(source, i, end) {
+            i = next;
+        } else if let Some(brace) = view_macro_brace(bytes, i, start, end) {
+            let close = find_matching_delim(source, brace, end);
+            scan_view_body(path, source, brace + 1, close, allowed, found);
+            i = (close + 1).min(end);
+        } else {
+            i += 1;
+        }
+    }
+}
+
+/// Checks whether a player-facing HTML attribute starts at `i` inside a tag,
+/// returning `(attr_name, decoded_value, next_index)` when its value is a
+/// string literal.
+fn match_text_attr(
+    source: &str,
+    i: usize,
+    tag_start: usize,
+    end: usize,
+) -> Option<(&'static str, String, usize)> {
+    let bytes = source.as_bytes();
+    if i > tag_start && (is_ident_byte(bytes[i - 1]) || bytes[i - 1] == b'-') {
+        return None;
+    }
+    for attr in ["aria-label", "title", "placeholder", "alt"] {
+        let ab = attr.as_bytes();
+        if i + ab.len() <= end && &bytes[i..i + ab.len()] == ab {
+            let mut j = i + ab.len();
+            while j < end && bytes[j].is_ascii_whitespace() {
+                j += 1;
+            }
+            if j < end && bytes[j] == b'=' {
+                j += 1;
+                while j < end && bytes[j].is_ascii_whitespace() {
+                    j += 1;
+                }
+                if let Some((text, next)) = parse_rust_string(source, j, end) {
+                    return Some((attr, text, next));
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Scans an HTML/component tag starting at `<` (`tag_start`) inside a `view!`
+/// block, returning the byte index immediately after its closing `>`.
+fn scan_view_tag(
+    path: &str,
+    source: &str,
+    tag_start: usize,
+    end: usize,
+    allowed: &[&str],
+    found: &mut Vec<String>,
+) -> usize {
+    let bytes = source.as_bytes();
+    let mut i = tag_start + 1;
+    while i < end {
+        if let Some(next) = skip_rust_comment(bytes, i, end) {
+            i = next;
+        } else if let Some(brace) = view_macro_brace(bytes, i, tag_start + 1, end) {
+            let close = find_matching_delim(source, brace, end);
+            scan_view_body(path, source, brace + 1, close, allowed, found);
+            i = (close + 1).min(end);
+        } else if matches!(bytes[i], b'{' | b'(' | b'[') {
+            let close = find_matching_delim(source, i, end);
+            scan_rust_for_views(path, source, i + 1, close, allowed, found);
+            i = (close + 1).min(end);
+        } else if let Some((attr, text, next)) = match_text_attr(source, i, tag_start + 1, end) {
+            if !allowed.contains(&text.as_str()) && text.chars().any(char::is_alphabetic) {
+                found.push(format!("{path}:{}: {attr}={text:?}", line_at(source, i)));
+            }
+            i = next;
+        } else if let Some((_, next)) = parse_rust_string(source, i, end) {
+            i = next;
+        } else if let Some(next) = skip_rust_char(source, i, end) {
+            i = next;
+        } else if bytes[i] == b'>' {
+            let arrow = i > tag_start + 1 && matches!(bytes[i - 1], b'-' | b'=');
+            if !arrow {
+                return i + 1;
+            }
+            i += 1;
+        } else {
+            i += 1;
+        }
+    }
+    end
+}
+
+/// Scans the body of a `view! { ... }` macro for hard-coded text literals
+/// (single-line or multiline) and hard-coded text attributes.
+fn scan_view_body(
+    path: &str,
+    source: &str,
+    start: usize,
+    end: usize,
+    allowed: &[&str],
+    found: &mut Vec<String>,
+) {
+    let bytes = source.as_bytes();
+    let mut i = start;
+    while i < end {
+        if let Some(next) = skip_rust_comment(bytes, i, end) {
+            i = next;
+        } else if bytes[i] == b'{' {
+            let close = find_matching_delim(source, i, end);
+            scan_rust_for_views(path, source, i + 1, close, allowed, found);
+            i = (close + 1).min(end);
+        } else if bytes[i] == b'<' {
+            i = scan_view_tag(path, source, i, end, allowed, found);
+        } else if let Some((text, next)) = parse_rust_string(source, i, end) {
+            if !allowed.contains(&text.as_str()) && text.chars().any(char::is_alphabetic) {
+                found.push(format!("{path}:{}: {text:?}", line_at(source, i)));
+            }
+            i = next;
+        } else {
+            i += 1;
+        }
+    }
+}
+
+fn find_hard_coded_view_text(path: &str, source: &str) -> Vec<String> {
     // Names and symbols that are not translated: each language's own name,
     // and glyphs that are not words.
     let allowed = ["English", "Español", "?", "⚠ ✖ ◌"];
     let mut found = Vec::new();
+    scan_rust_for_views(path, source, 0, source.len(), &allowed, &mut found);
+    found
+}
+
+/// Text a player can read that is written straight into the views instead of
+/// coming from a message file. Catches single-line and multiline text literals
+/// and attributes inside `view!` macros.
+#[test]
+fn no_player_facing_text_is_hard_coded_in_the_views() {
+    let mut found = Vec::new();
     for (path, source) in files("crates/web/src", &["rs"]) {
-        for (n, line) in source.lines().enumerate() {
-            let trimmed = line.trim();
-            if trimmed.starts_with("//") || trimmed.starts_with("///") {
-                continue;
-            }
-            // <tag ...>"literal"</tag>
-            let mut rest = trimmed;
-            while let Some(at) = rest.find(">\"") {
-                let after = &rest[at + 2..];
-                if let Some(end) = after.find("\"<") {
-                    let text = &after[..end];
-                    if !allowed.contains(&text) && text.chars().any(char::is_alphabetic) {
-                        found.push(format!("{path}:{}: {text:?}", n + 1));
-                    }
-                    rest = &after[end..];
-                } else {
-                    break;
-                }
-            }
-            // aria-label="literal" and title="literal"
-            for attr in ["aria-label=\"", "title=\"", "placeholder=\"", "alt=\""] {
-                if let Some(at) = trimmed.find(attr) {
-                    let text = trimmed[at + attr.len()..].split('"').next().unwrap_or("");
-                    if text.chars().any(char::is_alphabetic) {
-                        found.push(format!("{path}:{}: {attr}{text}\"", n + 1));
-                    }
-                }
-            }
-        }
+        found.extend(find_hard_coded_view_text(&path, &source));
     }
     assert!(
         found.is_empty(),
         "hard-coded player-facing text:\n{}",
         found.join("\n")
+    );
+}
+
+#[test]
+fn view_text_lint_catches_multiline_literals_and_ignores_rust_code() {
+    let bad = r#"
+        fn example() {
+            view! {
+                <button type="button">
+                    "Click me"
+                </button>
+                <p>"Hello
+                    world"</p>
+                <span aria-label="Hard-coded label">"\u{2190}"</span>
+                <For each=items key=|x| *x children=|_| view! { <p>"Nested text"</p> } />
+            }
+        }
+    "#;
+    let found = find_hard_coded_view_text("test.rs", bad);
+    assert_eq!(found.len(), 4, "expected 4 violations, got {found:?}");
+    assert!(found.iter().any(|f| f.contains("Click me")));
+    assert!(found.iter().any(|f| f.contains("Hello")));
+    assert!(found.iter().any(|f| f.contains("aria-label=")));
+    assert!(found.iter().any(|f| f.contains("Nested text")));
+
+    let good = r#"
+        // view! { <p>"ignored comment"</p> }
+        fn example() {
+            let msg = "plain rust string outside view";
+            view! {
+                // "comment inside view"
+                <button type="button" class="primary" aria-label=move || say("key")>
+                    "\u{2190}"
+                    {move || say("button-label", &[])}
+                </button>
+                <p>": "{msg}</p>
+            }
+        }
+    "#;
+    assert_eq!(
+        find_hard_coded_view_text("test.rs", good),
+        Vec::<String>::new()
     );
 }
 
@@ -265,16 +638,220 @@ fn the_site_names_no_other_origin() {
 
 // ---------------------------------------------------------------- ADR 0001
 
+fn strip_css_comments(css: &str) -> String {
+    let mut out = String::with_capacity(css.len());
+    let mut rest = css;
+    while let Some(start) = rest.find("/*") {
+        out.push_str(&rest[..start]);
+        rest = rest[start + 2..]
+            .split_once("*/")
+            .map_or("", |(_, after)| after);
+    }
+    out.push_str(rest);
+    out
+}
+
+fn normalize_ws(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn is_reduced_motion_media(prelude: &str) -> bool {
+    let lower = prelude.to_lowercase();
+    let Some((_, after)) = lower.split_once("prefers-reduced-motion") else {
+        return false;
+    };
+    let Some((_, val)) = after.split_once(':') else {
+        return false;
+    };
+    val.trim_start().starts_with("reduce")
+}
+
+/// The trailing pseudo-element of a selector (e.g. `"::before"`), if any.
+fn trailing_pseudo_element(selector: &str) -> Option<&str> {
+    let last_part = selector.split_whitespace().last()?;
+    let at = last_part.rfind("::")?;
+    let pseudo = &last_part[at..];
+    let name_end = pseudo[2..]
+        .find(|c: char| !c.is_ascii_alphanumeric() && c != '-')
+        .map_or(pseudo.len(), |i| i + 2);
+    Some(&pseudo[..name_end])
+}
+
+#[derive(Default)]
+struct CssMotion {
+    violations: Vec<String>,
+    transitioning: Vec<String>,
+    /// `(normalized_selector, is_important)` for selectors disabled under
+    /// `@media (prefers-reduced-motion: reduce)`.
+    disabled_in_reduced_motion: Vec<(String, bool)>,
+}
+
+fn inspect_css_declarations(
+    selectors: &[String],
+    body: &str,
+    in_reduced_motion: bool,
+    out: &mut CssMotion,
+) {
+    for decl in body.split(';') {
+        let Some((raw_prop, raw_val)) = decl.split_once(':') else {
+            continue;
+        };
+        let prop = raw_prop.trim().to_lowercase();
+        let val = normalize_ws(raw_val).to_lowercase();
+        if prop.contains("blink") || val.contains("blink") {
+            out.violations
+                .push(format!("uses blink in `{prop}: {val}`"));
+        }
+        if prop == "animation-name" || prop == "animation" || prop.starts_with("animation-") {
+            let allowed_off = in_reduced_motion
+                && prop == "animation"
+                && (val == "none" || val == "none !important");
+            if !allowed_off {
+                out.violations.push(format!("uses `{prop}: {val}`"));
+            }
+        }
+        if prop == "transition" || prop.starts_with("transition-") {
+            if in_reduced_motion {
+                if prop == "transition" && (val == "none" || val == "none !important") {
+                    let important = val.ends_with("!important");
+                    for sel in selectors {
+                        out.disabled_in_reduced_motion
+                            .push((sel.clone(), important));
+                    }
+                }
+            } else {
+                let is_noop = (prop == "transition" && val == "none")
+                    || (prop == "transition-duration" && (val == "0s" || val == "0ms"));
+                if !is_noop {
+                    out.transitioning.extend(selectors.iter().cloned());
+                }
+            }
+        }
+    }
+}
+
+fn parse_css_blocks(css: &str, in_reduced_motion: bool, out: &mut CssMotion) {
+    let bytes = css.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if i >= bytes.len() {
+            break;
+        }
+        // Scan prelude up to `{` or `;`.
+        let start = i;
+        while i < bytes.len() && bytes[i] != b'{' && bytes[i] != b';' {
+            i += 1;
+        }
+        if i >= bytes.len() {
+            break;
+        }
+        if bytes[i] == b';' {
+            i += 1;
+            continue;
+        }
+        let prelude = normalize_ws(&css[start..i]);
+        // Find matching `}` for the block body.
+        let body_start = i + 1;
+        let mut depth = 1usize;
+        i = body_start;
+        while i < bytes.len() && depth > 0 {
+            match bytes[i] {
+                b'{' => depth += 1,
+                b'}' => depth -= 1,
+                _ => {}
+            }
+            i += 1;
+        }
+        let body_end = if depth == 0 { i - 1 } else { bytes.len() };
+        let body = &css[body_start..body_end];
+
+        let lower = prelude.to_lowercase();
+        if lower.starts_with("@keyframes") {
+            out.violations.push(format!("uses `{prelude}`"));
+        } else if lower.starts_with("@media") {
+            let reduced = in_reduced_motion || is_reduced_motion_media(&prelude);
+            parse_css_blocks(body, reduced, out);
+        } else if lower.starts_with('@') {
+            parse_css_blocks(body, in_reduced_motion, out);
+        } else {
+            let selectors: Vec<String> = prelude
+                .split(',')
+                .map(normalize_ws)
+                .filter(|s| !s.is_empty())
+                .collect();
+            inspect_css_declarations(&selectors, body, in_reduced_motion, out);
+        }
+    }
+}
+
+fn selector_disabled_for_reduced_motion(selector: &str, disabled: &[(String, bool)]) -> bool {
+    if let Some(pseudo) = trailing_pseudo_element(selector) {
+        let wildcard = format!("*{pseudo}");
+        disabled
+            .iter()
+            .any(|(d, important)| d == selector || (*important && d == &wildcard))
+    } else {
+        disabled
+            .iter()
+            .any(|(d, important)| d == selector || (*important && d == "*"))
+    }
+}
+
+fn check_stylesheet_motion(css: &str) -> Vec<String> {
+    let clean = strip_css_comments(css);
+    let mut motion = CssMotion::default();
+    parse_css_blocks(&clean, false, &mut motion);
+    for sel in &motion.transitioning {
+        if !selector_disabled_for_reduced_motion(sel, &motion.disabled_in_reduced_motion) {
+            motion.violations.push(format!(
+                "transitioning selector `{sel}` is not disabled under `@media (prefers-reduced-motion: reduce)`"
+            ));
+        }
+    }
+    motion.violations
+}
+
 #[test]
 fn nothing_in_the_style_sheet_animates_or_flashes() {
-    let css = read("crates/web/style.css");
-    // Switching animation off for reduced motion is the one allowed use.
-    let css = css.replace("animation: none", "");
-    for word in ["@keyframes", "animation:", "animation-name", "blink"] {
-        assert!(!css.contains(word), "style.css uses {word}");
-    }
-    // Transitions are allowed only to be switched off for reduced motion.
-    assert!(!css.contains("transition:") || css.contains("prefers-reduced-motion: reduce"));
+    let violations = check_stylesheet_motion(&read("crates/web/style.css"));
+    assert!(
+        violations.is_empty(),
+        "style.css motion policy violations:\n{}",
+        violations.join("\n")
+    );
+}
+
+#[test]
+fn motion_lint_requires_every_transitioning_selector_and_pseudo_element_to_be_disabled() {
+    let uncovered_pseudo = "
+        .card::before { transition: opacity 0.2s; }
+        @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+    ";
+    assert!(
+        !check_stylesheet_motion(uncovered_pseudo).is_empty(),
+        "`*` alone does not disable transitions on `::before`"
+    );
+
+    let uncovered_selector = "
+        .a { transition: opacity 0.2s; }
+        .b { transition: transform 0.2s; }
+        @media (prefers-reduced-motion: reduce) { .a { transition: none !important; } }
+    ";
+    let errs = check_stylesheet_motion(uncovered_selector);
+    assert_eq!(errs.len(), 1, "expected `.b` to be flagged: {errs:?}");
+    assert!(errs[0].contains(".b"));
+
+    let covered = "
+        .a { transition: opacity 0.2s; }
+        .card::before { transition: opacity 0.2s; }
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after { transition: none !important; animation: none !important; }
+        }
+    ";
+    assert_eq!(check_stylesheet_motion(covered), Vec::<String>::new());
 }
 
 // ---------------------------------------------------------------- ADR 0007

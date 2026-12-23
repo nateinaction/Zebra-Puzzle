@@ -931,4 +931,221 @@ mod tests {
             Outcome::Refused(Refusal::OutOfRange)
         );
     }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn choosing_another_tile_overwrites_an_answered_cell() {
+        let p = play(Failure::Quiet);
+        let cell = open_cells(&p)[0];
+        let first = wrong(&p, cell);
+        let second = truth(&p, cell.category, cell.position);
+        let (p, outcome) = p.step(Action::Choose { cell, tile: first });
+        assert_eq!(outcome, Outcome::Applied);
+        // Choosing the same tile again is a no-op.
+        let (same, outcome) = p.step(Action::Choose { cell, tile: first });
+        assert_eq!(outcome, Outcome::Refused(Refusal::NoChange));
+        assert_eq!(same, p);
+        // Choosing a different candidate overwrites the answer and frees `first`
+        // for other cells in the same category.
+        let (p, outcome) = p.step(Action::Choose { cell, tile: second });
+        assert_eq!(outcome, Outcome::Applied);
+        assert_eq!(
+            p.view().cells[usize::from(cell.category)][usize::from(cell.position)].content,
+            CellContent::Answered(second)
+        );
+        let elsewhere = open_cells(&p)
+            .into_iter()
+            .find(|c| c.category == cell.category)
+            .expect("another open cell in the category");
+        assert_eq!(
+            p.step(Action::Choose {
+                cell: elsewhere,
+                tile: first
+            })
+            .1,
+            Outcome::Applied
+        );
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn hide_and_restore_on_an_answered_cell_are_refused() {
+        let p = play(Failure::Quiet);
+        let cell = open_cells(&p)[0];
+        let tile = wrong(&p, cell);
+        let (p, outcome) = p.step(Action::Choose { cell, tile });
+        assert_eq!(outcome, Outcome::Applied);
+        for action in [Action::Hide { cell, tile }, Action::Restore { cell, tile }] {
+            let (after, outcome) = p.step(action);
+            assert_eq!(outcome, Outcome::Refused(Refusal::Answered));
+            assert_eq!(after, p);
+        }
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn restore_and_clear_with_nothing_to_change_are_refused() {
+        let p = play(Failure::Quiet);
+        let cell = open_cells(&p)[0];
+        let tile = wrong(&p, cell);
+        let (after, outcome) = p.step(Action::Restore { cell, tile });
+        assert_eq!(outcome, Outcome::Refused(Refusal::NoChange));
+        assert_eq!(after, p);
+        let (after, outcome) = p.step(Action::Clear { cell });
+        assert_eq!(outcome, Outcome::Refused(Refusal::NoChange));
+        assert_eq!(after, p);
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn choosing_another_cells_last_candidate_loses_the_puzzle() {
+        let mut p = play(Failure::Quiet);
+        let open = open_cells(&p);
+        let cell_a = open[0];
+        let cell_b = open
+            .iter()
+            .copied()
+            .find(|c| c.category == cell_a.category && *c != cell_a)
+            .expect("a second open cell in the same category");
+        let CellContent::Open(candidates) = p.view().cells[usize::from(cell_a.category)]
+            [usize::from(cell_a.position)]
+        .content
+        .clone() else {
+            panic!("cell is answered");
+        };
+        let (last_tile, rest) = candidates.split_last().expect("candidates");
+        for &tile in rest {
+            let (next, outcome) = p.step(Action::Hide { cell: cell_a, tile });
+            assert_eq!(outcome, Outcome::Applied);
+            p = next;
+        }
+        assert_eq!(p.status(), Status::InProgress);
+        // Choosing `last_tile` in `cell_b` leaves `cell_a` with no candidates.
+        let (lost, outcome) = p.step(Action::Choose {
+            cell: cell_b,
+            tile: *last_tile,
+        });
+        assert_eq!(outcome, Outcome::Lost { broken: None });
+        assert_eq!(lost.status(), Status::Lost);
+    }
+}
+
+/// Bounded model checks, run by Kani in the nightly job and before release.
+#[cfg(kani)]
+mod proofs {
+    use super::{Action, CellId, Failure, Outcome, Play, Refusal, Status};
+    use crate::clue::Clue;
+    use crate::grid::{Board, Tile};
+    use crate::puzzle::Puzzle;
+
+    fn tiny_play(failure: Failure) -> Option<Play> {
+        let board = Board::new(2, 2).ok()?;
+        let clues = vec![
+            Clue::Open {
+                tile: Tile {
+                    category: 0,
+                    index: 0,
+                },
+                position: 0,
+            },
+            Clue::Vertical(
+                Tile {
+                    category: 0,
+                    index: 0,
+                },
+                Tile {
+                    category: 1,
+                    index: 1,
+                },
+            ),
+        ];
+        let solution = vec![vec![0, 1], vec![1, 0]];
+        let puzzle = Puzzle::new(board, clues, &solution).ok()?;
+        Some(Play::new(puzzle, failure))
+    }
+
+    fn any_failure() -> Failure {
+        match kani::any::<u8>() % 3 {
+            0 => Failure::WarningOnly,
+            1 => Failure::LossOnFail,
+            _ => Failure::Quiet,
+        }
+    }
+
+    fn any_action() -> Action {
+        let cell = CellId {
+            category: kani::any(),
+            position: kani::any(),
+        };
+        let tile: u8 = kani::any();
+        match kani::any::<u8>() % 4 {
+            0 => Action::Choose { cell, tile },
+            1 => Action::Hide { cell, tile },
+            2 => Action::Restore { cell, tile },
+            _ => Action::Clear { cell },
+        }
+    }
+
+    /// `Play::step` never panics on any `Action` (in range or out of range)
+    /// under any `Failure` setting, and never mutates state on refusal or
+    /// warning.
+    #[kani::proof]
+    #[kani::unwind(16)]
+    fn step_never_panics_on_arbitrary_action() {
+        let Some(play) = tiny_play(any_failure()) else {
+            return;
+        };
+        let action = any_action();
+        let (next, outcome) = play.step(action);
+        match outcome {
+            Outcome::Refused(_) | Outcome::Warning { .. } => assert_eq!(next, play),
+            Outcome::Won => assert_eq!(next.status(), Status::Won),
+            Outcome::Lost { .. } => assert_eq!(next.status(), Status::Lost),
+            Outcome::Applied => assert_eq!(next.status(), Status::InProgress),
+        }
+    }
+
+    /// Actions targeting a Given cell (with an in-range tile) are always
+    /// refused with `Refusal::Given` and leave state unchanged.
+    #[kani::proof]
+    #[kani::unwind(16)]
+    fn given_cells_refuse_without_mutating_state() {
+        let Some(play) = tiny_play(any_failure()) else {
+            return;
+        };
+        let cell = CellId {
+            category: 0,
+            position: 0,
+        };
+        let tile: u8 = kani::any();
+        kani::assume(tile < play.puzzle.board().positions());
+        let action = match kani::any::<u8>() % 4 {
+            0 => Action::Choose { cell, tile },
+            1 => Action::Hide { cell, tile },
+            2 => Action::Restore { cell, tile },
+            _ => Action::Clear { cell },
+        };
+        let (next, outcome) = play.step(action);
+        assert_eq!(outcome, Outcome::Refused(Refusal::Given));
+        assert_eq!(next, play);
+    }
+
+    /// Once a puzzle is Won or Lost, every action is refused with
+    /// `Refusal::Finished` and leaves state unchanged.
+    #[kani::proof]
+    #[kani::unwind(16)]
+    fn finished_puzzles_refuse_without_mutating_state() {
+        let Some(mut play) = tiny_play(any_failure()) else {
+            return;
+        };
+        play.status = if kani::any() {
+            Status::Won
+        } else {
+            Status::Lost
+        };
+        let action = any_action();
+        let (next, outcome) = play.step(action);
+        assert_eq!(outcome, Outcome::Refused(Refusal::Finished));
+        assert_eq!(next, play);
+    }
 }

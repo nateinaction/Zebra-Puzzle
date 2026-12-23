@@ -683,3 +683,149 @@ mod properties {
         }
     }
 }
+
+/// Bounded model checks, run by Kani in the nightly job and before release.
+#[cfg(kani)]
+mod proofs {
+    use super::{filter_clue, Candidates};
+    use crate::clue::Clue;
+    use crate::grid::{Board, Tile};
+
+    fn distinct_within_category(tiles: &[Tile], positions: &[u8]) -> bool {
+        for (i, (&ti, &pi)) in tiles.iter().zip(positions).enumerate() {
+            for (&tj, &pj) in tiles.iter().zip(positions).skip(i + 1) {
+                if ti.category == tj.category && ti.index != tj.index && pi == pj {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
+    fn any_tile() -> Tile {
+        Tile {
+            category: kani::any(),
+            index: kani::any(),
+        }
+    }
+
+    fn any_clue() -> Clue {
+        let kind: u8 = kani::any();
+        match kind % 5 {
+            0 => Clue::Near(any_tile(), any_tile()),
+            1 => Clue::Directional {
+                left: any_tile(),
+                right: any_tile(),
+            },
+            2 => Clue::Vertical(any_tile(), any_tile()),
+            3 => Clue::Between {
+                middle: any_tile(),
+                a: any_tile(),
+                b: any_tile(),
+            },
+            _ => Clue::Open {
+                tile: any_tile(),
+                position: kani::any(),
+            },
+        }
+    }
+
+    /// `with_tile_at` and `without_tile_at` never panic for any tile or
+    /// position, even out of range, and update the tile's bit accurately.
+    #[kani::proof]
+    #[kani::unwind(10)]
+    fn with_and_without_tile_at_never_panic() {
+        let categories: u8 = kani::any();
+        let positions: u8 = kani::any();
+        kani::assume((1..=4).contains(&categories) && (1..=4).contains(&positions));
+        let Ok(board) = Board::new(categories, positions) else {
+            return;
+        };
+        let tile = any_tile();
+        let position: u8 = kani::any();
+
+        let base = Candidates::new(board);
+        let with = base.with_tile_at(tile, position);
+        let without = base.without_tile_at(tile, position);
+
+        if tile.category < categories && tile.index < positions && position < positions {
+            let bit = 1u8 << position;
+            assert_eq!(with.mask(tile), bit);
+            assert_eq!(without.mask(tile) & bit, 0);
+        }
+    }
+
+    /// Soundness of `filter_clue`: if a valid assignment for the clue's tiles
+    /// satisfies `Clue::eval` and is present in the candidate masks, then
+    /// `filter_clue` never clears any bit of that assignment.
+    #[kani::proof]
+    #[kani::unwind(32)]
+    fn filter_clue_never_clears_a_valid_assignment() {
+        let Ok(board) = Board::new(3, 3) else {
+            return;
+        };
+        let clue = any_clue();
+        kani::assume(clue.is_well_formed(board));
+
+        let tiles = clue.tiles();
+        let mut state = Candidates::new(board);
+        let mut assigned = Vec::with_capacity(tiles.len());
+        for &tile in &tiles {
+            let keep = kani::any::<u8>() & 0b111;
+            state.restrict(tile, keep);
+            let pos: u8 = kani::any();
+            kani::assume(pos < board.positions());
+            kani::assume((state.mask(tile) >> pos) & 1 == 1);
+            assigned.push(pos);
+        }
+        kani::assume(distinct_within_category(&tiles, &assigned));
+
+        let place = |t: Tile| {
+            let i = tiles.iter().position(|&x| x == t)?;
+            assigned.get(i).copied()
+        };
+        kani::assume(clue.eval(place) == Some(true));
+
+        let before: Vec<u8> = tiles.iter().map(|&t| state.mask(t)).collect();
+        let _ = filter_clue(&mut state, clue);
+
+        for ((&tile, &pos), &prev) in tiles.iter().zip(&assigned).zip(&before) {
+            let after = state.mask(tile);
+            assert!((after >> pos) & 1 == 1);
+            assert_eq!(after & !prev, 0);
+        }
+    }
+
+    /// Equivalence between `filter_clue` and `Clue::eval`: when every tile
+    /// mentioned by a well-formed clue is pinned to a single valid position,
+    /// `filter_clue` avoids contradiction if and only if `Clue::eval` holds.
+    #[kani::proof]
+    #[kani::unwind(16)]
+    fn filter_clue_agrees_with_clue_eval() {
+        let Ok(board) = Board::new(3, 4) else {
+            return;
+        };
+        let clue = any_clue();
+        kani::assume(clue.is_well_formed(board));
+
+        let tiles = clue.tiles();
+        let mut state = Candidates::new(board);
+        let mut assigned = Vec::with_capacity(tiles.len());
+        for &tile in &tiles {
+            let pos: u8 = kani::any();
+            kani::assume(pos < board.positions());
+            state = state.with_tile_at(tile, pos);
+            assigned.push(pos);
+        }
+        kani::assume(distinct_within_category(&tiles, &assigned));
+
+        let place = |t: Tile| {
+            let i = tiles.iter().position(|&x| x == t)?;
+            assigned.get(i).copied()
+        };
+        let eval_holds = clue.eval(place);
+
+        let _ = filter_clue(&mut state, clue);
+        assert_eq!(eval_holds, Some(!state.is_contradiction()));
+    }
+}
