@@ -5,6 +5,7 @@ import {
   closeSettings,
   clueAction,
   loseAndRead,
+  openClueExplanation,
   openDataPage,
   openSettings,
   settings,
@@ -133,6 +134,100 @@ test('the timer is off by default, and once on it times, saves and averages solv
   assert.equal(await stored(), null);
   await openDataPage(page);
   assert.equal(await page.locator('#times').count(), 0);
+});
+
+test('the timer pauses on Feedback, Help, and document visibilitychange, skips storage at 0:00, and resumes after mid-puzzle toggle', async ({ page }) => {
+  await page.clock.install();
+  const time = page.getByRole('timer');
+  const stored = () => page.evaluate(() => localStorage.getItem('zebra.time'));
+  const readSeconds = async () => {
+    const text = await time.textContent();
+    const parts = text.replace(/^Time:\s*/, '').split(':').map(Number);
+    return parts.reduce((acc, n) => acc * 60 + n, 0);
+  };
+
+  await page.goto(`/?${settings}&failure=warning`);
+  await page.waitForSelector('[role=grid]');
+  await openSettings(page);
+  await page.locator('#timer-toggle').check();
+  await page.clock.runFor(5000);
+  // Before move 1 and before time advances, nothing is written to localStorage.
+  assert.equal(await stored(), null);
+  await closeSettings(page);
+  assert.equal(await time.textContent(), 'Time: 0:00');
+  assert.equal(await stored(), null);
+
+  await page.clock.runFor(10000);
+  const afterTen = await readSeconds();
+  assert.ok(afterTen >= 9 && afterTen <= 11, `expected ~10s, got ${afterTen}s`);
+  assert.ok(await stored(), 'elapsed time persisted once timer advanced');
+
+  // Make a step so the puzzle is begun before testing pauses and mid-puzzle toggle.
+  await clueAction(page, page.locator('.clue').first(), 'Hide');
+
+  // Opening Feedback pauses the timer.
+  const beforeFeedback = await readSeconds();
+  await page.locator('#feedback-button').click();
+  await page.locator('#feedback-notes').waitFor();
+  await page.clock.runFor(10000);
+  await page.keyboard.press('Escape');
+  await page.locator('[role=dialog]').waitFor({ state: 'detached' });
+  const afterFeedback = await readSeconds();
+  assert.ok(afterFeedback - beforeFeedback <= 1, `timer ticked during Feedback: ${beforeFeedback} -> ${afterFeedback}`);
+
+  // Opening the contextual Help explainer pauses the timer.
+  const beforeHelp = await readSeconds();
+  await openClueExplanation(page);
+  await page.locator('#explain-close').waitFor();
+  await page.clock.runFor(10000);
+  await page.locator('#explain-close').click();
+  await page.locator('[role=dialog]').waitFor({ state: 'detached' });
+  const afterHelp = await readSeconds();
+  assert.ok(afterHelp - beforeHelp <= 1, `timer ticked during Help: ${beforeHelp} -> ${afterHelp}`);
+
+  // Non-bubbling visibilitychange on document pauses when hidden and resumes when visible.
+  const beforeHidden = await readSeconds();
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await page.clock.runFor(10000);
+  const afterHidden = await readSeconds();
+  assert.ok(afterHidden - beforeHidden <= 1, `timer ticked while hidden: ${beforeHidden} -> ${afterHidden}`);
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await page.clock.runFor(5000);
+  const afterVisible = await readSeconds();
+  assert.ok(
+    afterVisible - afterHidden >= 4 && afterVisible - afterHidden <= 6,
+    `timer did not resume cleanly after visibilitychange: ${afterHidden} -> ${afterVisible}`,
+  );
+
+  // Toggling the timer off mid-puzzle hides it and clears storage, then toggling back on resumes cleanly.
+  const beforeToggle = await readSeconds();
+  await openSettings(page);
+  await page.locator('#timer-toggle').uncheck();
+  await closeSettings(page);
+  assert.equal(await time.count(), 0);
+  assert.equal(await stored(), null);
+  await page.clock.runFor(10000);
+
+  await openSettings(page);
+  await page.locator('#timer-toggle').check();
+  await closeSettings(page);
+  const afterToggle = await readSeconds();
+  assert.ok(
+    afterToggle >= beforeToggle && afterToggle <= beforeToggle + 1,
+    `mid-puzzle toggle did not preserve elapsed time: ${beforeToggle} -> ${afterToggle}`,
+  );
+  await page.clock.runFor(5000);
+  const afterResumeTick = await readSeconds();
+  assert.ok(
+    afterResumeTick - afterToggle >= 4 && afterResumeTick - afterToggle <= 6,
+    `timer did not keep ticking after mid-puzzle resume: ${afterToggle} -> ${afterResumeTick}`,
+  );
 });
 
 test('undo takes back moves one at a time, all the way to the start', async ({ page }) => {

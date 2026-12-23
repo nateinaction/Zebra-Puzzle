@@ -5,8 +5,12 @@
 //! pass the filters and where the page starts is the [`Pager`]; how many fit
 //! can only be found by looking at the page, which is done here.
 
+use std::time::Duration;
+
 use leptos::ev;
 use leptos::prelude::*;
+use leptos::wasm_bindgen::JsCast;
+use zebra_text::Arg;
 
 use crate::clues::{group_listed, Kind, Mode};
 use crate::dom::focus_soon;
@@ -14,6 +18,126 @@ use crate::dom_ids;
 use crate::i18n::I18n;
 use crate::pager::{swipe, Pager, Turn};
 use crate::ui::bool_attr;
+
+/// Coalesces bursts of window resize events before re-measuring clue pages.
+const RESIZE_DEBOUNCE: Duration = Duration::from_millis(60);
+
+/// Minimum sideways travel (CSS px) before capturing a touch pointer for a
+/// page swipe, so normal taps on clue cards never get swallowed.
+const SWIPE_CAPTURE_THRESHOLD: i32 = 10;
+
+/// Counts `(remaining, total)` clues of `kind` given the crossed-out `marks`.
+#[must_use]
+pub fn kind_counts(clues: &[(usize, Kind)], marks: &[bool], kind: Kind) -> (usize, usize) {
+    let mut total = 0usize;
+    let mut remaining = 0usize;
+    for &(index, k) in clues {
+        if k == kind {
+            total += 1;
+            if !marks.get(index).copied().unwrap_or(false) {
+                remaining += 1;
+            }
+        }
+    }
+    (remaining, total)
+}
+
+/// Counts how many listed clues are currently crossed out.
+#[must_use]
+pub fn hidden_count(clues: &[(usize, Kind)], marks: &[bool]) -> usize {
+    clues
+        .iter()
+        .filter(|&&(index, _)| marks.get(index).copied().unwrap_or(false))
+        .count()
+}
+
+/// Compact visual count badge for a kind filter chip: `total` when every clue
+/// of this kind is still active, or `remaining/total` once any are hidden.
+#[must_use]
+pub fn kind_count_badge(remaining: usize, total: usize) -> String {
+    if remaining == total {
+        total.to_string()
+    } else {
+        format!("{remaining}/{total}")
+    }
+}
+
+/// Tracks a single active touch pointer across `pointerdown` / `pointermove`
+/// / `pointerup` / `pointercancel` so multi-touch never corrupts swipe math.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct SwipeTracker {
+    active: Option<SwipePoint>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct SwipePoint {
+    pointer_id: i32,
+    start_x: i32,
+    start_y: i32,
+    captured: bool,
+}
+
+impl SwipeTracker {
+    fn start(&mut self, pointer_id: i32, x: i32, y: i32) -> bool {
+        if self.active.is_some() {
+            return false;
+        }
+        self.active = Some(SwipePoint {
+            pointer_id,
+            start_x: x,
+            start_y: y,
+            captured: false,
+        });
+        true
+    }
+
+    fn should_capture(&mut self, pointer_id: i32, x: i32, y: i32) -> bool {
+        let Some(point) = self.active.as_mut() else {
+            return false;
+        };
+        if point.pointer_id != pointer_id || point.captured {
+            return false;
+        }
+        let dx = x.saturating_sub(point.start_x).saturating_abs();
+        let dy = y.saturating_sub(point.start_y).saturating_abs();
+        if dx >= SWIPE_CAPTURE_THRESHOLD && dx > dy {
+            point.captured = true;
+            true
+        } else {
+            false
+        }
+    }
+
+    fn finish(&mut self, pointer_id: i32, x: i32, y: i32) -> Option<Turn> {
+        let point = self.active?;
+        if point.pointer_id != pointer_id {
+            return None;
+        }
+        self.active = None;
+        let dx = x.saturating_sub(point.start_x);
+        let dy = y.saturating_sub(point.start_y);
+        swipe(dx, dy)
+    }
+
+    fn cancel(&mut self, pointer_id: i32) {
+        if self.active.is_some_and(|p| p.pointer_id == pointer_id) {
+            self.active = None;
+        }
+    }
+}
+
+/// True when a pointer event began inside a clue popover or a non-card button
+/// inside `.clue-panel`, so swipe tracking yields to those controls.
+fn should_ignore_swipe_target(target: Option<web_sys::EventTarget>) -> bool {
+    target
+        .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+        .is_some_and(|el| {
+            el.closest(".popover, button:not(.clue-btn)")
+                .ok()
+                .flatten()
+                .is_some()
+        })
+}
 
 /// Sets or clears a flag attribute on an element. A refused attribute leaves
 /// the clue as it was, so it is only logged.
@@ -75,10 +199,54 @@ fn fit_page(all: &[usize], passing: &[usize], start: usize) -> usize {
 struct Page {
     /// How many clues are on it.
     shown: usize,
+    /// 1-based page number (`0` when no clues pass).
+    number: usize,
+    /// Total pages for the current filtered list (`0` when no clues pass).
+    total: usize,
     /// Whether there is a page before it.
     before: bool,
     /// Whether there is a page after it.
     after: bool,
+}
+
+/// Lays out the current page and counts how many pages follow it, leaving the
+/// DOM marked with `data-cur` for the current page.
+fn measure_pages(all: &[usize], passing: &[usize], current: &Pager) -> Page {
+    if passing.is_empty() {
+        let _ = fit_page(all, passing, 0);
+        return Page::default();
+    }
+    let shown = fit_page(all, passing, current.start());
+    let before = current.can_go_back();
+    let after = current.can_go_forward(shown, passing.len());
+    let number = current.page_number();
+    if !after {
+        return Page {
+            shown,
+            number,
+            total: number,
+            before,
+            after,
+        };
+    }
+    let mut offset = current.start() + shown.max(1);
+    let mut after_pages = 0usize;
+    for _ in passing {
+        if offset >= passing.len() {
+            break;
+        }
+        let count = fit_page(all, passing, offset);
+        after_pages += 1;
+        offset += count.max(1);
+    }
+    let _ = fit_page(all, passing, current.start());
+    Page {
+        shown,
+        number,
+        total: number + after_pages,
+        before,
+        after,
+    }
 }
 
 /// The page that holds the clue at `target` among those passing, found by
@@ -96,23 +264,36 @@ fn page_with(all: &[usize], passing: &[usize], target: usize, from: &Pager) -> P
     pager
 }
 
+/// Cancels a scheduled timeout handle if one is pending.
+fn clear_timeout_slot(slot: StoredValue<Option<TimeoutHandle>>) {
+    if let Some(handle) = slot.try_update_value(Option::take).flatten() {
+        handle.clear();
+    }
+}
+
 /// The clues that pass the filters, and what the page holds, kept up to date as
-/// the filters, the hidden clues and the window change. A clue put in `reveal`
-/// is brought onto the page if it passes the filters.
+/// the filters, hidden clues, broken clue flag, and window change. A clue put
+/// in `reveal` has its filters enabled if needed and is brought onto the page.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "reactive signals for the clue dock's layout dependencies"
+)]
 fn track_page(
     clues: &[(usize, Kind)],
     pager: RwSignal<Pager>,
     used: RwSignal<Vec<bool>>,
+    broken: RwSignal<Option<usize>>,
     reveal: RwSignal<Option<usize>>,
     mode: Signal<Mode>,
     on_screen: Memo<bool>,
 ) -> (Memo<Vec<usize>>, RwSignal<Page>) {
     let all: Vec<usize> = clues.iter().map(|(index, _)| *index).collect();
-    let clues = clues.to_vec();
+    let clues_for_pass = clues.to_vec();
+    let clues_for_reveal = clues.to_vec();
     let passing = Memo::new(move |_| {
         let pager = pager.get();
         used.with(|marks| {
-            clues
+            clues_for_pass
                 .iter()
                 .filter(|(index, kind)| {
                     pager.passes(*kind, marks.get(*index).copied().unwrap_or(false))
@@ -122,21 +303,56 @@ fn track_page(
         })
     });
     let page = RwSignal::new(Page::default());
-    // Bumped when the window changes size or turns, which changes how many fit.
+    // Bumped after a debounced window resize or orientation change.
     let resized = RwSignal::new(0u32);
+    let resize_timer = StoredValue::new(None::<TimeoutHandle>);
+    let measure_timer = StoredValue::new(None::<TimeoutHandle>);
+    let measure_gen = StoredValue::new(0u32);
+
     let on_resize = window_event_listener(ev::resize, move |_| {
-        resized.update(|n| *n = n.wrapping_add(1));
+        clear_timeout_slot(resize_timer);
+        let handle = set_timeout_with_handle(
+            move || {
+                let _ = resize_timer.try_update_value(|slot| *slot = None);
+                let _ = resized.try_update(|n| *n = n.wrapping_add(1));
+            },
+            RESIZE_DEBOUNCE,
+        )
+        .ok();
+        let _ = resize_timer.try_update_value(|slot| *slot = handle);
     });
-    on_cleanup(move || on_resize.remove());
+    on_cleanup(move || {
+        on_resize.remove();
+        clear_timeout_slot(resize_timer);
+        clear_timeout_slot(measure_timer);
+    });
+
     Effect::new(move |_| {
         let list = passing.get();
         let current = pager.get();
         let wanted = reveal.get();
-        let _ = (mode.get(), resized.get());
+        let _ = (mode.get(), broken.get(), resized.get());
+        clear_timeout_slot(measure_timer);
+        let gen = measure_gen.get_value().wrapping_add(1);
+        measure_gen.set_value(gen);
+
         // Behind the settings the clues have no size, and every one would seem to
         // fit. This runs again when the puzzle is back.
         if !on_screen.get() {
             return;
+        }
+        // If a broken or undone clue is hidden by filters, open only the
+        // filter(s) needed so the player sees it instead of dropping `reveal`.
+        if let Some(clue_idx) = wanted {
+            if let Some(&(_, kind)) = clues_for_reveal.iter().find(|&&(i, _)| i == clue_idx) {
+                let is_used =
+                    used.with_untracked(|marks| marks.get(clue_idx).copied().unwrap_or(false));
+                let adjusted = current.allowing(kind, is_used);
+                if adjusted != current {
+                    pager.set(adjusted);
+                    return;
+                }
+            }
         }
         let kept = current.within(list.len());
         if kept != current {
@@ -146,31 +362,32 @@ fn track_page(
         }
         let all = all.clone();
         // Measured after the page has caught up with the change.
-        set_timeout(
+        let handle = set_timeout_with_handle(
             move || {
-                let shown = fit_page(&all, &list, current.start());
-                let next = Page {
-                    shown,
-                    before: current.can_go_back(),
-                    after: current.can_go_forward(shown, list.len()),
-                };
+                if measure_gen.try_get_value() != Some(gen) {
+                    return;
+                }
+                let _ = measure_timer.try_update_value(|slot| *slot = None);
+                let next = measure_pages(&all, &list, &current);
                 // Asked before the arrow goes, since it takes focus with it.
                 let arrow = arrow_to_focus(next);
-                page.set(next);
+                let _ = page.try_set(next);
                 if let Some(id) = arrow {
                     focus_soon(id.to_string());
                 }
                 let Some(clue) = wanted else { return };
-                reveal.set(None);
-                let on_page = current.start()..current.start() + shown;
+                let _ = reveal.try_set(None);
+                let on_page = current.start()..current.start() + next.shown;
                 if let Some(at) = list.iter().position(|&index| index == clue) {
                     if !on_page.contains(&at) {
-                        pager.set(page_with(&all, &list, at, &current));
+                        let _ = pager.try_set(page_with(&all, &list, at, &current));
                     }
                 }
             },
-            std::time::Duration::from_millis(0),
-        );
+            Duration::ZERO,
+        )
+        .ok();
+        let _ = measure_timer.try_update_value(|slot| *slot = handle);
     });
     (passing, page)
 }
@@ -205,21 +422,57 @@ const fn off(disabled: bool) -> Option<&'static str> {
     }
 }
 
-/// The filters: a label, a toggle per kind of clue, and one for hidden clues.
-fn filters(kinds: Vec<Kind>, pager: RwSignal<Pager>, i18n: I18n) -> impl IntoView {
+/// The filters: a label, a toggle per kind of clue with remaining/total count,
+/// and one for hidden clues with its count.
+fn filters(
+    kinds: Vec<Kind>,
+    clues: StoredValue<Vec<(usize, Kind)>>,
+    used: RwSignal<Vec<bool>>,
+    pager: RwSignal<Pager>,
+    i18n: I18n,
+) -> impl IntoView {
     let say = move |id: &str| i18n.say(id, &[]);
     let chips = kinds
         .into_iter()
         .map(|kind| {
+            let desc_id = dom_ids::dock_filter_count_id(kind.attr());
+            let counts =
+                move || clues.with_value(|all| used.with(|marks| kind_counts(all, marks, kind)));
+            let badge = move || {
+                let (remaining, total) = counts();
+                kind_count_badge(remaining, total)
+            };
+            let desc = move || {
+                let (remaining, total) = counts();
+                i18n.say(
+                    "dock-filter-count",
+                    &[
+                        ("remaining", Arg::from(remaining)),
+                        ("total", Arg::from(total)),
+                    ],
+                )
+            };
             view! {
                 <button type="button"
                     aria-pressed=move || bool_attr(pager.with(|p| p.shows_kind(kind)))
+                    aria-describedby=desc_id.clone()
                     on:click=move |_| pager.update(|p| *p = p.toggled_kind(kind))>
-                    {move || say(kind.message())}
+                    <span class="dock-chip-label">{move || say(kind.message())}</span>
+                    <span class="dock-count" aria-hidden="true">{badge}</span>
                 </button>
+                <span id=desc_id class="visually-hidden">{desc}</span>
             }
         })
         .collect_view();
+    let hidden_badge = move || {
+        clues
+            .with_value(|all| used.with(|marks| hidden_count(all, marks)))
+            .to_string()
+    };
+    let hidden_desc = move || {
+        let count = clues.with_value(|all| used.with(|marks| hidden_count(all, marks)));
+        i18n.say("dock-hidden-count", &[("count", Arg::from(count))])
+    };
     view! {
         <div class="dock-filters" role="group" aria-labelledby=dom_ids::DOCK_FILTERS_LABEL>
             <span class="dock-filters-label" id=dom_ids::DOCK_FILTERS_LABEL>
@@ -229,20 +482,24 @@ fn filters(kinds: Vec<Kind>, pager: RwSignal<Pager>, i18n: I18n) -> impl IntoVie
             {chips}
             <button type="button"
                 aria-pressed=move || bool_attr(pager.with(Pager::shows_hidden))
+                aria-describedby=dom_ids::DOCK_HIDDEN_COUNT
                 on:click=move |_| pager.update(|p| *p = p.toggled_hidden())>
-                {move || say("dock-hidden-clues")}
+                <span class="dock-chip-label">{move || say("dock-hidden-clues")}</span>
+                <span class="dock-count" aria-hidden="true">{hidden_badge}</span>
             </button>
+            <span id=dom_ids::DOCK_HIDDEN_COUNT class="visually-hidden">{hidden_desc}</span>
         </div>
     }
 }
 
-/// The clue area with its page arrows, the filters and undo.
+/// The clue area with its page arrows, page indicator, filters and undo.
 ///
 /// `clues` is every listed clue: its index and kind.
 #[component]
 #[allow(
     clippy::needless_pass_by_value,
     clippy::must_use_candidate,
+    clippy::too_many_lines,
     reason = "component props are taken by value, and the macro generates this signature"
 )]
 pub fn ClueDock(
@@ -250,6 +507,10 @@ pub fn ClueDock(
     clues: Vec<(usize, Kind)>,
     /// Which clues the player has crossed out.
     used: RwSignal<Vec<bool>>,
+    /// The clue a warning currently points at, which can change card height.
+    broken: RwSignal<Option<usize>>,
+    /// The clue whose tiles are currently highlighted on the board.
+    highlight: RwSignal<Option<usize>>,
     /// Pictures or words, which change how many clues fit.
     mode: Signal<Mode>,
     /// Whether the puzzle is showing, rather than the settings or another page.
@@ -274,7 +535,8 @@ pub fn ClueDock(
     let clues: Vec<(usize, Kind)> = grouped.into_iter().flat_map(|(_, group)| group).collect();
     let say = move |id: &str| i18n.say(id, &[]);
     let pager = RwSignal::new(Pager::default());
-    let (passing, page) = track_page(&clues, pager, used, reveal, mode, on_screen);
+    let (passing, page) = track_page(&clues, pager, used, broken, reveal, mode, on_screen);
+    let clues_meta = StoredValue::new(clues.clone());
     let listed_clues = StoredValue::new(
         clues
             .iter()
@@ -293,42 +555,63 @@ pub fn ClueDock(
             Turn::Previous | Turn::Next => {}
         }
     };
-    // Where a finger went down on the clues, to measure the drag at release. A
-    // mouse has the arrows, and a drag that scrolls the page is cancelled.
-    let touch = StoredValue::new(None::<(i32, i32)>);
+    // Tracks one active touch pointer across the clue panel, capturing only
+    // after horizontal drag travel so taps on clue cards and popover buttons
+    // never get swallowed.
+    let touch = StoredValue::new(SwipeTracker::default());
     let on_down = move |ev: web_sys::PointerEvent| {
-        let finger = ev.pointer_type() != "mouse";
-        touch.set_value(finger.then(|| (ev.client_x(), ev.client_y())));
+        if ev.pointer_type() == "mouse" || should_ignore_swipe_target(ev.target()) {
+            return;
+        }
+        touch.update_value(|tracker| {
+            let _ = tracker.start(ev.pointer_id(), ev.client_x(), ev.client_y());
+        });
+    };
+    let on_move = move |ev: web_sys::PointerEvent| {
+        let capture = touch.try_update_value(|tracker| {
+            tracker.should_capture(ev.pointer_id(), ev.client_x(), ev.client_y())
+        });
+        if capture == Some(true) {
+            if let Some(el) = ev
+                .current_target()
+                .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+            {
+                let _ = el.set_pointer_capture(ev.pointer_id());
+            }
+        }
     };
     let on_up = move |ev: web_sys::PointerEvent| {
-        let Some((x, y)) = touch.get_value() else {
-            return;
-        };
-        touch.set_value(None);
-        let (dx, dy) = (
-            ev.client_x().saturating_sub(x),
-            ev.client_y().saturating_sub(y),
-        );
-        if let Some(to) = swipe(dx, dy) {
+        let turned = touch
+            .try_update_value(|tracker| {
+                tracker.finish(ev.pointer_id(), ev.client_x(), ev.client_y())
+            })
+            .flatten();
+        if let Some(to) = turned {
             turn(to);
         }
     };
+    let on_cancel = move |ev: web_sys::PointerEvent| {
+        touch.update_value(|tracker| tracker.cancel(ev.pointer_id()));
+    };
+
+    let all_crossed_out = move || {
+        used.with(|marks| {
+            listed_clues.with_value(|all| all.iter().all(|&i| marks.get(i) == Some(&true)))
+        })
+    };
+    let show_all_visible =
+        move || passing.with(Vec::is_empty) && !listed_clues.with_value(Vec::is_empty);
 
     let note = move || {
         let none_pass = passing.with(Vec::is_empty);
         if !none_pass {
             return String::new();
         }
-        let every_one_crossed_out = used.with(|marks| {
-            listed_clues.with_value(|all| all.iter().all(|&i| marks.get(i) == Some(&true)))
-        });
-        say(
-            if every_one_crossed_out && !pager.with(Pager::shows_hidden) {
-                "dock-all-hidden"
-            } else {
-                "dock-none-match"
-            },
-        )
+        say(if all_crossed_out() && !pager.with(Pager::shows_hidden) {
+            "dock-all-hidden"
+        } else {
+            "dock-none-match"
+        })
     };
 
     view! {
@@ -342,10 +625,28 @@ pub fn ClueDock(
                 </button>
                 <section class="clue-panel"
                     on:pointerdown=on_down
+                    on:pointermove=on_move
                     on:pointerup=on_up
-                    on:pointercancel=move |_| touch.set_value(None)>
+                    on:pointercancel=on_cancel>
                     <h2>{move || say("clues-heading")}</h2>
                     {children()}
+                    <Show when=show_all_visible>
+                        <button
+                            type="button"
+                            id=dom_ids::DOCK_SHOW_ALL
+                            class="dock-show-all"
+                            on:click=move |_| {
+                                let include_hidden = used.with_untracked(|marks| {
+                                    listed_clues.with_value(|all| {
+                                        all.iter().all(|&i| marks.get(i) == Some(&true))
+                                    })
+                                });
+                                pager.update(|p| *p = p.show_all(include_hidden));
+                            }
+                        >
+                            {move || say("dock-show-all")}
+                        </button>
+                    </Show>
                 </section>
                 <button type="button" class="dock-turn" id=dom_ids::DOCK_NEXT
                     hidden=move || !page.get().after
@@ -354,9 +655,56 @@ pub fn ClueDock(
                     "\u{2192}"
                 </button>
             </div>
+            <Show when=move || page.with(|p| p.total > 1) || highlight.get().is_some()>
+                <div class="dock-meta">
+                    <Show when=move || page.with(|p| p.total > 1)>
+                        <span
+                            class="dock-page"
+                            id=dom_ids::DOCK_PAGE
+                            aria-label=move || {
+                                let p = page.get();
+                                i18n.say(
+                                    "dock-page-label",
+                                    &[
+                                        ("current", Arg::from(p.number)),
+                                        ("total", Arg::from(p.total)),
+                                    ],
+                                )
+                            }
+                        >
+                            {move || {
+                                let p = page.get();
+                                i18n.say(
+                                    "dock-page",
+                                    &[
+                                        ("current", Arg::from(p.number)),
+                                        ("total", Arg::from(p.total)),
+                                    ],
+                                )
+                            }}
+                        </span>
+                    </Show>
+                    <Show when=move || highlight.get().is_some()>
+                        <button
+                            type="button"
+                            id=dom_ids::DOCK_CLEAR_HIGHLIGHT
+                            class="dock-clear-highlight"
+                            on:click=move |_| {
+                                let prev = highlight.get_untracked();
+                                highlight.set(None);
+                                if let Some(idx) = prev {
+                                    focus_soon(dom_ids::clue_button_id(idx));
+                                }
+                            }
+                        >
+                            {move || say("clue-unhighlight")}
+                        </button>
+                    </Show>
+                </div>
+            </Show>
             <p class="dock-note" role="status">{note}</p>
             <div class="dock-bar">
-                {filters(kinds, pager, i18n)}
+                {filters(kinds, clues_meta, used, pager, i18n)}
                 <button type="button" class="dock-undo"
                     disabled=move || off(!can_undo.get())
                     aria-label=move || say("dock-undo-label")
@@ -365,5 +713,69 @@ pub fn ClueDock(
                 </button>
             </div>
         </div>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{hidden_count, kind_count_badge, kind_counts, SwipeTracker};
+    use crate::clues::Kind;
+    use crate::pager::Turn;
+
+    #[test]
+    fn kind_and_hidden_counts_follow_crossed_out_marks() {
+        let clues = [
+            (0, Kind::Near),
+            (1, Kind::Between),
+            (2, Kind::Near),
+            (4, Kind::Vertical),
+        ];
+        let marks = [false, true, false, false, true];
+        assert_eq!(kind_counts(&clues, &marks, Kind::Near), (2, 2));
+        assert_eq!(kind_counts(&clues, &marks, Kind::Between), (0, 1));
+        assert_eq!(kind_counts(&clues, &marks, Kind::Vertical), (0, 1));
+        assert_eq!(kind_counts(&clues, &marks, Kind::Directional), (0, 0));
+        assert_eq!(hidden_count(&clues, &marks), 2);
+    }
+
+    #[test]
+    fn kind_count_badge_shows_total_until_some_are_hidden() {
+        assert_eq!(kind_count_badge(4, 4), "4");
+        assert_eq!(kind_count_badge(3, 4), "3/4");
+        assert_eq!(kind_count_badge(0, 4), "0/4");
+    }
+
+    #[test]
+    fn swipe_tracker_ignores_second_finger_and_only_captures_horizontal_drags() {
+        let mut tracker = SwipeTracker::default();
+        assert!(tracker.start(1, 200, 100));
+        // A second finger does not overwrite the active swipe.
+        assert!(!tracker.start(2, 10, 10));
+        // Small movement or mostly vertical movement does not capture pointer.
+        assert!(!tracker.should_capture(1, 195, 100));
+        assert!(!tracker.should_capture(1, 190, 120));
+        // A second finger moving or lifting cannot interfere with pointer 1.
+        assert!(!tracker.should_capture(2, 100, 10));
+        assert_eq!(tracker.finish(2, 100, 10), None);
+        tracker.cancel(2);
+        // Horizontal drag past threshold captures once.
+        assert!(tracker.should_capture(1, 185, 102));
+        assert!(!tracker.should_capture(1, 160, 102));
+        // Lifting pointer 1 finishes the swipe.
+        assert_eq!(tracker.finish(1, 120, 105), Some(Turn::Next));
+        // Subsequent release after finish does nothing.
+        assert_eq!(tracker.finish(1, 120, 105), None);
+    }
+
+    #[test]
+    fn swipe_tracker_cancel_clears_matching_pointer_only() {
+        let mut tracker = SwipeTracker::default();
+        assert!(tracker.start(7, 100, 100));
+        tracker.cancel(8);
+        assert_eq!(tracker.finish(7, 180, 100), Some(Turn::Previous));
+
+        assert!(tracker.start(9, 100, 100));
+        tracker.cancel(9);
+        assert_eq!(tracker.finish(9, 180, 100), None);
     }
 }

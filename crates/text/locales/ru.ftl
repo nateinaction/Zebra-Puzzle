@@ -121,6 +121,16 @@ dock-undo = отмена
 dock-undo-label = Отменить последний ход
 dock-previous = Предыдущие подсказки
 dock-next = Следующие подсказки
+dock-page = { $current } / { $total }
+dock-page-label = Страница { $current } из { $total }
+dock-show-all = Показать все
+dock-filter-count = Осталось { $remaining } из { $total }
+dock-hidden-count =
+    { $count ->
+        [one] { $count } скрытая подсказка
+        [few] { $count } скрытые подсказки
+       *[other] { $count } скрытых подсказок
+    }
 dock-none-match = Ни одна подсказка не подходит под эти фильтры. Включите фильтр снова, чтобы увидеть больше.
 dock-all-hidden = Все подсказки скрыты. Включите «Скрытые», чтобы увидеть их.
 clue-explain = Что это за подсказка?

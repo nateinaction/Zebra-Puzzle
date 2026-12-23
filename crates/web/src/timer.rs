@@ -2,11 +2,14 @@
 //!
 //! It is an engagement feature (ADR 0003), so it is off until the player turns
 //! it on, and while it is off nothing is counted, shown or saved. It counts
-//! seconds only while the puzzle is open, showing and unfinished.
+//! seconds only while the puzzle is open, showing, unobstructed by a modal,
+//! and unfinished.
 
 use std::time::Duration;
 
 use leptos::prelude::*;
+use leptos::wasm_bindgen::closure::Closure;
+use leptos::wasm_bindgen::JsCast;
 
 use crate::storage;
 
@@ -26,7 +29,23 @@ pub fn clock(seconds: u64) -> String {
 /// timed (`None`), since its time would be too short and spoil the average.
 #[must_use]
 pub fn starting(saved: Option<u32>, begun: bool) -> Option<u32> {
-    saved.or((!begun).then_some(0))
+    resume_or_start(saved, None, begun)
+}
+
+/// The count to carry on from when the timer is turned on: saved storage time
+/// first, then any elapsed seconds paused earlier in this same session before
+/// toggling off, or zero if no move has been made yet.
+#[must_use]
+pub fn resume_or_start(saved: Option<u32>, paused: Option<u32>, begun: bool) -> Option<u32> {
+    saved.or(paused).or((!begun).then_some(0))
+}
+
+/// Whether `seconds` should be written to `localStorage`: skips writing zero
+/// before move 1 so opening a puzzle never writes storage until time advances
+/// or play begins.
+#[must_use]
+pub const fn should_persist_time(seconds: u32, begun: bool) -> bool {
+    seconds > 0 || begun
 }
 
 /// Whether the browser tab is out of sight.
@@ -39,35 +58,81 @@ fn tab_hidden() -> bool {
 /// Counts the seconds spent on a puzzle, or holds `None` while it is not timed.
 ///
 /// `begun` says whether any move has been made, and `in_play` whether the
-/// puzzle is on screen and unfinished.
+/// puzzle is on screen, unobstructed by overlays/modals, and unfinished.
 pub fn track(
     puzzle: String,
     enabled: Memo<bool>,
-    begun: impl Fn() -> bool + 'static,
+    begun: impl Fn() -> bool + Copy + 'static,
     in_play: Memo<bool>,
 ) -> RwSignal<Option<u32>> {
     let puzzle = StoredValue::new(puzzle);
     let elapsed = RwSignal::new(None::<u32>);
+    // Elapsed seconds remembered in memory only if the player toggles the timer
+    // off mid-puzzle, so toggling back on resumes rather than permanently
+    // disabling timing for the rest of this puzzle. While off, nothing is
+    // counted, shown, or kept in localStorage (ADR 0003).
+    let paused = StoredValue::new(None::<u32>);
     Effect::new(move |_| {
         if enabled.get() {
             let saved = puzzle.with_value(|id| storage::load_time(id));
-            elapsed.set(starting(saved, begun()));
+            let already_begun = begun();
+            let next = resume_or_start(saved, paused.get_value(), already_begun);
+            paused.set_value(None);
+            elapsed.set(next);
+            if let Some(seconds) = next.filter(|&s| should_persist_time(s, already_begun)) {
+                if saved.is_none() {
+                    puzzle.with_value(|id| storage::save_time(id, seconds));
+                }
+            }
         } else {
+            if let Some(current) = elapsed.get_untracked() {
+                paused.set_value(Some(current));
+            }
             elapsed.set(None);
             storage::forget_time();
         }
     });
 
     let hidden = RwSignal::new(tab_hidden());
-    let on_visibility =
-        window_event_listener_untyped("visibilitychange", move |_| hidden.set(tab_hidden()));
-    on_cleanup(move || on_visibility.remove());
+    let visibility_listener = web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|doc| {
+            let cb = Closure::<dyn FnMut(web_sys::Event)>::new(move |_: web_sys::Event| {
+                hidden.set(tab_hidden());
+            });
+            match doc
+                .add_event_listener_with_callback("visibilitychange", cb.as_ref().unchecked_ref())
+            {
+                Ok(()) => Some((doc, cb)),
+                Err(e) => {
+                    tracing::warn!(error = ?e, "could not listen for tab visibility");
+                    None
+                }
+            }
+        });
+    let visibility_slot = StoredValue::new_local(visibility_listener);
+    on_cleanup(move || {
+        if let Some((doc, cb)) = visibility_slot.try_update_value(Option::take).flatten() {
+            if let Err(e) = doc.remove_event_listener_with_callback(
+                "visibilitychange",
+                cb.as_ref().unchecked_ref(),
+            ) {
+                tracing::warn!(error = ?e, "could not remove tab visibility listener");
+            }
+        }
+    });
 
     let running =
         Memo::new(move |_| in_play.get() && !hidden.get() && elapsed.with(Option::is_some));
     let tick = move || {
+        if !running.get_untracked() {
+            return;
+        }
         elapsed.update(|count| *count = count.map(|n| n.saturating_add(1)));
-        if let Some(seconds) = elapsed.get_untracked() {
+        if let Some(seconds) = elapsed
+            .get_untracked()
+            .filter(|&s| should_persist_time(s, begun()))
+        {
             puzzle.with_value(|id| storage::save_time(id, seconds));
         }
     };
@@ -94,7 +159,7 @@ pub fn track(
 
 #[cfg(test)]
 mod tests {
-    use super::{clock, starting};
+    use super::{clock, resume_or_start, should_persist_time, starting};
 
     #[test]
     fn seconds_read_as_a_clock() {
@@ -110,5 +175,25 @@ mod tests {
         assert_eq!(starting(None, false), Some(0));
         assert_eq!(starting(Some(40), true), Some(40));
         assert_eq!(starting(None, true), None);
+    }
+
+    #[test]
+    fn toggling_off_and_back_on_resumes_paused_elapsed_time() {
+        // Mid-puzzle toggle off -> on preserves elapsed seconds even after move 1.
+        assert_eq!(resume_or_start(None, Some(27), true), Some(27));
+        // Before move 1, toggling off -> on preserves elapsed seconds instead of resetting to 0.
+        assert_eq!(resume_or_start(None, Some(12), false), Some(12));
+        // Saved storage takes precedence over paused memory if both exist.
+        assert_eq!(resume_or_start(Some(50), Some(12), true), Some(50));
+        // A puzzle started without the timer and already begun still stays untimed.
+        assert_eq!(resume_or_start(None, None, true), None);
+    }
+
+    #[test]
+    fn zero_before_move_one_is_not_persisted_to_storage() {
+        assert!(!should_persist_time(0, false));
+        assert!(should_persist_time(1, false));
+        assert!(should_persist_time(0, true));
+        assert!(should_persist_time(42, true));
     }
 }

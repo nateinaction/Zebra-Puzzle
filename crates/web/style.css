@@ -56,7 +56,7 @@ button { border-radius: 8px; }
 /* The category name is for screen readers only; the tiles show the category. */
 .rowhead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-a:focus, input:focus, form button:focus, button.help:focus, .dialog-close:focus, .note button:focus, .popover button:focus, .settings button:focus, .settings select:focus, #screen-back:focus, #feedback-button:focus, #feedback-notes:focus, .toast-new:focus, .status-actions button:focus { outline: 3px solid var(--focus); outline-offset: 1px; }
+a:focus, input:focus, form button:focus, button.help:focus, .dialog-close:focus, .note button:focus, .popover button:focus, .settings button:focus, .settings select:focus, #screen-back:focus, #feedback-button:focus, #feedback-notes:focus, .toast-new:focus, .status-actions button:focus, .dock-show-all:focus, .dock-clear-highlight:focus { outline: 3px solid var(--focus); outline-offset: 1px; }
 .cell:focus, .cand:focus, #menu-button:focus, .menu button:focus { outline: 3px solid var(--focus); outline-offset: -3px; }
 .clue .clue-btn:focus { outline: 3px solid var(--focus); outline-offset: 2px; }
 
@@ -200,7 +200,8 @@ a:focus, input:focus, form button:focus, button.help:focus, .dialog-close:focus,
 .clue-dock button { font: inherit; min-width: 2.75rem; min-height: 2.75rem; border-radius: 0; }
 .clue-dock button:disabled { opacity: 0.45; cursor: default; }
 .clue-area { display: grid; grid-template-columns: 2.75rem minmax(0, 1fr) 2.75rem; }
-.clue-panel { grid-column: 2; grid-row: 1; max-height: 38vh; margin: 0; padding: 10px 0 6px; display: flex; flex-wrap: wrap; align-content: flex-start; justify-content: safe center; gap: 8px; touch-action: pan-y pinch-zoom; }
+.clue-panel { grid-column: 2; grid-row: 1; max-height: 38vh; margin: 0; padding: 10px 4px 6px; display: flex; flex-wrap: wrap; align-content: flex-start; justify-content: safe center; gap: 8px; touch-action: pan-y pinch-zoom; }
+.clue-panel:not(:has(.popover)) { overflow: auto; }
 .dock-turn { grid-row: 1; padding: 0; font-size: 1.5rem; font-weight: 700; line-height: 1; background: none; color: var(--acc); border: 0; cursor: pointer; }
 #dock-previous { grid-column: 1; }
 #dock-next { grid-column: 3; }
@@ -208,16 +209,21 @@ a:focus, input:focus, form button:focus, button.help:focus, .dialog-close:focus,
 .clue-group, .clue-group ul { display: contents; }
 .clue-group ul { list-style: none; margin: 0; padding: 0; }
 .clue:not([data-cur]), .clue[data-hide] { display: none; }
+.dock-meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; padding: 2px max(8px, 50% - 28rem) 0; font-size: 0.8rem; }
+.dock-page { color: var(--muted); font-weight: 600; font-variant-numeric: tabular-nums; }
+.dock-clear-highlight { padding: 4px 10px; background: var(--hi); color: var(--fg); border: 2px solid var(--lit); font-weight: 600; cursor: pointer; }
+.dock-show-all { padding: 6px 14px; background: var(--acc); color: var(--bg); border: 1px solid var(--acc); font-weight: 600; cursor: pointer; align-self: center; }
 .dock-note { margin: 0; padding: 10px 12px 0; font-weight: 600; }
 .dock-note:empty { display: none; }
 
-.dock-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 6px max(8px, 50% - 28rem) 8px; font-size: 0.8rem; }
+.dock-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; padding: 6px max(6px, 50% - 28rem) 8px; font-size: 0.78rem; }
 .dock-filters { display: contents; }
-.dock-filters-label { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; }
-.dock-filters-label svg { width: 1rem; height: 1rem; fill: currentColor; }
-.dock-bar button { padding: 4px 6px; background: var(--box); color: var(--fg); border: 1px solid var(--edge); cursor: pointer; }
-.dock-filters button { display: inline-flex; align-items: center; gap: 4px; }
-.dock-filters button::before { content: "" / ""; width: 1rem; height: 1rem; border: 2px solid currentColor; font-size: 0.8rem; font-weight: 700; line-height: 0.8rem; text-align: center; }
+.dock-filters-label { display: inline-flex; align-items: center; gap: 3px; font-weight: 700; }
+.dock-filters-label svg { width: 0.95rem; height: 0.95rem; fill: currentColor; }
+.dock-bar button { padding: 4px; background: var(--box); color: var(--fg); border: 1px solid var(--edge); cursor: pointer; }
+.dock-filters button { display: inline-flex; align-items: center; gap: 3px; }
+.dock-count { font-size: 0.72rem; font-variant-numeric: tabular-nums; color: var(--muted); }
+.dock-filters button::before { content: "" / ""; width: 0.875rem; height: 0.875rem; border: 2px solid currentColor; font-size: 0.72rem; font-weight: 700; line-height: 0.7rem; text-align: center; }
 .dock-filters button[aria-pressed="true"]::before { content: "\2713" / ""; background: var(--acc); color: var(--bg); border-color: var(--acc); }
 .dock-bar .dock-undo { margin-left: auto; font-weight: 700; }
 

@@ -128,6 +128,15 @@ dock-undo = annuler
 dock-undo-label = Annuler le dernier coup
 dock-previous = Indices précédents
 dock-next = Indices suivants
+dock-page = { $current } / { $total }
+dock-page-label = Page { $current } sur { $total }
+dock-show-all = Tout afficher
+dock-filter-count = { $remaining } sur { $total } restants
+dock-hidden-count =
+    { $count ->
+        [one] { $count } indice masqué
+       *[other] { $count } indices masqués
+    }
 dock-none-match = Aucun indice ne correspond à ces filtres. Réactivez un filtre pour en voir davantage.
 dock-all-hidden = Tous les indices sont masqués. Activez « Indices masqués » pour les voir.
 clue-explain = De quel type d’indice s’agit-il ?

@@ -132,6 +132,15 @@ dock-undo = zurück
 dock-undo-label = Letzten Zug rückgängig machen
 dock-previous = Vorherige Hinweise
 dock-next = Nächste Hinweise
+dock-page = { $current } / { $total }
+dock-page-label = Seite { $current } von { $total }
+dock-show-all = Alle einblenden
+dock-filter-count = { $remaining } von { $total } offen
+dock-hidden-count =
+    { $count ->
+        [one] { $count } ausgeblendeter Hinweis
+       *[other] { $count } ausgeblendete Hinweise
+    }
 dock-none-match = Kein Hinweis passt zu diesen Filtern. Schalte einen Filter wieder ein, um mehr zu sehen.
 dock-all-hidden = Alle Hinweise sind ausgeblendet. Schalte „Ausgeblendete“ ein, um sie zu sehen.
 clue-explain = Was für ein Hinweis ist das?

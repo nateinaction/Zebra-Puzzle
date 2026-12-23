@@ -344,6 +344,9 @@ fn Game(
     let announcer = Announcer::new();
     let warned = RwSignal::new(initial_warned);
     let on_screen = Memo::new(move |_| screen.get() == Screen::Play);
+    let timer_active = Memo::new(move |_| {
+        screen.get() == Screen::Play && open.get().is_none() && !feedback_open.get()
+    });
     let elapsed = session::attach_hooks(
         session::SessionHooks {
             id: puzzle_id.get_value(),
@@ -352,7 +355,7 @@ fn Game(
             open: config.open,
             failure: config.failure,
             finished_on_load,
-            on_screen,
+            timer_active,
             view,
             warned,
             data,
@@ -514,6 +517,9 @@ fn Game(
         Outcome::Warning { broken: clue } => {
             warned.set(true);
             broken.set(clue);
+            if clue.is_some() {
+                reveal.set(clue);
+            }
             // Generic on purpose: naming the clue would give the answer away.
             show(say("warning-unknown", &[]), true);
         }
@@ -611,6 +617,29 @@ fn Game(
             undo();
         });
     on_cleanup(move || on_undo_key.remove());
+
+    // Pressing Escape with no modal, popover, or menu open clears an active clue highlight.
+    let on_clear_highlight_key =
+        window_event_listener(leptos::ev::keydown, move |ev: web_sys::KeyboardEvent| {
+            if ev.key() != "Escape" || ev.default_prevented() {
+                return;
+            }
+            if highlight.get_untracked().is_none()
+                || screen.get_untracked() != Screen::Play
+                || open.get_untracked().is_some()
+                || feedback_open.get_untracked()
+                || clue_pop.get_untracked().is_some()
+                || popover_open.get_untracked()
+                || crate::dom::is_editable_target(ev.target())
+                || web_sys::window()
+                    .and_then(|w| w.document())
+                    .is_some_and(|d| d.get_element_by_id(dom_ids::MENU).is_some())
+            {
+                return;
+            }
+            highlight.set(None);
+        });
+    on_cleanup(move || on_clear_highlight_key.remove());
 
     let tile_art = move |tile: Tile| -> AnyView {
         families.with_value(|f| {
@@ -737,7 +766,7 @@ fn Game(
             />
             <p class="code">{move || say("puzzle-code", &[])}": " {code}</p>
             <LiveRegion announcer />
-            <ClueDock clues=dock_clues used=clues_used mode=clue_mode on_screen popup=clue_pop reveal can_undo=can_undo.into() on_undo=Callback::new(move |()| undo()) i18n>
+            <ClueDock clues=dock_clues used=clues_used broken highlight mode=clue_mode on_screen popup=clue_pop reveal can_undo=can_undo.into() on_undo=Callback::new(move |()| undo()) i18n>
                 <clues::Panel items=clue_items mode=clue_mode used=clues_used broken highlight popup=clue_pop undone=undone_clue on_toggle=Callback::new(toggle_clue) say=say_plain open />
             </ClueDock>
         </main>

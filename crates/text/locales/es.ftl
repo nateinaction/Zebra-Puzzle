@@ -123,6 +123,15 @@ dock-undo = deshacer
 dock-undo-label = Deshacer la última jugada
 dock-previous = Pistas anteriores
 dock-next = Pistas siguientes
+dock-page = { $current } / { $total }
+dock-page-label = Página { $current } de { $total }
+dock-show-all = Mostrar todas
+dock-filter-count = { $remaining } de { $total } pendientes
+dock-hidden-count =
+    { $count ->
+        [one] { $count } pista oculta
+       *[other] { $count } pistas ocultas
+    }
 dock-none-match = Ninguna pista coincide con estos filtros. Vuelve a activar un filtro para ver más.
 dock-all-hidden = Todas las pistas están ocultas. Activa «Pistas ocultas» para verlas.
 clue-explain = ¿Qué tipo de pista es?

@@ -100,8 +100,11 @@ test('only one popup is open at a time, whether it belongs to a clue or a candid
 phoneTest('the clue dock pages through the clues, and filters them by kind', async ({ page }) => {
   await page.goto(`/?${allKinds}`);
   await page.waitForSelector('.clue[data-cur]');
-  const chips = await page.locator('.dock-filters button').allTextContents();
+  const chips = await page.locator('.dock-filters button .dock-chip-label').allTextContents();
   assert.deepEqual(chips, ['Next to', 'Above', 'Same position', 'Between', 'Hidden clues']);
+  const counts = await page.locator('.dock-filters button .dock-count').allTextContents();
+  assert.equal(counts.length, 5);
+  assert.equal(counts[4], '0');
   assert.equal(await page.getByRole('group', { name: 'Filters' }).count(), 1);
   assert.equal(await page.getByRole('button', { name: 'Hidden clues' }).getAttribute('aria-pressed'), 'false');
   // There is no way to fold the clues away.
@@ -266,4 +269,185 @@ test('clues crossed out stay crossed out after a reload', async ({ page }) => {
   assert.equal(await page.locator('.clue[data-used=true]').isVisible(), false);
   await page.getByRole('button', { name: 'Hidden clues' }).click();
   await page.locator('.clue[data-used=true]').waitFor();
+});
+
+phoneTest('page indicator, filter counts, Show all, and clearing highlights work smoothly', async ({ page }) => {
+  await page.goto(`/?${allKinds}`);
+  await page.locator('#dock-next').waitFor();
+
+  // Page indicator shows current / total with accessible label and tracks turns.
+  const indicator = page.locator('#dock-page');
+  await indicator.waitFor();
+  const initialPage = await indicator.textContent();
+  const match = initialPage.match(/^1 \/ ([2-9]\d*)$/);
+  assert.ok(match, `expected page indicator 1 / N, got ${initialPage}`);
+  const totalPages = match[1];
+  assert.equal(await indicator.getAttribute('aria-label'), `Page 1 of ${totalPages}`);
+
+  await page.locator('#dock-next').click();
+  await page.waitForFunction((t) => document.querySelector('#dock-page')?.textContent === `2 / ${t}`, totalPages);
+  assert.equal(await indicator.getAttribute('aria-label'), `Page 2 of ${totalPages}`);
+  await page.locator('#dock-previous').click();
+  await page.waitForFunction((t) => document.querySelector('#dock-page')?.textContent === `1 / ${t}`, totalPages);
+
+  // Filter chips update remaining/total and hidden counts when a clue is crossed out.
+  const firstClue = page.locator('.clue[data-cur]').first();
+  const firstKind = await firstClue.getAttribute('data-kind');
+  const kindNames = {
+    near: 'Next to',
+    directional: 'Above',
+    vertical: 'Same position',
+    between: 'Between',
+  };
+  const kindButton = page.getByRole('button', { name: kindNames[firstKind], exact: true });
+  const initialCount = Number(await kindButton.locator('.dock-count').textContent());
+  assert.ok(initialCount >= 1);
+  await clueAction(page, firstClue, 'Hide');
+  await page.waitForFunction(
+    ([name, expected]) => {
+      const btn = [...document.querySelectorAll('.dock-filters button')].find(
+        (b) => b.querySelector('.dock-chip-label')?.textContent === name,
+      );
+      return btn?.querySelector('.dock-count')?.textContent === expected;
+    },
+    [kindNames[firstKind], `${initialCount - 1}/${initialCount}`],
+  );
+  assert.equal(
+    await page.getByRole('button', { name: 'Hidden clues' }).locator('.dock-count').textContent(),
+    '1',
+  );
+
+  // Turning off every kind filter shows a one-click Show all button in the clue panel.
+  for (const name of ['Next to', 'Above', 'Same position', 'Between']) {
+    await page.getByRole('button', { name, exact: true }).click();
+  }
+  const showAll = page.locator('.clue-panel #dock-show-all');
+  await showAll.waitFor();
+  assert.equal(await showAll.textContent(), 'Show all');
+  await showAll.click();
+  await showAll.waitFor({ state: 'detached' });
+  await page.locator('.clue[data-cur]').first().waitFor();
+
+  // Highlighting shows a clear-highlight button; Escape and the button both clear it.
+  const activeClue = page.locator('.clue[data-cur]').first();
+  await clueAction(page, activeClue, 'Highlight');
+  const clearBtn = page.locator('#dock-clear-highlight');
+  await clearBtn.waitFor();
+  assert.ok((await page.locator('.cand[data-lit=true]').count()) > 0);
+  await page.keyboard.press('Escape');
+  await clearBtn.waitFor({ state: 'detached' });
+  assert.equal(await page.locator('.cand[data-lit=true]').count(), 0);
+
+  await clueAction(page, activeClue, 'Highlight');
+  await clearBtn.waitFor();
+  await clearBtn.click();
+  await clearBtn.waitFor({ state: 'detached' });
+  assert.equal(await page.locator('.cand[data-lit=true]').count(), 0);
+});
+
+phoneTest('warnings reveal broken clues across filters and pages, and undo reveals filtered-out clues', async ({ page }) => {
+  await page.goto(`/?${allKinds}`);
+  await page.locator('#dock-next').waitFor();
+
+  // Find a wrong candidate that triggers a warning and marks a broken clue.
+  let wrongCandId = null;
+  const openIds = await page.locator('[data-state=open]').evaluateAll((els) => els.map((e) => e.id));
+  for (const cellId of openIds) {
+    if (wrongCandId) break;
+    const candIds = await page
+      .locator(`#${cellId} button.cand[data-status=candidate]`)
+      .evaluateAll((els) => els.map((e) => e.id));
+    for (const candId of candIds) {
+      if ((await page.locator(`#${cellId}`).getAttribute('data-state')) !== 'open') break;
+      const cand = page.locator(`#${candId}`);
+      if ((await cand.getAttribute('data-status')) !== 'candidate') continue;
+      await cand.click();
+      await page.locator('#pop-primary').click();
+      if (await page.locator('.clue[data-broken=true]').count()) {
+        wrongCandId = candId;
+        break;
+      }
+    }
+  }
+  assert.ok(wrongCandId, 'found a wrong candidate that triggers a warning');
+  const broken = page.locator('.clue[data-broken=true]');
+  const brokenId = await broken.getAttribute('id');
+  const brokenKind = await broken.getAttribute('data-kind');
+  // The warning itself should have navigated to the broken clue's page.
+  await page.locator(`#${brokenId}[data-cur][data-broken=true]`).waitFor();
+
+  // Page away from the broken clue, then trigger the warning again: the dock turns back to its page.
+  if (await page.locator('#dock-next').isVisible()) {
+    await page.locator('#dock-next').click();
+  } else if (await page.locator('#dock-previous').isVisible()) {
+    await page.locator('#dock-previous').click();
+  }
+  await page.waitForFunction((id) => !document.getElementById(id)?.hasAttribute('data-cur'), brokenId);
+  await page.locator(`#${wrongCandId}`).click();
+  await page.locator('#pop-primary').click();
+  await page.locator(`#${brokenId}[data-cur][data-broken=true]`).waitFor();
+
+  const kindNames = {
+    near: 'Next to',
+    directional: 'Above',
+    vertical: 'Same position',
+    between: 'Between',
+  };
+  // Filter out the broken clue's kind, then trigger the warning again: the dock re-enables it and shows it.
+  const kindBtn = page.getByRole('button', { name: kindNames[brokenKind], exact: true });
+  await kindBtn.click();
+  assert.equal(await kindBtn.getAttribute('aria-pressed'), 'false');
+  await page.waitForFunction((id) => !document.getElementById(id)?.hasAttribute('data-cur'), brokenId);
+
+  await page.locator(`#${wrongCandId}`).click();
+  await page.locator('#pop-primary').click();
+  await page.locator(`#${brokenId}[data-cur][data-broken=true]`).waitFor();
+  assert.equal(await kindBtn.getAttribute('aria-pressed'), 'true');
+
+  // Undoing a clue toggle when its kind filter is off re-enables that filter and reveals the clue.
+  const target = page.locator('.clue[data-cur]').first();
+  const targetId = await target.getAttribute('id');
+  const targetKind = await target.getAttribute('data-kind');
+  await clueAction(page, target, 'Hide');
+  const targetKindBtn = page.getByRole('button', { name: kindNames[targetKind], exact: true });
+  await targetKindBtn.click();
+  assert.equal(await targetKindBtn.getAttribute('aria-pressed'), 'false');
+  await page.getByRole('button', { name: 'Undo the last move' }).click();
+  await page.locator(`#${targetId}[data-cur][data-undone=true][data-used=false]`).waitFor();
+  assert.equal(await targetKindBtn.getAttribute('aria-pressed'), 'true');
+});
+
+phoneTest('touch swipes ignore clue popovers and tapping a clue card still opens its popover', async ({ page, context }) => {
+  await page.goto(`/?${allKinds}`);
+  await page.locator('#dock-next').waitFor();
+  const firstIds = await page.locator('.clue[data-cur]').evaluateAll((e) => e.map((x) => x.id).join());
+
+  // Tapping a clue card opens its popover cleanly (pointer capture waits for horizontal drag).
+  const firstClue = page.locator('.clue[data-cur]').first();
+  await firstClue.locator('.clue-btn').tap();
+  const popover = firstClue.locator('.popover');
+  await popover.waitFor();
+
+  // Dragging sideways inside the open popover does not turn the clue page.
+  const cdp = await context.newCDPSession(page);
+  const popBox = await popover.boundingBox();
+  const [x, y] = [popBox.x + popBox.width / 2, popBox.y + popBox.height / 2];
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+  for (let i = 1; i <= 5; i += 1) {
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchMove',
+      touchPoints: [{ x: x - (120 * i) / 5, y }],
+    });
+  }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await page.waitForTimeout(100);
+  assert.equal(
+    await page.locator('.clue[data-cur]').evaluateAll((e) => e.map((x) => x.id).join()),
+    firstIds,
+  );
+
+  // Clicking a button inside the popover still works.
+  await popover.getByRole('button', { name: 'Highlight' }).tap();
+  await popover.waitFor({ state: 'detached' });
+  assert.equal(await firstClue.getAttribute('data-lit'), 'true');
 });

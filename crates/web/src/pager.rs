@@ -134,6 +134,40 @@ impl Pager {
         !self.trail.is_empty()
     }
 
+    /// 1-based page number of the current page.
+    #[must_use]
+    pub const fn page_number(&self) -> usize {
+        self.trail.len() + 1
+    }
+
+    /// Ensures a clue of `kind` (possibly `crossed_out`) passes the filters.
+    /// Leaves the pager untouched when the clue already passes; otherwise
+    /// enables only the needed filter(s) and returns to the first page.
+    #[must_use]
+    pub fn allowing(&self, kind: Kind, crossed_out: bool) -> Self {
+        if self.passes(kind, crossed_out) {
+            return self.clone();
+        }
+        let off = self.off.iter().copied().filter(|k| *k != kind).collect();
+        Self {
+            off,
+            show_hidden: self.show_hidden || crossed_out,
+            ..self.at_first_page()
+        }
+    }
+
+    /// Clears every kind filter, and also shows crossed-out clues when
+    /// `include_hidden` is set, returning to the first page.
+    #[must_use]
+    pub fn show_all(&self, include_hidden: bool) -> Self {
+        Self {
+            off: Vec::new(),
+            show_hidden: self.show_hidden || include_hidden,
+            start: 0,
+            trail: Vec::new(),
+        }
+    }
+
     /// Whether there is a page after one that shows `shown` clues, out of
     /// `passing` that pass the filters.
     #[must_use]
@@ -228,5 +262,50 @@ mod tests {
         for (dx, dy) in [(0, 0), (39, 0), (-20, 3), (50, 45), (-50, -60), (0, 200)] {
             assert_eq!(swipe(dx, dy), None, "{dx},{dy}");
         }
+    }
+
+    #[test]
+    fn page_number_follows_forward_and_back_navigation() {
+        let p1 = Pager::default();
+        assert_eq!(p1.page_number(), 1);
+        let p2 = p1.forward(3);
+        assert_eq!(p2.page_number(), 2);
+        let p3 = p2.forward(2);
+        assert_eq!(p3.page_number(), 3);
+        assert_eq!(p3.back().page_number(), 2);
+        assert_eq!(p3.at_first_page().page_number(), 1);
+    }
+
+    #[test]
+    fn allowing_enables_only_the_filters_needed_to_reveal_a_clue() {
+        let base = Pager::default().toggled_kind(Kind::Between).forward(3);
+        // Already passing clue leaves page and filters untouched.
+        assert_eq!(base.allowing(Kind::Near, false), base);
+        // Filtered-out kind is re-enabled without disturbing show_hidden.
+        let revealed_kind = base.allowing(Kind::Between, false);
+        assert!(revealed_kind.passes(Kind::Between, false));
+        assert!(!revealed_kind.shows_hidden());
+        assert_eq!(revealed_kind.start(), 0);
+        // Crossed-out clue enables show_hidden (and its kind if off).
+        let revealed_hidden = base.allowing(Kind::Between, true);
+        assert!(revealed_hidden.passes(Kind::Between, true));
+        assert!(revealed_hidden.shows_hidden());
+    }
+
+    #[test]
+    fn show_all_resets_kind_filters_and_optionally_reveals_hidden_clues() {
+        let hidden = Pager::default()
+            .toggled_kind(Kind::Near)
+            .toggled_kind(Kind::Between)
+            .forward(2);
+        let all_kinds = hidden.show_all(false);
+        assert!(all_kinds.passes(Kind::Near, false));
+        assert!(all_kinds.passes(Kind::Between, false));
+        assert!(!all_kinds.shows_hidden());
+        assert_eq!(all_kinds.start(), 0);
+
+        let with_hidden = hidden.show_all(true);
+        assert!(with_hidden.passes(Kind::Near, true));
+        assert!(with_hidden.shows_hidden());
     }
 }

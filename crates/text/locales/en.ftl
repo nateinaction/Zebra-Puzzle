@@ -111,6 +111,15 @@ dock-undo = undo
 dock-undo-label = Undo the last move
 dock-previous = Previous clues
 dock-next = Next clues
+dock-page = { $current } / { $total }
+dock-page-label = Page { $current } of { $total }
+dock-show-all = Show all
+dock-filter-count = { $remaining } of { $total } remaining
+dock-hidden-count =
+    { $count ->
+        [one] { $count } hidden clue
+       *[other] { $count } hidden clues
+    }
 dock-none-match = No clues match these filters. Turn a filter back on to see more.
 dock-all-hidden = Every clue is hidden. Turn on “Hidden clues” to see them.
 clue-explain = What kind of clue is this?
