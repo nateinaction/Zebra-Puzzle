@@ -35,7 +35,8 @@ use crate::sound::{self, Cue};
 use crate::storage::{self, Notice};
 use crate::teach::{Topic, NOTE_BOARD, NOTE_WARNING};
 use crate::teach_view::{Explainer, HelpPage, Note};
-use crate::timer::clock;
+use crate::timer::Reading;
+use crate::timer_view::TimerView;
 use crate::toast::{Toaster, Toasts};
 use crate::toolbar::{apply_to_document, Screen, TopBar};
 use crate::ui::{boxed_ev, boxed_fn, say_text};
@@ -708,10 +709,7 @@ fn Game(
         Status::Won => say("won", &[]),
         Status::Lost => say("lost", &[]),
     };
-    let time_text = move || {
-        let time = clock(u64::from(elapsed.get().unwrap_or(0)));
-        say("timer-value", &[("time", Arg::from(&time))])
-    };
+    let reading = Signal::derive(move || Reading::played(elapsed.get().unwrap_or(0)));
     // The average waits for the win, so it is never something to race against.
     let kind_of_puzzle = StoredValue::new(time_key(
         config.categories,
@@ -719,13 +717,12 @@ fn Game(
         config.open,
         config.failure,
     ));
-    let average_text = move || {
+    let average = Signal::derive(move || {
         let won = view.with(|v| v.status == Status::Won);
         data.with(|d| kind_of_puzzle.with_value(|key| d.times.by_kind.get(key).copied()))
             .filter(|_| won)
             .and_then(|tally| tally.average())
-            .map(|average| say("timer-average", &[("time", Arg::from(clock(average)))]))
-    };
+    });
     let status_class = move || match view.with(|v| v.status) {
         Status::InProgress => "",
         Status::Won => "status-won",
@@ -775,7 +772,7 @@ fn Game(
                 </div>
             </Show>
             <Show when=boxed_fn(Box::new(move || elapsed.with(Option::is_some)))>
-                <p class="timer"><span role="timer">{boxed_fn(Box::new(time_text))}</span>" "{boxed_fn(Box::new(average_text))}</p>
+                <TimerView i18n reading status=Signal::derive(move || view.with(|v| v.status)) average />
             </Show>
             <Note id=NOTE_BOARD message="note-first-board" show=Signal::derive(|| true) data notice i18n />
             <Note id=NOTE_WARNING message="note-first-warning" show=warned.into() data notice i18n />
