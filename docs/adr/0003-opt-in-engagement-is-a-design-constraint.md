@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # Everyone has agency over their attention: opt-in engagement is a design constraint
@@ -9,6 +9,8 @@ status: proposed
 The game starts in a calm, offline zen mode: no timer, no score, no streaks, and only a win or a loss. Anything that can make the game compulsive (streaks above all, but also notifications, daily-return pressure and social comparison) is off by default, and the player chooses to turn each feature on. Turning a feature off means the game doesn't compute or show it. It is not merely hidden. We chose this because a puzzle game can respect a player's attention, and because opt-in is far easier to keep than opt-out is to retrofit.
 
 Features like leaderboards (see #5) are built as derived views over facts, never as part of the puzzle or its records, so they can be added later without changing the default experience.
+
+Two non-compulsive helpers are on by default and stay consistent with this rule: short synthesized confirmation sounds (#30), which reinforce visual and text feedback for accessibility (ADR 0001) and can be switched off at any time; and the adaptive starting open-clue count (#12), which only moves the free-play default (never rewards, ranks, or recommends a climb) and can be changed or frozen by hand.
 
 ## How we check
 

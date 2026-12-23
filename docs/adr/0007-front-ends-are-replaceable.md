@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # Front-ends are replaceable: the rules live in a pure core
@@ -21,7 +21,7 @@ The boundary keeps rules out of the UI framework, makes non-visual play (ADR 000
 
 - A terminal harness crate runs in CI.
 - The web UI renders only from `View`.
-- Failure settings, totals, sound and storage live in a thin game layer above the core.
+- Failure settings (`crates/core/src/play.rs`) and undo/redo/forced-move cascading (`crates/core/src/session.rs`) live in the pure core so both `zebra-web` and `zebra-terminal` share them; totals, sound, storage and DOM rendering live in the thin game layer above the core.
 
 ## How we check
 

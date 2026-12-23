@@ -6,10 +6,10 @@ vertical, and open) to deduce which tile belongs in every cell of a board.
 
 ## Design Principles
 
-The game is built around seven architecture decision records in
-[`docs/adr/`](docs/adr/):
+The game is built around a set of architecture decision records in
+[`docs/adr/`](docs/adr/), anchored by seven design constraints:
 
-- **Fair puzzles** ([ADR 0006](docs/adr/0006-fair-puzzles-are-a-design-constraint.md)):
+- **Fair puzzles and versioned determinism** ([ADR 0006](docs/adr/0006-fair-puzzles-are-a-design-constraint.md), [ADR 0008](docs/adr/0008-deterministic-versioned-puzzle-identity.md)):
   deterministic seeded generation backed by an independent solver and a fixed
   deduction rule set. Every generated puzzle has exactly one solution, is
   solvable without guessing, and contains no redundant clues.
@@ -18,19 +18,20 @@ The game is built around seven architecture decision records in
   visual plus text plus optional synthesized sound). Full keyboard navigation,
   screen-reader announcements, light and dark themes, and no flashing or forced
   motion.
-- **Built-in comprehension and six languages** ([ADR 0002](docs/adr/0002-comprehension-is-a-design-constraint.md)):
-  contextual help, wrong-guess explanations, and Fluent translations in
-  English, Spanish, French, German, Portuguese, and Russian.
+- **Built-in comprehension and six languages** ([ADR 0002](docs/adr/0002-comprehension-is-a-design-constraint.md), [ADR 0009](docs/adr/0009-non-spoiling-feedback.md), [ADR 0012](docs/adr/0012-compiled-in-fluent-localization.md)):
+  contextual help, non-spoiling wrong-guess feedback, and compiled-in Fluent
+  translations in English, Spanish, French, German, Portuguese, and Russian.
 - **Calm and opt-in** ([ADR 0003](docs/adr/0003-opt-in-engagement-is-a-design-constraint.md)):
   starts in zen mode with no timer, score, or streaks. The timer is off until
   the player turns it on.
-- **Offline, private, and portable** ([ADR 0004](docs/adr/0004-custody-and-portability-are-design-constraints.md), [ADR 0005](docs/adr/0005-privacy-by-default-is-a-design-constraint.md)):
+- **Offline, private, and portable** ([ADR 0004](docs/adr/0004-custody-and-portability-are-design-constraints.md), [ADR 0005](docs/adr/0005-privacy-by-default-is-a-design-constraint.md), [ADR 0014](docs/adr/0014-strict-versioned-player-data.md)):
   static files only, strict Content Security Policy (`default-src 'none'`), no
-  third-party requests or analytics, offline service worker, and documented
-  JSON export and import for player data.
-- **Replaceable front ends** ([ADR 0007](docs/adr/0007-front-ends-are-replaceable.md)):
+  third-party requests or analytics, offline service worker, and strict
+  per-section JSON export and import for player data.
+- **Replaceable front ends** ([ADR 0007](docs/adr/0007-front-ends-are-replaceable.md), [ADR 0011](docs/adr/0011-leptos-over-real-dom-in-wasm.md), [ADR 0013](docs/adr/0013-closed-data-only-tile-art.md)):
   all puzzle rules live in a pure Rust core (`zebra-core`) behind a typed
-  `Action` / `View` boundary, separate from the browser UI.
+  `Action` / `View` boundary, with closed data-only tile art and a Leptos
+  WebAssembly front end over real DOM.
 
 ## Workspace Layout
 
