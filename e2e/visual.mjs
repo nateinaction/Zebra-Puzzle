@@ -24,7 +24,14 @@ const outDir = path.join(here, 'visual', 'out');
 const PIXEL_THRESHOLD = 0.1;
 const MAX_DIFF_SHARE = 0.001;
 
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm' };
+const types = {
+  '.html': 'text/html',
+  '.js': 'text/javascript',
+  '.css': 'text/css',
+  '.wasm': 'application/wasm',
+  '.svg': 'image/svg+xml',
+  '.webmanifest': 'application/manifest+json',
+};
 function serve() {
   const server = http.createServer((req, res) => {
     const rel = new URL(req.url, 'http://x').pathname;

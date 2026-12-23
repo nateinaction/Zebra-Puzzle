@@ -5,12 +5,19 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; connect-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'self'"
+      content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'self'"
     />
     <meta name="referrer" content="no-referrer" />
+    <meta name="theme-color" content="#f4f5f9" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#12141c" media="(prefers-color-scheme: dark)" />
     <title>Zebra Puzzle</title>
+    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+    <link rel="manifest" href="manifest.webmanifest" />
     <link rel="stylesheet" href="style.css" />
-    <script type="module" src="start.js"></script>
+    <script src="start.js"></script>
   </head>
-  <body></body>
+  <body>
+    <p id="boot-loading" class="boot-status" role="status">Loading Zebra Puzzle…</p>
+    <noscript><p class="boot-status">Zebra Puzzle needs JavaScript and WebAssembly to run.</p></noscript>
+  </body>
 </html>

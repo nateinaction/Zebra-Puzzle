@@ -972,7 +972,8 @@ await check('the theme follows the system, can be chosen, and is remembered', as
   await page.selectOption('#theme', 'dark');
   assert.equal(await background(), system);
   await page.goto(`${base}/`);
-  // The theme is applied once the game has started, a moment after the page loads.
+  // On the built site, start.js applies the saved theme before WASM boots; on
+  // the dev build it applies as soon as the app starts.
   await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
   await openSettings(page);
   assert.equal(await page.locator('#theme').inputValue(), 'dark');
@@ -1655,7 +1656,7 @@ await check('after one visit the game reloads and plays offline', async (page, c
     const reg = await navigator.serviceWorker.ready;
     const keys = await caches.keys();
     const files = keys.length ? await (await caches.open(keys[0])).keys() : [];
-    return Boolean(reg.active) && files.length >= 6;
+    return Boolean(reg.active) && files.length >= 8;
   });
   await page.reload();
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
@@ -1672,6 +1673,43 @@ await check('after one visit the game reloads and plays offline', async (page, c
   await page.goto(`${base}/`);
   await page.getByRole('heading', { name: 'New puzzle' }).waitFor();
   await context.setOffline(false);
+});
+
+await check('the shell serves manifest and favicon, applies the saved theme before wasm boots, and clears the loading indicator', async (page) => {
+  const probe = await page.request.get(`${base}/start.js`);
+  if (!probe.ok()) return; // the development build has no static shell
+  const manifestRes = await page.request.get(`${base}/manifest.webmanifest`);
+  assert.equal(manifestRes.status(), 200);
+  const manifest = await manifestRes.json();
+  assert.equal(manifest.display, 'standalone');
+  assert.equal(manifest.start_url, './');
+  const iconRes = await page.request.get(`${base}/favicon.svg`);
+  assert.equal(iconRes.status(), 200);
+
+  // Save dark theme under a light OS preference, then stall wasm on reload to
+  // verify pre-boot theme application and the initial loading indicator.
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.goto(`${base}/`);
+  await page.getByRole('heading', { name: 'New puzzle' }).waitFor();
+  await openSettings(page);
+  await page.selectOption('#theme', 'dark');
+  await closeSettings(page);
+
+  let releaseWasm;
+  const wasmHeld = new Promise((resolve) => {
+    releaseWasm = resolve;
+  });
+  await page.route('**/zebra-web_bg.wasm', async (route) => {
+    await wasmHeld;
+    await route.continue();
+  });
+  await page.goto(`${base}/`, { waitUntil: 'domcontentloaded' });
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark');
+  assert.equal(await page.locator('#boot-loading').isVisible(), true);
+  releaseWasm();
+  await page.getByRole('heading', { name: 'New puzzle' }).waitFor();
+  assert.equal(await page.locator('#boot-loading').count(), 0);
+  await page.unroute('**/zebra-web_bg.wasm');
 });
 
 // An automated audit of the built page against WCAG 2.2 A and AA. It finds
