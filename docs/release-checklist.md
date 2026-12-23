@@ -39,17 +39,12 @@ each one, on what, and the date, in the release pull request.
 - [ ] Decide whether to move ADRs 0001 to 0007 from `proposed` to `accepted`.
 - [ ] Read the "Not automated yet" notes at the end of each ADR and accept or schedule each.
 
-## 4. Retire the old page
+## 4. Verify the retired page and root deployment
 
-Only after sections 1 to 3 are ticked. The old jQuery game is in the repository's
-history and nothing else depends on it.
+The old jQuery page (`index.html`, `js/`, `styles/`, `images/`, `audio/`) has
+been removed from the repository (it remains in git history).
 
-```sh
-git rm -r index.html js styles images audio
-```
-
-- [ ] Remove the legacy jQuery files above.
-- [ ] Replace the legacy 2011 `README` (which still describes the old jQuery v0.07 page) with an up-to-date `README.md` describing the current project, how to build and test it, and where the docs live.
+- [ ] Confirm `README.md` accurately describes the project.
 - [ ] Confirm the deployed site serves the new build from its root.
 
 ## 5. Pull requests
