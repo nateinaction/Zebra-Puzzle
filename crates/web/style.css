@@ -241,7 +241,7 @@ form button.primary { min-width: 10rem; min-height: 3rem; background: var(--acc)
 .dock-filters { display: contents; }
 .dock-filters-label { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; }
 .dock-filters-label svg { width: 1rem; height: 1rem; fill: currentColor; }
-.dock-bar button { padding: 4px 8px 4px 6px; background: var(--box); color: var(--fg); border: 1px solid var(--edge); cursor: pointer; }
+.dock-bar button { padding: 4px 6px; background: var(--box); color: var(--fg); border: 1px solid var(--edge); cursor: pointer; }
 .dock-filters button { display: inline-flex; align-items: center; gap: 4px; }
 .dock-filters button::before { content: "" / ""; width: 1rem; height: 1rem; border: 2px solid currentColor; font-size: 0.8rem; font-weight: 700; line-height: 0.8rem; text-align: center; }
 .dock-filters button[aria-pressed="true"]::before { content: "\2713" / ""; background: var(--acc); color: var(--bg); border-color: var(--acc); }
