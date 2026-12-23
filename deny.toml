@@ -10,7 +10,7 @@ yanked = "deny"
 [licenses]
 version = 2
 confidence-threshold = 0.9
-# Permissive licences only. The project itself is GPL-2.0-only and unpublished,
+# Permissive licences only. The project itself is GPL-3.0-or-later and unpublished,
 # so it is exempt through `private`.
 allow = ["MIT", "Apache-2.0", "BSD-2-Clause", "Unicode-3.0", "Zlib", "CC0-1.0", "BSL-1.0"]
 [licenses.private]

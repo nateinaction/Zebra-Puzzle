@@ -107,4 +107,4 @@ npm run visual
 Zebra Puzzle began in 2011 as an HTML and jQuery web prototype (preserved in
 git history) before being rebuilt in Rust and WebAssembly.
 
-Workspace crates declare `GPL-2.0-only` (see [`Cargo.toml`](Cargo.toml)).
+Licensed under `GPL-3.0-or-later` (see [`LICENSE`](LICENSE) and [`Cargo.toml`](Cargo.toml)).
