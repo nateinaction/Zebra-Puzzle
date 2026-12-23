@@ -186,15 +186,14 @@ pub fn arrow(left: bool, both: bool, dashed: bool) -> AnyView {
 
 /// A tile box around some art.
 #[must_use]
-pub fn tile_box(art: AnyView, middle: bool) -> AnyView {
-    let class = if middle { "tile mid" } else { "tile" };
-    view! { <span class=class>{art}</span> }.into_any()
+pub fn tile_box(art: AnyView) -> AnyView {
+    view! { <span class="tile">{art}</span> }.into_any()
 }
 
 /// The picture for a clue: tiles joined by arrows. `art` draws a tile.
 #[must_use]
 pub fn picture(clue: &Clue, art: impl Fn(Tile) -> AnyView) -> AnyView {
-    let boxed = |t: Tile| tile_box(art(t), false);
+    let boxed = |t: Tile| tile_box(art(t));
     match *clue {
         Clue::Near(a, b) => view! {
             <span class="picture">{boxed(a)}{arrow(false, true, false)}{boxed(b)}</span>
@@ -210,7 +209,7 @@ pub fn picture(clue: &Clue, art: impl Fn(Tile) -> AnyView) -> AnyView {
         .into_any(),
         Clue::Between { middle, a, b } => view! {
             <span class="picture">
-                {boxed(a)}{arrow(false, false, false)}{tile_box(art(middle), true)}
+                {boxed(a)}{arrow(false, false, false)}{boxed(middle)}
                 {arrow(true, false, false)}{boxed(b)}
             </span>
         }
@@ -244,6 +243,10 @@ pub fn Panel<S>(
     highlight: RwSignal<Option<usize>>,
     /// The clue whose popup is open, shared so the board can close it.
     popup: RwSignal<Option<usize>>,
+    /// The clue the latest undo changed, if it changed one.
+    undone: Signal<Option<usize>>,
+    /// Hides a clue, or shows it again.
+    on_toggle: Callback<usize>,
     /// Looks up an interface message.
     say: S,
     /// The open explanation, shared across the page.
@@ -257,6 +260,8 @@ where
         broken,
         highlight,
         popup,
+        undone,
+        on_toggle,
         open,
     };
     let mut by_kind: Vec<(Kind, Vec<Item>)> = Vec::new();
@@ -300,6 +305,10 @@ struct Shared {
     highlight: RwSignal<Option<usize>>,
     /// The clue whose popup is open.
     popup: RwSignal<Option<usize>>,
+    /// The clue the latest undo changed.
+    undone: Signal<Option<usize>>,
+    /// Hides a clue, or shows it again.
+    on_toggle: Callback<usize>,
     /// The open explanation.
     open: RwSignal<Option<Topic>>,
 }
@@ -313,6 +322,8 @@ where
         broken,
         highlight,
         popup,
+        undone,
+        on_toggle,
         open,
     } = shared;
     let Item {
@@ -337,15 +348,7 @@ where
         focus_soon("explain-close".to_string());
     };
     let cross_out = move |_| {
-        // A hidden clue is out of play, so it stops lighting the board.
-        if !is_used() && is_lit() {
-            highlight.set(None);
-        }
-        used.update(|u| {
-            if let Some(flag) = u.get_mut(index) {
-                *flag = !*flag;
-            }
-        });
+        on_toggle.run(index);
         close();
     };
     let light = move |_| {
@@ -360,6 +363,7 @@ where
             data-used=move || if is_used() { "true" } else { "false" }
             data-broken=move || if is_broken() { "true" } else { "false" }
             data-lit=move || if is_lit() { "true" } else { "false" }
+            data-undone=move || if undone.get() == Some(index) { "true" } else { "false" }
             // Escape closes the popup from the card or from inside the popup.
             on:keydown=move |ev: web_sys::KeyboardEvent| {
                 if ev.key() == "Escape" && is_open() {

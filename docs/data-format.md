@@ -26,14 +26,18 @@ it, and nothing in it ever goes into a puzzle's parameters.
 | `tile_sets` | the enabled tile sets | identifiers of built-in sets |
 | `totals` | wins and losses | keys `"<size>/<failure>"` where failure is `warning`, `loss` or `quiet` |
 | `tips` | tips the player dismissed | tip identifiers |
+| `times` (optional) | whether the timer is on, and for each kind of puzzle how many were solved with it and the seconds they took in all | `{ "enabled": true, "by_kind": { "4x5/3/warning": { "solved": 2, "seconds": 500 } } }`; keys `"<size>/<open clues>/<failure>"` |
 
 ## Rules
 
 - Every section has its own `version`, so a section can change without touching
   the others. Version 1 is the only version so far.
 - Import is strict and all-or-nothing: an unknown field, an unknown version, a
-  missing section, a wrong `format` or an out-of-range value refuses the whole
+  missing section (other than `times`), a wrong `format` or an out-of-range value refuses the whole
   file, and nothing is changed.
+- `times` was added after the first release. It is written only once the player
+  has turned the timer on, and a file without it means the timer is off and
+  nothing has been timed.
 - A file the game wrote must import into any later version of the game. The
   checked-in files in `crates/data/tests/golden/` are real exports of each released
   version, and a test imports every one of them. Add a file there when a new
@@ -44,16 +48,20 @@ it, and nothing in it ever goes into a puzzle's parameters.
 ## Progress in the current puzzle (not part of the format above)
 
 So that a reload does not lose the puzzle in front of the player, the page
-keeps two more `localStorage` entries. They are not player data: they are not
+keeps up to three more `localStorage` entries. They are not player data: they are not
 exported or imported, they hold only the latest puzzle (each write replaces the
 last), and "erase my data" removes them.
 
 - `zebra.marks`: `<puzzle id>|<one 0 or 1 per clue>`, the clues crossed out.
-- `zebra.moves`: `<puzzle id>|<moves>`, each move four characters: a kind
-  (`C` choose, `H` hide, `R` restore, `X` clear), then category, position and
-  tile in base 36.
+- `zebra.moves`: `<puzzle id>|<steps>`, each step four characters. A move is a
+  kind (`C` choose, `H` hide, `R` restore, `X` clear), then category, position
+  and tile in base 36. A clue hidden (`K`) or shown again (`S`) is followed by
+  the clue's index as three digits; undo needs these in order with the moves.
+- `zebra.time`: `<puzzle id>|<seconds>`, the time spent so far. It exists only
+  while the timer is on.
 
 The puzzle id is the board size, open clues, generator version and seed. On load
-the moves are replayed through the core. If it refuses any move, the whole
+the moves are replayed through the core. If it refuses any move, or a step names a clue that
+does not exist, the whole
 record is dropped and the puzzle starts fresh. A puzzle that was won or lost
 comes back won or lost, and is not recorded a second time.

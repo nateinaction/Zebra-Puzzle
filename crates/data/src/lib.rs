@@ -1,7 +1,7 @@
 //! Player data: settings, the adaptive default, tile set choices, totals and
-//! dismissed tips.
+//! dismissed tips and, once the player asks for a timer, play times.
 //!
-//! The data lives on the player's device. It is one JSON document with five
+//! The data lives on the player's device. It is one JSON document made of
 //! sections, each with its own version, and it is the same document whether it
 //! sits in storage or is exported. Import is strict and all-or-nothing.
 //!
@@ -143,6 +143,43 @@ pub struct Tips {
     pub dismissed: Vec<String>,
 }
 
+/// Solved puzzles of one kind and the time they took together.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TimeTally {
+    /// Timed puzzles solved.
+    pub solved: u32,
+    /// Seconds spent on them in all.
+    pub seconds: u64,
+}
+
+impl TimeTally {
+    /// The average time in whole seconds, or `None` when nothing was solved.
+    #[must_use]
+    pub fn average(&self) -> Option<u64> {
+        self.seconds.checked_div(u64::from(self.solved))
+    }
+}
+
+/// Play times section, keyed `"4x5/3/warning"`: board size, open clues and
+/// failure setting. The section is left out of the document until the player
+/// has turned the timer on.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Times {
+    /// Whether puzzles are timed. Off until the player turns it on.
+    pub enabled: bool,
+    /// Times by kind of puzzle.
+    pub by_kind: BTreeMap<String, TimeTally>,
+}
+
+/// One engagement feature: its name, and whether some data has it turned on.
+pub type EngagementFeature = (&'static str, fn(&PlayerData) -> bool);
+
+/// Every feature that could make the game compulsive (ADR 0003). Each one must
+/// be off in the default data; a new one is added here first.
+pub const ENGAGEMENT: [EngagementFeature; 1] = [("timer", |data| data.times.enabled)];
+
 /// Everything stored about the player.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlayerData {
@@ -156,6 +193,8 @@ pub struct PlayerData {
     pub totals: Totals,
     /// Dismissed tips.
     pub tips: Tips,
+    /// Play times.
+    pub times: Times,
 }
 
 impl Default for PlayerData {
@@ -177,6 +216,7 @@ impl Default for PlayerData {
             },
             totals: Totals::default(),
             tips: Tips::default(),
+            times: Times::default(),
         }
     }
 }
@@ -196,6 +236,9 @@ struct Sections {
     tile_sets: Section<TileSets>,
     totals: Section<Totals>,
     tips: Section<Tips>,
+    // Added after the first release, so a file without it is still whole.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    times: Option<Section<Times>>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -244,6 +287,7 @@ pub fn to_json(data: &PlayerData) -> Result<String, DataError> {
             tile_sets: wrap(data.tile_sets.clone()),
             totals: wrap(data.totals.clone()),
             tips: wrap(data.tips.clone()),
+            times: (data.times != Times::default()).then(|| wrap(data.times.clone())),
         },
     };
     serde_json::to_string_pretty(&doc).map_err(|e| DataError::Malformed(e.to_string()))
@@ -266,6 +310,19 @@ fn size_key_ok(key: &str) -> bool {
         (Ok(c), Ok(p)) if (MIN_CATEGORIES..=MAX_DIMENSION).contains(&c)
             && (MIN_POSITIONS..=MAX_DIMENSION).contains(&p)
     )
+}
+
+/// Whether `key` reads `<size>/<open clues>/<failure>` with values in range.
+fn time_key_ok(key: &str) -> bool {
+    let parts: Vec<&str> = key.split('/').collect();
+    let [size, open, failure] = parts.as_slice() else {
+        return false;
+    };
+    size_key_ok(size)
+        && open
+            .parse::<u8>()
+            .is_ok_and(|open| open <= MAX_DIMENSION * MAX_DIMENSION)
+        && Failure::from_token(failure).is_some()
 }
 
 fn validate(data: &PlayerData) -> Result<(), DataError> {
@@ -293,6 +350,11 @@ fn validate(data: &PlayerData) -> Result<(), DataError> {
             return bad(format!("totals key {key:?}"));
         }
     }
+    for key in data.times.by_kind.keys() {
+        if !time_key_ok(key) {
+            return bad(format!("play time key {key:?}"));
+        }
+    }
     Ok(())
 }
 
@@ -314,6 +376,13 @@ pub fn from_json(text: &str) -> Result<PlayerData, DataError> {
     version_ok("tile_sets", s.tile_sets.version)?;
     version_ok("totals", s.totals.version)?;
     version_ok("tips", s.tips.version)?;
+    let times = match s.times {
+        Some(section) => {
+            version_ok("times", section.version)?;
+            section.data
+        }
+        None => Times::default(),
+    };
     let data = PlayerData {
         settings: s.settings.data,
         difficulty: s.difficulty.data,
@@ -322,6 +391,7 @@ pub fn from_json(text: &str) -> Result<PlayerData, DataError> {
         },
         totals: s.totals.data,
         tips: s.tips.data,
+        times,
     };
     validate(&data)?;
     Ok(data)
@@ -340,6 +410,8 @@ pub struct Preview {
     pub tile_sets: usize,
     /// Dismissed tips.
     pub tips: usize,
+    /// Timed puzzles solved.
+    pub timed: u32,
 }
 
 /// Summarises data for a preview.
@@ -358,6 +430,11 @@ pub fn preview(data: &PlayerData) -> Preview {
         sizes: data.difficulty.open_by_size.len(),
         tile_sets: data.tile_sets.enabled.len(),
         tips: data.tips.dismissed.len(),
+        timed: data
+            .times
+            .by_kind
+            .values()
+            .fold(0u32, |n, t| n.saturating_add(t.solved)),
     }
 }
 
@@ -431,11 +508,34 @@ pub fn record(
     next
 }
 
+/// The key play times are kept under for one kind of puzzle.
+#[must_use]
+pub fn time_key(categories: u8, positions: u8, open: u8, failure: Failure) -> String {
+    format!(
+        "{}/{open}/{}",
+        size_key(categories, positions),
+        failure.token()
+    )
+}
+
+/// Adds a solved puzzle's time to its kind. With the timer off nothing is
+/// recorded.
+#[must_use]
+pub fn record_time(data: &PlayerData, key: &str, seconds: u32) -> PlayerData {
+    let mut next = data.clone();
+    if data.times.enabled {
+        let tally = next.times.by_kind.entry(key.to_string()).or_default();
+        tally.solved = tally.solved.saturating_add(1);
+        tally.seconds = tally.seconds.saturating_add(u64::from(seconds));
+    }
+    next
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
-        default_open, from_json, preview, record, to_json, DataError, GameResult, PlayerData,
-        Tally, FORMAT,
+        default_open, from_json, preview, record, record_time, time_key, to_json, DataError,
+        GameResult, PlayerData, Tally, TimeTally, ENGAGEMENT, FORMAT,
     };
     use zebra_core::play::Failure;
 
@@ -582,6 +682,57 @@ mod tests {
             .insert("nonsense".into(), Tally::default());
         let text = to_json(&data).expect("json");
         assert!(matches!(from_json(&text), Err(DataError::Invalid(_))));
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn every_engagement_feature_is_off_until_the_player_turns_it_on() {
+        let fresh = PlayerData::default();
+        for (name, on) in ENGAGEMENT {
+            assert!(!on(&fresh), "{name} is on by default");
+        }
+        // Off means not computed: nothing is recorded and nothing is written out.
+        let played = record_time(&fresh, "4x5/3/warning", 90);
+        assert_eq!(played, fresh);
+        assert!(!json().contains("times"));
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn play_times_average_per_kind_of_puzzle_and_survive_a_round_trip() {
+        let mut data = PlayerData::default();
+        data.times.enabled = true;
+        let easy = time_key(4, 5, 3, Failure::WarningOnly);
+        let hard = time_key(4, 5, 1, Failure::WarningOnly);
+        assert_eq!(easy, "4x5/3/warning");
+        for (key, seconds) in [(&easy, 60), (&easy, 91), (&hard, 600)] {
+            data = record_time(&data, key, seconds);
+        }
+        assert_eq!(data.times.by_kind[&easy].average(), Some(75));
+        assert_eq!(data.times.by_kind[&hard].average(), Some(600));
+        assert_eq!(TimeTally::default().average(), None);
+        assert_eq!(preview(&data).timed, 3);
+        assert_eq!(from_json(&to_json(&data).expect("json")), Ok(data));
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn import_refuses_a_play_time_for_no_real_kind_of_puzzle() {
+        for key in [
+            "4x5/warning",
+            "4x5/300/warning",
+            "1x5/3/loss",
+            "4x5/3/nope",
+            "4x5/3/loss/x",
+        ] {
+            let mut data = PlayerData::default();
+            data.times.by_kind.insert(key.into(), TimeTally::default());
+            let text = to_json(&data).expect("json");
+            assert!(
+                matches!(from_json(&text), Err(DataError::Invalid(_))),
+                "{key}"
+            );
+        }
     }
 
     #[test]

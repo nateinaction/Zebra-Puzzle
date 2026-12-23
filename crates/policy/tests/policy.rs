@@ -177,9 +177,10 @@ fn no_player_facing_text_is_hard_coded_in_the_views() {
 // ---------------------------------------------------------------- ADR 0003
 
 #[test]
-fn the_default_settings_hold_nothing_that_can_make_the_game_compulsive() {
-    // The registry of engagement features is empty in the first release. Any
-    // field that could pull a player back is named here, and none exists.
+fn an_engagement_feature_is_registered_before_the_player_data_mentions_it() {
+    // `ENGAGEMENT` in the data crate is the registry, and a test there asserts
+    // that every entry is off by default. Anything named here that the player
+    // data mentions must be in it. The core never knows of any of them.
     let engagement = [
         "timer",
         "score",
@@ -190,9 +191,17 @@ fn the_default_settings_hold_nothing_that_can_make_the_game_compulsive() {
         "daily",
     ];
     let data = read("crates/data/src/lib.rs").to_lowercase();
+    let registry = data
+        .split_once("pub const engagement")
+        .and_then(|(_, rest)| rest.split_once(';')?.1.split_once(';'))
+        .map(|(entries, _)| entries.to_string())
+        .expect("the data crate has a registry of engagement features");
     let core = files("crates/core/src", &["rs"]);
     for word in engagement {
-        assert!(!data.contains(word), "player data mentions {word}");
+        assert!(
+            !data.contains(word) || registry.contains(&format!("(\"{word}\"")),
+            "player data mentions {word}, which is not in the registry"
+        );
         for (path, source) in &core {
             assert!(
                 !source.to_lowercase().contains(word),

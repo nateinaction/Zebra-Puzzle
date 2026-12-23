@@ -105,6 +105,7 @@ fn check(name: &str, theme: &BTreeMap<String, Rgb>) {
         ("bad", "bg"),
         ("bad", "cell"),
         ("good", "bg"),
+        ("bg", "undone"),
     ];
     for (f, b) in text {
         let r = ratio(get(theme, f), get(theme, b));
@@ -116,6 +117,9 @@ fn check(name: &str, theme: &BTreeMap<String, Rgb>) {
         ("focus", "bg"),
         ("focus", "cell"),
         ("fg", "bg"),
+        ("undone", "bg"),
+        ("undone", "box"),
+        ("undone", "ok"),
     ];
     for (f, b) in graphics {
         let r = ratio(get(theme, f), get(theme, b));

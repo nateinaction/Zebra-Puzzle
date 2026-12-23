@@ -4,6 +4,33 @@
 
 use crate::clues::Kind;
 
+/// Which way to turn the page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Turn {
+    /// To the page before.
+    Previous,
+    /// To the page after.
+    Next,
+}
+
+/// How far, in CSS pixels, a finger must go sideways to turn the page.
+const SWIPE: i32 = 40;
+
+/// The turn a drag of `(dx, dy)` CSS pixels asks for. Pushing the page to the
+/// left brings the next one in. A drag that goes nearly as far up or down as
+/// sideways is not a swipe.
+#[must_use]
+pub const fn swipe(dx: i32, dy: i32) -> Option<Turn> {
+    let across = dx.saturating_abs();
+    if across < SWIPE || across < dy.saturating_abs().saturating_mul(2) {
+        None
+    } else if dx < 0 {
+        Some(Turn::Next)
+    } else {
+        Some(Turn::Previous)
+    }
+}
+
 /// The dock's filters and place in the list of clues that pass them.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Pager {
@@ -11,8 +38,6 @@ pub struct Pager {
     off: Vec<Kind>,
     /// Crossed-out clues are tucked away unless this is set.
     show_hidden: bool,
-    /// The clue area is folded away, leaving only the bar.
-    folded: bool,
     /// Index, among the clues that pass, of the first one on the page.
     start: usize,
     /// The starts of the pages before this one, most recent last.
@@ -36,12 +61,6 @@ impl Pager {
     #[must_use]
     pub const fn shows_hidden(&self) -> bool {
         self.show_hidden
-    }
-
-    /// Whether the clue area is folded away.
-    #[must_use]
-    pub const fn folded(&self) -> bool {
-        self.folded
     }
 
     /// Where the page starts, among the clues that pass.
@@ -72,15 +91,6 @@ impl Pager {
         Self {
             show_hidden: !self.show_hidden,
             ..self.at_first_page()
-        }
-    }
-
-    /// The clue area folded away if it was open, and open if it was folded.
-    #[must_use]
-    pub fn toggled_fold(&self) -> Self {
-        Self {
-            folded: !self.folded,
-            ..self.clone()
         }
     }
 
@@ -121,17 +131,19 @@ impl Pager {
     /// Whether there is a page before this one.
     #[must_use]
     pub const fn can_go_back(&self) -> bool {
-        !self.folded && !self.trail.is_empty()
+        !self.trail.is_empty()
     }
 
     /// Whether there is a page after one that shows `shown` clues, out of
     /// `passing` that pass the filters.
     #[must_use]
     pub const fn can_go_forward(&self, shown: usize, passing: usize) -> bool {
-        !self.folded && self.start + shown < passing
+        self.start + shown < passing
     }
 
-    fn at_first_page(&self) -> Self {
+    /// The same filters, back at the first page.
+    #[must_use]
+    pub fn at_first_page(&self) -> Self {
         Self {
             start: 0,
             trail: Vec::new(),
@@ -142,7 +154,7 @@ impl Pager {
 
 #[cfg(test)]
 mod tests {
-    use super::Pager;
+    use super::{swipe, Pager, Turn};
     use crate::clues::Kind;
 
     #[test]
@@ -195,7 +207,7 @@ mod tests {
     }
 
     #[test]
-    fn the_arrows_stop_at_the_ends_and_while_folded() {
+    fn the_arrows_stop_at_the_ends() {
         let first = Pager::default();
         assert!(!first.can_go_back());
         assert!(first.can_go_forward(3, 5));
@@ -203,15 +215,18 @@ mod tests {
         let second = first.forward(3);
         assert!(second.can_go_back());
         assert!(!second.can_go_forward(2, 5));
-        let folded = first.forward(3).toggled_fold();
-        assert!(folded.folded());
-        assert!(!folded.can_go_back());
-        assert!(!folded.can_go_forward(1, 9));
-        assert!(!folded.toggled_fold().folded());
     }
 
     #[test]
-    fn folding_keeps_the_place() {
-        assert_eq!(Pager::default().forward(3).toggled_fold().start(), 3);
+    fn a_swipe_turns_the_page_the_way_the_finger_pushes_it() {
+        assert_eq!(swipe(-60, 5), Some(Turn::Next));
+        assert_eq!(swipe(60, -5), Some(Turn::Previous));
+    }
+
+    #[test]
+    fn a_tap_a_short_drag_or_a_mostly_vertical_one_turns_nothing() {
+        for (dx, dy) in [(0, 0), (39, 0), (-20, 3), (50, 45), (-50, -60), (0, 200)] {
+            assert_eq!(swipe(dx, dy), None, "{dx},{dy}");
+        }
     }
 }

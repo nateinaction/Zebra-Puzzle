@@ -127,7 +127,13 @@ fn keep_in_view(selector: &'static str) {
             else {
                 return;
             };
-            let Some(width) = window.inner_width().ok().and_then(|w| w.as_f64()) else {
+            // The page's own width: on a phone the window's grows to take in a
+            // popover that runs off the side, and the shift would fall short.
+            let Some(width) = window
+                .document()
+                .and_then(|d| d.document_element())
+                .map(|root| f64::from(root.client_width()))
+            else {
                 return;
             };
             let Ok(pop) = pop.dyn_into::<web_sys::HtmlElement>() else {
