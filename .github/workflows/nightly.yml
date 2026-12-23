@@ -20,8 +20,41 @@ jobs:
           persist-credentials: false
       - uses: DeterminateSystems/nix-installer-action@e50d5f73bfe71c2dd0aa4218de8f4afa59f8f81d # v16
       - uses: DeterminateSystems/magic-nix-cache-action@87b14cf437d03d37989d87f0fa5ce4f5dc1a330b # v8
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
       - name: Exact minimum-clue oracle and generator measurements
-        run: nix develop --command cargo test --release -p zebra-core -- --ignored --nocapture
+        id: run_oracle
+        run: |
+          mkdir -p ci-out
+          set +e
+          nix develop --command cargo test --release -p zebra-core -- --ignored --nocapture 2>&1 | tee ci-out/oracle.log
+          status="${PIPESTATUS[0]}"
+          set -e
+          printf '%s\n' "$status" > ci-out/oracle.exit
+      - name: Summarize oracle measurements
+        if: always()
+        run: |
+          node scripts/ci/summarize-nightly-oracle.mjs ci-out/oracle.log ci-out/oracle-report.json ci-out/oracle-summary.md
+          if [ -f ci-out/oracle-summary.md ]; then
+            cat ci-out/oracle-summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload oracle report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: oracle-report
+          path: ci-out/oracle-report.json
+          if-no-files-found: ignore
+          retention-days: 30
+      - name: Fail if oracle tests failed
+        if: always()
+        run: |
+          status="$(cat ci-out/oracle.exit 2>/dev/null || echo 1)"
+          if [ "$status" != "0" ]; then
+            echo "Oracle tests exited with status ${status}"
+            exit "$status"
+          fi
 
   kani:
     runs-on: ubuntu-latest
@@ -71,15 +104,55 @@ jobs:
 
   mutants:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - uses: DeterminateSystems/nix-installer-action@e50d5f73bfe71c2dd0aa4218de8f4afa59f8f81d # v16
       - uses: DeterminateSystems/magic-nix-cache-action@87b14cf437d03d37989d87f0fa5ce4f5dc1a330b # v8
-      - name: Mutation testing (zebra-core)
-        run: nix develop --command cargo mutants -p zebra-core --test-tool nextest
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - name: Mutation testing (zebra-core, zebra-data, zebra-text)
+        id: run_mutants
+        run: |
+          mkdir -p ci-out
+          set +e
+          nix develop --command cargo mutants -p zebra-core -p zebra-data -p zebra-text --test-tool nextest --output ci-out
+          status=$?
+          set -e
+          printf '%s\n' "$status" > ci-out/mutants.exit
+      - name: Summarize mutation testing results
+        if: always()
+        run: |
+          status="$(cat ci-out/mutants.exit 2>/dev/null || echo 1)"
+          node scripts/ci/summarize-nightly-mutants.mjs ci-out/mutants.out ci-out/mutants-report.json ci-out/mutants-summary.md --exit-code "$status"
+          if [ -f ci-out/mutants-summary.md ]; then
+            cat ci-out/mutants-summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload mutants report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mutants-report
+          path: |
+            ci-out/mutants-report.json
+            ci-out/mutants.out/outcomes.json
+            ci-out/mutants.out/caught.txt
+            ci-out/mutants.out/missed.txt
+            ci-out/mutants.out/timeout.txt
+            ci-out/mutants.out/unviable.txt
+          if-no-files-found: ignore
+          retention-days: 30
+      - name: Fail if mutation testing exited non-zero
+        if: always()
+        run: |
+          status="$(cat ci-out/mutants.exit 2>/dev/null || echo 1)"
+          if [ "$status" != "0" ]; then
+            echo "cargo mutants exited with status ${status}"
+            exit "$status"
+          fi
 
   coverage:
     runs-on: ubuntu-latest
@@ -90,5 +163,110 @@ jobs:
           persist-credentials: false
       - uses: DeterminateSystems/nix-installer-action@e50d5f73bfe71c2dd0aa4218de8f4afa59f8f81d # v16
       - uses: DeterminateSystems/magic-nix-cache-action@87b14cf437d03d37989d87f0fa5ce4f5dc1a330b # v8
-      - name: Coverage summary
-        run: nix develop --command cargo llvm-cov nextest --workspace --summary-only
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - name: Coverage report (JSON and summary)
+        id: run_coverage
+        run: |
+          mkdir -p ci-out
+          set +e
+          nix develop --command cargo llvm-cov nextest --workspace --json --output-path ci-out/coverage-raw.json
+          status=$?
+          set -e
+          printf '%s\n' "$status" > ci-out/coverage.exit
+          if [ "$status" = "0" ]; then
+            nix develop --command cargo llvm-cov report --summary-only
+          fi
+      - name: Summarize coverage results
+        if: always()
+        run: |
+          node scripts/ci/summarize-nightly-coverage.mjs ci-out/coverage-raw.json ci-out/coverage-report.json ci-out/coverage-summary.md
+          if [ -f ci-out/coverage-summary.md ]; then
+            cat ci-out/coverage-summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: coverage-report
+          path: ci-out/coverage-report.json
+          if-no-files-found: ignore
+          retention-days: 30
+      - name: Fail if coverage run failed
+        if: always()
+        run: |
+          status="$(cat ci-out/coverage.exit 2>/dev/null || echo 1)"
+          if [ "$status" != "0" ]; then
+            echo "cargo llvm-cov exited with status ${status}"
+            exit "$status"
+          fi
+
+  trends:
+    needs: [oracle, coverage, mutants]
+    if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - name: Download nightly report artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: "*-report"
+          path: artifacts
+      - name: Fetch existing rolling trends from ci-metrics
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          node scripts/ci/publish-ci-metrics.mjs fetch \
+            --repo "$REPO" \
+            --branch ci-metrics \
+            --path nightly-trends.json \
+            --out ci-out/trends-in.json
+      - name: Update rolling trends and write summary
+        env:
+          RUN_ID: ${{ github.run_id }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          node scripts/ci/update-nightly-trends.mjs \
+            --trends-in ci-out/trends-in.json \
+            --trends-out ci-out/nightly-trends.json \
+            --oracle artifacts/oracle-report/oracle-report.json \
+            --coverage artifacts/coverage-report/coverage-report.json \
+            --mutants artifacts/mutants-report/mutants-report.json \
+            --summary-md ci-out/trends-summary.md \
+            --max-entries 90 \
+            --run-id "$RUN_ID" \
+            --sha "$HEAD_SHA"
+          if [ -f ci-out/trends-summary.md ]; then
+            cat ci-out/trends-summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload nightly trends artifact
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: nightly-trends
+          path: ci-out/nightly-trends.json
+          if-no-files-found: ignore
+          retention-days: 90
+      - name: Persist trends to orphan ci-metrics branch
+        if: github.ref == 'refs/heads/master' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          node scripts/ci/publish-ci-metrics.mjs push \
+            --repo "$REPO" \
+            --branch ci-metrics \
+            --path nightly-trends.json \
+            --file ci-out/nightly-trends.json \
+            --message "chore(ci): update nightly metrics trends (${RUN_ID})"

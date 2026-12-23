@@ -1,0 +1,4 @@
+# Exclude Kani proof harnesses gated behind #[cfg(kani)]. They are never
+# compiled under normal test runs, so mutating them produces false "missed"
+# results.
+exclude_re = ["\\bproofs::"]
