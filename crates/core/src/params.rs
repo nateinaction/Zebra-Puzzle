@@ -2,8 +2,8 @@
 
 use crate::grid::{Board, BoardError};
 
-/// The only generator version so far.
-pub const GENERATOR_VERSION: u8 = 1;
+/// The current generator version.
+pub const GENERATOR_VERSION: u8 = 2;
 /// Fewest categories a puzzle may have.
 pub const MIN_CATEGORIES: u8 = 3;
 /// Fewest positions a puzzle may have.
@@ -164,11 +164,13 @@ mod tests {
     #[wasm_bindgen_test::wasm_bindgen_test]
     fn unknown_versions_are_rejected() {
         let mut bytes = Params::new(3, 4, 0, seed()).expect("valid").encode();
-        bytes[0] = GENERATOR_VERSION + 1;
-        assert_eq!(
-            Params::decode(&bytes),
-            Err(ParamsError::UnknownVersion(GENERATOR_VERSION + 1))
-        );
+        for bad in [0, GENERATOR_VERSION - 1, GENERATOR_VERSION + 1] {
+            bytes[0] = bad;
+            assert_eq!(
+                Params::decode(&bytes),
+                Err(ParamsError::UnknownVersion(bad))
+            );
+        }
     }
 
     #[test]

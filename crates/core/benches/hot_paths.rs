@@ -158,20 +158,21 @@ fn generation_spread(c: &mut Criterion) {
     group.finish();
 }
 
-/// A move the puzzle's solution contradicts: a tile into a cell whose answer
-/// is another tile. `None` if the board has no such cell.
+/// A move the puzzle's solution contradicts: a tile into a non-given cell
+/// whose answer is another tile. `None` if the board has no such cell.
 fn wrong_move(puzzle: &Puzzle) -> Option<Action> {
+    let play = Play::new(puzzle.clone(), Failure::Quiet);
     let board = puzzle.board();
-    (0..board.positions()).find_map(|index| {
-        let tile = Tile { category: 0, index };
-        let answer = puzzle.solution().position_of(tile)?;
-        let position = (answer + 1) % board.positions();
-        Some(Action::Choose {
-            cell: CellId {
-                category: 0,
-                position,
-            },
-            tile: index,
+    (0..board.categories()).find_map(|category| {
+        (0..board.positions()).find_map(|index| {
+            let tile = Tile { category, index };
+            let answer = puzzle.solution().position_of(tile)?;
+            let position = (answer + 1) % board.positions();
+            let action = Action::Choose {
+                cell: CellId { category, position },
+                tile: index,
+            };
+            matches!(play.step(action).1, Outcome::Applied).then_some(action)
         })
     })
 }
