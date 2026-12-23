@@ -399,8 +399,8 @@ pub fn builtin() -> Vec<TileSet> {
 #[cfg(test)]
 mod tests {
     use super::{
-        builtin, draw_families, Art, DrawError, Family, Gender, Shape, TileSet, TileSetError,
-        MIN_FAMILY_SIZE, SCHEMA_VERSION,
+        builtin, draw_families, overlaps, Art, DrawError, Family, Gender, Shape, TileSet,
+        TileSetError, MIN_FAMILY_SIZE, SCHEMA_VERSION,
     };
     use crate::language::Language;
 
@@ -503,6 +503,63 @@ mod tests {
         assert_eq!(blue[6].names.portuguese.text, "estrela azul");
         assert_eq!(red[6].names.portuguese.text, "estrela vermelha");
         assert_eq!(red[0].names.portuguese.text, "círculo vermelho");
+        // Unused forms still carry the full colored shape name, not the bare noun.
+        assert_eq!(circle.english.forms.nominative, "red circle");
+        assert_eq!(circle.spanish.forms.nominative, "círculo rojo");
+        assert_eq!(blue[6].names.french.forms.nominative, "étoile bleue");
+        assert_eq!(red[6].names.portuguese.forms.nominative, "estrela vermelha");
+        assert_eq!(circle.german.forms.genitive, "roter Kreis");
+        assert_eq!(circle.german.forms.instrumental, "roter Kreis");
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn every_tile_honors_the_forms_contract_in_every_language() {
+        for set in builtin() {
+            for fam in &set.families {
+                for tile in &fam.tiles {
+                    for language in Language::ALL {
+                        let name = tile.names.get(language);
+                        let forms = &name.forms;
+                        for form in [
+                            &forms.nominative,
+                            &forms.genitive,
+                            &forms.dative,
+                            &forms.instrumental,
+                        ] {
+                            assert!(!form.is_empty(), "{}/{}: empty form", set.id, fam.id);
+                            if matches!(tile.art, Art::Shape(..)) {
+                                assert!(
+                                    form.contains(' '),
+                                    "{}/{} {language:?}: shape form {form:?} dropped its color",
+                                    set.id,
+                                    fam.id
+                                );
+                            }
+                        }
+                        match language {
+                            Language::English
+                            | Language::Spanish
+                            | Language::French
+                            | Language::Portuguese => {
+                                assert_eq!(forms.nominative, name.text, "{language:?}");
+                                assert_eq!(forms.genitive, name.text, "{language:?}");
+                                assert_eq!(forms.dative, name.text, "{language:?}");
+                                assert_eq!(forms.instrumental, name.text, "{language:?}");
+                            }
+                            Language::German => {
+                                assert_eq!(forms.genitive, name.text, "German genitive");
+                                assert_eq!(forms.instrumental, name.text, "German instrumental");
+                            }
+                            Language::Russian => {
+                                assert_eq!(forms.nominative, name.text, "Russian nominative");
+                                assert_eq!(forms.dative, name.text, "Russian dative");
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     #[test]
@@ -614,6 +671,36 @@ mod tests {
                         set.id,
                         fam.id
                     );
+                }
+            }
+        }
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn families_that_can_share_a_board_never_share_a_tile_name() {
+        let sets = builtin();
+        let families: Vec<(&str, &Family)> = sets
+            .iter()
+            .flat_map(|s| s.families.iter().map(move |f| (s.id.as_str(), f)))
+            .collect();
+        for (i, (set_a, fam_a)) in families.iter().enumerate() {
+            for (set_b, fam_b) in &families[i + 1..] {
+                if overlaps(fam_a, fam_b) {
+                    continue;
+                }
+                for language in Language::ALL {
+                    for tile_a in &fam_a.tiles {
+                        let name_a = tile_a.names.get(language).text.to_lowercase();
+                        for tile_b in &fam_b.tiles {
+                            let name_b = tile_b.names.get(language).text.to_lowercase();
+                            assert_ne!(
+                                name_a, name_b,
+                                "{set_a}/{} and {set_b}/{} can share a board and both name a tile {name_a:?} in {language:?}",
+                                fam_a.id, fam_b.id
+                            );
+                        }
+                    }
                 }
             }
         }

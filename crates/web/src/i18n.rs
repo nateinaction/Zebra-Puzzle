@@ -9,7 +9,7 @@ use zebra_core::grid::Tile;
 use zebra_core::language::Language;
 use zebra_core::tiles::Name;
 use zebra_data::{Lang, PlayerData};
-use zebra_text::Text;
+use zebra_text::{Arg, Text};
 
 /// Every language's text.
 pub struct Texts {
@@ -99,7 +99,7 @@ impl I18n {
     ///
     /// On a turned board a message may have a `-turned` variant, which is used
     /// in its place.
-    pub fn say(&self, id: &str, args: &[(&str, &str)]) -> String {
+    pub fn say(&self, id: &str, args: &[(&str, Arg<'_>)]) -> String {
         let (language, turned) = (self.lang.get(), self.turned.get());
         self.texts.with_value(|t| {
             let text = t.get(language);

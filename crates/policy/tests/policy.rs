@@ -89,15 +89,19 @@ fn avoided_words() -> Vec<String> {
 fn message_text(ftl: &str) -> String {
     let mut out = String::new();
     for line in ftl.lines() {
-        let text = line.split_once(" = ").map_or(line, |(_, v)| v);
         if line.trim_start().starts_with('#') {
             continue;
         }
-        let mut depth = 0;
+        let text = if line.starts_with(|c: char| c.is_ascii_lowercase()) {
+            line.split_once(" =").map_or(line, |(_, v)| v)
+        } else {
+            line
+        };
+        let mut depth = 0_u32;
         for c in text.chars() {
             match c {
                 '{' => depth += 1,
-                '}' => depth -= 1,
+                '}' => depth = depth.saturating_sub(1),
                 _ if depth == 0 => out.push(c),
                 _ => {}
             }

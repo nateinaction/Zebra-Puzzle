@@ -65,7 +65,11 @@ family-yellow = Yellow shapes
 board-label = Board
 cell-answered = { $family }, position { $position }: { $tile }.
 cell-given = { $family }, position { $position }: { $tile }, open clue.
-cell-open = { $family }, position { $position }: { $count } candidates.
+cell-open =
+    { $family }, position { $position }: { $count ->
+        [one] { $count } candidate
+       *[other] { $count } candidates
+    }.
 cell-detail = Candidates: { $tiles }. Clues that apply: { $clues }.
 cell-detail-none = No candidates left.
 candidate-open = { $tile }, candidate
@@ -133,7 +137,11 @@ setup-error-number = Please enter whole numbers for the size and the open clues.
 setup-error-too-few-categories = A board needs at least { $min } categories.
 setup-error-too-few-positions = A board needs at least { $min } positions.
 setup-error-too-large = A board can have at most { $max } categories and { $max } positions.
-setup-error-too-many-open = At most { $max } open clues fit this board size.
+setup-error-too-many-open =
+    { $max ->
+        [one] At most { $max } open clue fits this board size.
+       *[other] At most { $max } open clues fit this board size.
+    }
 setup-error-no-puzzle = No puzzle with these settings was found. Try fewer open clues.
 setup-error-internal = Something went wrong making the puzzle. Please try different settings.
 
@@ -159,7 +167,23 @@ data-import = Import
 data-import-label = Paste an exported file here
 data-import-preview = Preview
 data-import-apply = Replace my data with this file
-data-import-summary = This file holds { $wins } wins, { $losses } losses, { $sizes } remembered board sizes, { $sets } tile sets and { $tips } dismissed tips. Timed puzzles: { $timed }. Applying it replaces your current data.
+data-import-summary =
+    This file holds { $wins ->
+        [one] { $wins } win
+       *[other] { $wins } wins
+    }, { $losses ->
+        [one] { $losses } loss
+       *[other] { $losses } losses
+    }, { $sizes ->
+        [one] { $sizes } remembered board size
+       *[other] { $sizes } remembered board sizes
+    }, { $sets ->
+        [one] { $sets } tile set
+       *[other] { $sets } tile sets
+    } and { $tips ->
+        [one] { $tips } dismissed tip
+       *[other] { $tips } dismissed tips
+    }. Timed puzzles: { $timed }. Applying it replaces your current data.
 data-import-done = Your data was replaced.
 data-error-malformed = That is not a valid data file: { $detail }
 data-error-format = That file is not a Zebra Puzzle data file.

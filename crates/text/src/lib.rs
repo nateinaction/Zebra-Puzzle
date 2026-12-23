@@ -5,6 +5,8 @@
 //! article agreement live in the message files, so a language is added with a
 //! message file, not with code.
 
+use std::borrow::Cow;
+
 use fluent_bundle::{FluentArgs, FluentBundle, FluentResource};
 use unic_langid::LanguageIdentifier;
 use zebra_core::clue::Clue;
@@ -45,6 +47,66 @@ pub enum TextError {
     UnnamedTile(Tile),
 }
 
+/// A value passed to a message: text or a whole number.
+///
+/// Whole numbers reach Fluent as numeric values so CLDR plural rules
+/// (`one`, `few`, `many`, `other`) select the right grammatical form.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Arg<'a> {
+    /// Text.
+    Text(Cow<'a, str>),
+    /// A whole number, such as a count or position.
+    Number(u64),
+}
+
+impl<'a> From<&'a str> for Arg<'a> {
+    fn from(value: &'a str) -> Self {
+        Self::Text(Cow::Borrowed(value))
+    }
+}
+
+impl From<String> for Arg<'static> {
+    fn from(value: String) -> Self {
+        Self::Text(Cow::Owned(value))
+    }
+}
+
+impl<'a> From<&'a String> for Arg<'a> {
+    fn from(value: &'a String) -> Self {
+        Self::Text(Cow::Borrowed(value.as_str()))
+    }
+}
+
+impl From<u8> for Arg<'_> {
+    fn from(value: u8) -> Self {
+        Self::Number(u64::from(value))
+    }
+}
+
+impl From<u16> for Arg<'_> {
+    fn from(value: u16) -> Self {
+        Self::Number(u64::from(value))
+    }
+}
+
+impl From<u32> for Arg<'_> {
+    fn from(value: u32) -> Self {
+        Self::Number(u64::from(value))
+    }
+}
+
+impl From<u64> for Arg<'_> {
+    fn from(value: u64) -> Self {
+        Self::Number(value)
+    }
+}
+
+impl From<usize> for Arg<'_> {
+    fn from(value: usize) -> Self {
+        Self::Number(u64::try_from(value).unwrap_or(u64::MAX))
+    }
+}
+
 /// The sentences of one language.
 pub struct Text {
     bundle: FluentBundle<FluentResource>,
@@ -79,11 +141,11 @@ impl Text {
         Ok(Self { bundle })
     }
 
-    /// A message with the given text arguments.
+    /// A message with the given arguments.
     ///
     /// # Errors
     /// Returns a [`TextError`] if the message is missing or cannot be filled in.
-    pub fn format(&self, id: &str, args: &[(&str, &str)]) -> Result<String, TextError> {
+    pub fn format(&self, id: &str, args: &[(&str, Arg<'_>)]) -> Result<String, TextError> {
         let message = self
             .bundle
             .get_message(id)
@@ -92,8 +154,11 @@ impl Text {
             .value()
             .ok_or_else(|| TextError::MissingMessage(id.to_string()))?;
         let mut fluent_args = FluentArgs::new();
-        for &(key, value) in args {
-            fluent_args.set(key, value.to_string());
+        for (key, value) in args {
+            match value {
+                Arg::Text(text) => fluent_args.set(*key, text.as_ref()),
+                Arg::Number(number) => fluent_args.set(*key, *number),
+            }
         }
         let mut errors = Vec::new();
         let text = self
@@ -176,7 +241,7 @@ impl Text {
                 "clue-open",
                 &named(tile)?,
                 &[],
-                &[("position", (u16::from(position) + 1).to_string())],
+                &[("position", Arg::from(u16::from(position) + 1))],
             ),
         }
     }
@@ -194,12 +259,12 @@ impl Text {
         self.format(
             kind,
             &[
-                ("name", &name.text),
-                ("nom", &name.forms.nominative),
-                ("gen", &name.forms.genitive),
-                ("dat", &name.forms.dative),
-                ("ins", &name.forms.instrumental),
-                ("g", g),
+                ("name", Arg::from(name.text.as_str())),
+                ("nom", Arg::from(name.forms.nominative.as_str())),
+                ("gen", Arg::from(name.forms.genitive.as_str())),
+                ("dat", Arg::from(name.forms.dative.as_str())),
+                ("ins", Arg::from(name.forms.instrumental.as_str())),
+                ("g", Arg::from(g)),
             ],
         )
     }
@@ -208,7 +273,9 @@ impl Text {
     /// arguments of the clue message: `{key}` after a plain preposition or
     /// conjunction, `{key}_of` after one that takes "of", and `{key}_dat` and
     /// `{key}_ins` where the language has a dative or instrumental case (a
-    /// language that has none simply does not define those messages).
+    /// language that has none simply does not define those messages). Where
+    /// `tile-ins` exists, `{key}_so` is `"yes"` or `"no"` for Russian `с`/`со`
+    /// euphony before consonant clusters.
     fn object_phrases(&self, key: &str, name: &Name) -> Result<Vec<(String, String)>, TextError> {
         let mut phrases = vec![
             (key.to_string(), self.tile_phrase("tile-def", name)?),
@@ -219,6 +286,14 @@ impl Text {
                 phrases.push((format!("{key}_{suffix}"), self.tile_phrase(message, name)?));
             }
         }
+        if self.has_message("tile-ins") {
+            let so = if russian_takes_so(&name.forms.instrumental) {
+                "yes"
+            } else {
+                "no"
+            };
+            phrases.push((format!("{key}_so"), so.to_string()));
+        }
         Ok(phrases)
     }
 
@@ -228,19 +303,62 @@ impl Text {
         id: &str,
         subject: &Name,
         others: &[(&str, &Name)],
-        extra: &[(&str, String)],
+        extra: &[(&str, Arg<'_>)],
     ) -> Result<String, TextError> {
         let mut owned = vec![("a".to_string(), self.tile_phrase("tile-subject", subject)?)];
         for (key, name) in others {
             owned.extend(self.object_phrases(key, name)?);
         }
-        owned.extend(extra.iter().map(|(k, v)| ((*k).to_string(), v.clone())));
-        let args: Vec<(&str, &str)> = owned
+        let mut args: Vec<(&str, Arg<'_>)> = owned
             .iter()
-            .map(|(k, v)| (k.as_str(), v.as_str()))
+            .map(|(k, v)| (k.as_str(), Arg::from(v.as_str())))
             .collect();
+        args.extend(extra.iter().cloned());
         self.format(id, &args).map(capitalized)
     }
+}
+
+/// True if Russian preposition «с» becomes «со» before `word`: before a
+/// sibilant consonant cluster (`с`/`з`/`ш`/`ж`/`щ` + consonant or hard/soft
+/// sign, as in «со снежинкой», «со звездой», «со шляпой») or a fleeting-vowel
+/// initial cluster (`ль`, `лб`, `лж`, `лг`, `мх`, `мш`, `мн`, `мг`, `мз`,
+/// `рт`, `рв`, `рж`, as in «со львом», «со льдом»).
+fn russian_takes_so(word: &str) -> bool {
+    let mut chars = word.chars().flat_map(char::to_lowercase);
+    let (Some(first), Some(second)) = (chars.next(), chars.next()) else {
+        return false;
+    };
+    let is_consonant_or_sign = matches!(
+        second,
+        'б' | 'в'
+            | 'г'
+            | 'д'
+            | 'ж'
+            | 'з'
+            | 'й'
+            | 'к'
+            | 'л'
+            | 'м'
+            | 'н'
+            | 'п'
+            | 'р'
+            | 'с'
+            | 'т'
+            | 'ф'
+            | 'х'
+            | 'ц'
+            | 'ч'
+            | 'ш'
+            | 'щ'
+            | 'ъ'
+            | 'ь'
+    );
+    let sibilant_cluster = matches!(first, 'с' | 'з' | 'ш' | 'ж' | 'щ') && is_consonant_or_sign;
+    let fleeting_cluster = matches!(
+        (first, second),
+        ('л', 'ь' | 'б' | 'ж' | 'г') | ('м', 'х' | 'ш' | 'н' | 'г' | 'з') | ('р', 'т' | 'в' | 'ж')
+    );
+    sibilant_cluster || fleeting_cluster
 }
 
 /// The text with its first letter in capitals, for a language whose sentences
@@ -255,7 +373,7 @@ fn capitalized(text: String) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Text, TextError};
+    use super::{Arg, Text, TextError};
     use zebra_core::clue::Clue;
     use zebra_core::grid::Tile;
     use zebra_core::language::Language;
@@ -575,6 +693,56 @@ mod tests {
             say(l, Clue::Near(tile(0, 5), tile(0, 0))),
             "Der Bär ist neben dem Hund."
         );
+        // Weak nouns and adjective-noun tiles across other built-in families.
+        let sets = builtin();
+        let text = Text::new(l).expect("text");
+        let tile_in = |family_id: &str, index: usize| -> Name {
+            sets.iter()
+                .flat_map(|s| s.families.iter())
+                .find(|f| f.id == family_id)
+                .expect("family")
+                .tiles[index]
+                .names
+                .german
+                .clone()
+        };
+        let say_pair = |a: Name, b: Name| -> String {
+            text.clue(&Clue::Near(tile(0, 0), tile(0, 1)), |t| {
+                Some(if t.index == 0 { a.clone() } else { b.clone() })
+            })
+            .expect("sentence")
+        };
+        // Occupations: doctor (3), farmer (4).
+        assert_eq!(
+            say_pair(tile_in("occupations", 3), tile_in("occupations", 4)),
+            "Der Arzt ist neben dem Bauern."
+        );
+        assert_eq!(
+            say_pair(tile_in("occupations", 4), tile_in("occupations", 3)),
+            "Der Bauer ist neben dem Arzt."
+        );
+        // Christmas: gift (4), glowing star (7).
+        assert_eq!(
+            say_pair(tile_in("christmas", 7), tile_in("christmas", 4)),
+            "Der leuchtende Stern ist neben dem Geschenk."
+        );
+        // Moon phases: first quarter (2), waxing gibbous (3), waning gibbous (5), last quarter (6).
+        assert_eq!(
+            say_pair(tile_in("moon-phases", 2), tile_in("moon-phases", 3)),
+            "Das erste Viertel ist neben dem zunehmenden Mond."
+        );
+        assert_eq!(
+            say_pair(tile_in("moon-phases", 3), tile_in("moon-phases", 5)),
+            "Der zunehmende Mond ist neben dem abnehmenden Mond."
+        );
+        assert_eq!(
+            say_pair(tile_in("moon-phases", 5), tile_in("moon-phases", 6)),
+            "Der abnehmende Mond ist neben dem letzten Viertel."
+        );
+        assert_eq!(
+            say_pair(tile_in("moon-phases", 6), tile_in("moon-phases", 2)),
+            "Das letzte Viertel ist neben dem ersten Viertel."
+        );
     }
 
     #[test]
@@ -630,6 +798,94 @@ mod tests {
 
     #[test]
     #[wasm_bindgen_test::wasm_bindgen_test]
+    fn russian_near_preposition_uses_so_before_clusters() {
+        let sets = builtin();
+        let text = Text::new(Language::Russian).expect("text");
+        let find_russian = |english: &str| -> Name {
+            sets.iter()
+                .flat_map(|s| s.families.iter())
+                .flat_map(|f| f.tiles.iter())
+                .find(|t| t.names.english.text == english)
+                .unwrap_or_else(|| panic!("missing tile {english}"))
+                .names
+                .russian
+                .clone()
+        };
+        let near = |a: &str, b: &str| -> String {
+            let (na, nb) = (find_russian(a), find_russian(b));
+            text.clue(&Clue::Near(tile(0, 0), tile(0, 1)), |t| {
+                Some(if t.index == 0 { na.clone() } else { nb.clone() })
+            })
+            .expect("sentence")
+        };
+        // Sibilant and fleeting-vowel clusters take «со».
+        for (target, expected_tail) in [
+            ("snowflake", "рядом со снежинкой."),
+            ("elephant", "рядом со слоном."),
+            ("star", "рядом со звездой."),
+            ("pig", "рядом со свиньёй."),
+            ("hat", "рядом со шляпой."),
+            ("scorpion", "рядом со скорпионом."),
+            ("lion", "рядом со львом."),
+            ("snake", "рядом со змеёй."),
+            ("syringe", "рядом со шприцем."),
+            ("violin", "рядом со скрипкой."),
+            ("satellite", "рядом со спутником."),
+            ("scooter", "рядом со скутером."),
+        ] {
+            let sentence = near("dog", target);
+            assert!(
+                sentence.ends_with(expected_tail),
+                "expected {expected_tail:?}, got {sentence:?}"
+            );
+        }
+        // Single sibilant + vowel or non-triggering clusters keep «с».
+        for (target, expected_tail) in [
+            ("cat", "рядом с кошкой."),
+            ("owl", "рядом с совой."),
+            ("cheese", "рядом с сыром."),
+            ("glowing star", "рядом с сияющей звездой."),
+            ("Earth", "рядом с Землёй."),
+            ("scarf", "рядом с шарфом."),
+            ("doctor", "рядом с врачом."),
+            ("onion", "рядом с луковицей."),
+            ("bow", "рядом с луком."),
+            ("red circle", "рядом с красным кругом."),
+            ("blue circle", "рядом с синим кругом."),
+        ] {
+            let sentence = near("dog", target);
+            assert!(
+                sentence.ends_with(expected_tail),
+                "expected {expected_tail:?}, got {sentence:?}"
+            );
+        }
+        // Between clues do not use «с» / «со».
+        let (dog, elephant, lion) = (
+            find_russian("dog"),
+            find_russian("elephant"),
+            find_russian("lion"),
+        );
+        let between = text
+            .clue(
+                &Clue::Between {
+                    middle: tile(0, 0),
+                    a: tile(0, 1),
+                    b: tile(0, 2),
+                },
+                |t| {
+                    Some(match t.index {
+                        0 => dog.clone(),
+                        1 => elephant.clone(),
+                        _ => lion.clone(),
+                    })
+                },
+            )
+            .expect("sentence");
+        assert_eq!(between, "Собака точно между слоном и львом.");
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
     fn interface_strings_exist_in_every_language() {
         for l in Language::ALL {
             let text = Text::new(l).expect("text");
@@ -647,71 +903,62 @@ mod tests {
         }
     }
 
+    /// Optional grammatical-case tile phrases defined only by languages that use them.
+    const OPTIONAL_CASE_MESSAGES: &[&str] = &["tile-dat", "tile-ins"];
+
+    fn message_ids(ftl: &str) -> Vec<&str> {
+        ftl.lines()
+            .filter(|l| l.starts_with(|c: char| c.is_ascii_lowercase()))
+            .filter_map(|l| l.split_once(" =").map(|(id, _)| id))
+            .collect()
+    }
+
     // A message that names an argument nobody passes, or a message with a typo
-    // in a variable, only fails when it is used. Format every message once with
-    // every argument the game ever passes, in every language.
+    // in a variable, only fails when it is used. Format every message with
+    // every argument the game ever passes, in every language, across plural
+    // categories.
     #[test]
     #[wasm_bindgen_test::wasm_bindgen_test]
     fn every_message_formats_in_every_language() {
-        let names = [
-            "name",
-            "nom",
-            "gen",
-            "dat",
-            "ins",
-            "g",
-            "a",
-            "b",
-            "c",
-            "b_of",
-            "c_of",
-            "b_dat",
-            "c_dat",
-            "b_ins",
-            "c_ins",
+        let text_names = [
+            "name", "nom", "gen", "dat", "ins", "g", "a", "b", "c", "b_of", "c_of", "b_dat",
+            "c_dat", "b_ins", "c_ins", "b_so", "c_so", "family", "tile", "tiles", "clues", "clue",
+            "kind", "detail", "section", "topic", "what", "time", "average", "total",
+        ];
+        let number_names = [
             "position",
             "count",
-            "family",
-            "tile",
-            "tiles",
-            "clues",
-            "clue",
             "max",
             "min",
-            "kind",
             "wins",
             "losses",
             "sizes",
             "sets",
             "tips",
-            "detail",
-            "section",
             "needed",
             "available",
-            "topic",
-            "what",
-            "time",
-            "average",
-            "total",
             "timed",
         ];
-        let args: Vec<(&str, &str)> = names.iter().map(|&n| (n, "x")).collect();
-        let ids: Vec<&str> = super::ENGLISH
-            .lines()
-            .filter(|l| l.starts_with(|c: char| c.is_ascii_lowercase()))
-            .filter_map(|l| l.split_once(" =").map(|(id, _)| id))
-            .collect();
         for l in Language::ALL {
             let text = Text::new(l).expect("text");
-            for id in &ids {
-                text.format(id, &args)
-                    .unwrap_or_else(|e| panic!("{l:?} {id}: {e:?}"));
+            let ids = message_ids(super::source(l));
+            for n in [0_u64, 1, 2, 5] {
+                let mut args: Vec<(&str, Arg<'_>)> = text_names
+                    .iter()
+                    .map(|&name| (name, Arg::from("x")))
+                    .collect();
+                args.extend(number_names.iter().map(|&name| (name, Arg::from(n))));
+                for id in &ids {
+                    text.format(id, &args)
+                        .unwrap_or_else(|e| panic!("{l:?} {id} ({n}): {e:?}"));
+                }
             }
         }
     }
 
     // Every clue over every pair of tiles of a family reads as a sentence, in
-    // every language: no tile lacks a form, and no sentence is empty.
+    // every language, both upright and turned: no tile lacks a form, and no
+    // sentence is empty.
     #[test]
     #[wasm_bindgen_test::wasm_bindgen_test]
     fn every_clue_over_every_built_in_tile_makes_a_sentence() {
@@ -732,6 +979,10 @@ mod tests {
                         let c = (a + 2) % count;
                         for clue in [
                             Clue::Near(tile(0, a), tile(0, b)),
+                            Clue::Directional {
+                                left: tile(0, a),
+                                right: tile(0, b),
+                            },
                             Clue::Vertical(tile(0, a), tile(0, b)),
                             Clue::Between {
                                 middle: tile(0, a),
@@ -743,12 +994,15 @@ mod tests {
                                 position: 0,
                             },
                         ] {
-                            let sentence = text.clue(&clue, name).expect("sentence");
-                            assert!(sentence.ends_with('.'), "{l:?} {sentence}");
-                            assert!(
-                                sentence.chars().next().is_some_and(char::is_uppercase),
-                                "{l:?} {sentence}"
-                            );
+                            for turned in [false, true] {
+                                let sentence =
+                                    text.clue_turned(&clue, turned, name).expect("sentence");
+                                assert!(sentence.ends_with('.'), "{l:?} {sentence}");
+                                assert!(
+                                    sentence.chars().next().is_some_and(char::is_uppercase),
+                                    "{l:?} {sentence}"
+                                );
+                            }
                         }
                     }
                 }
@@ -756,22 +1010,173 @@ mod tests {
         }
     }
 
-    // Every message English defines must exist in every other language.
+    // Every message English defines must exist in every other language, and no
+    // language may carry orphan keys absent from English (aside from optional
+    // grammatical-case tile phrases).
     #[test]
     #[wasm_bindgen_test::wasm_bindgen_test]
     fn every_language_defines_every_message() {
-        let ids: Vec<&str> = super::ENGLISH
-            .lines()
-            .filter(|l| l.starts_with(|c: char| c.is_ascii_lowercase()))
-            .filter_map(|l| l.split_once(" =").map(|(id, _)| id))
-            .collect();
-        assert!(ids.len() > 40);
+        let english_ids = message_ids(super::ENGLISH);
+        assert!(english_ids.len() > 40);
         for l in Language::ALL {
             let text = Text::new(l).expect("text");
-            for id in &ids {
+            for id in &english_ids {
                 assert!(text.has_message(id), "{l:?} lacks {id}");
             }
+            for id in message_ids(super::source(l)) {
+                assert!(
+                    english_ids.contains(&id) || OPTIONAL_CASE_MESSAGES.contains(&id),
+                    "{l:?} defines orphan message {id}"
+                );
+            }
         }
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn candidate_counts_pluralize_in_every_language() {
+        let cell_open = |l: Language, count: usize| {
+            Text::new(l)
+                .expect("text")
+                .format(
+                    "cell-open",
+                    &[
+                        ("family", Arg::from("F")),
+                        ("position", Arg::from(1_u8)),
+                        ("count", Arg::from(count)),
+                    ],
+                )
+                .expect("cell-open")
+        };
+        for (l, count, expected) in [
+            (Language::English, 0, "F, position 1: 0 candidates."),
+            (Language::English, 1, "F, position 1: 1 candidate."),
+            (Language::English, 2, "F, position 1: 2 candidates."),
+            (Language::Spanish, 0, "F, posición 1: 0 candidatos."),
+            (Language::Spanish, 1, "F, posición 1: 1 candidato."),
+            (Language::Spanish, 2, "F, posición 1: 2 candidatos."),
+            (Language::French, 0, "F, position 1 : 0 candidat."),
+            (Language::French, 1, "F, position 1 : 1 candidat."),
+            (Language::French, 2, "F, position 1 : 2 candidats."),
+            (Language::German, 0, "F, Position 1: 0 Kandidaten."),
+            (Language::German, 1, "F, Position 1: 1 Kandidat."),
+            (Language::German, 2, "F, Position 1: 2 Kandidaten."),
+            (Language::Portuguese, 0, "F, posição 1: 0 candidatos."),
+            (Language::Portuguese, 1, "F, posição 1: 1 candidato."),
+            (Language::Portuguese, 2, "F, posição 1: 2 candidatos."),
+            (Language::Russian, 0, "F, позиция 1: 0 кандидатов."),
+            (Language::Russian, 1, "F, позиция 1: 1 кандидат."),
+            (Language::Russian, 2, "F, позиция 1: 2 кандидата."),
+            (Language::Russian, 5, "F, позиция 1: 5 кандидатов."),
+            (Language::Russian, 21, "F, позиция 1: 21 кандидат."),
+        ] {
+            assert_eq!(cell_open(l, count), expected, "{l:?} ({count})");
+        }
+        let too_many_open = |l: Language, max: u8| {
+            Text::new(l)
+                .expect("text")
+                .format("setup-error-too-many-open", &[("max", Arg::from(max))])
+                .expect("setup-error-too-many-open")
+        };
+        assert_eq!(
+            too_many_open(Language::English, 1),
+            "At most 1 open clue fits this board size."
+        );
+        assert_eq!(
+            too_many_open(Language::English, 4),
+            "At most 4 open clues fit this board size."
+        );
+        assert_eq!(
+            too_many_open(Language::Russian, 1),
+            "Для такого размера поля подходит не более 1 открытой подсказки."
+        );
+        assert_eq!(
+            too_many_open(Language::Russian, 4),
+            "Для такого размера поля подходит не более 4 открытых подсказок."
+        );
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn data_counts_pluralize_in_every_language() {
+        let summary = |l: Language, n: u64| {
+            Text::new(l)
+                .expect("text")
+                .format(
+                    "data-import-summary",
+                    &[
+                        ("wins", Arg::from(n)),
+                        ("losses", Arg::from(n)),
+                        ("sizes", Arg::from(n)),
+                        ("sets", Arg::from(n)),
+                        ("tips", Arg::from(n)),
+                        ("timed", Arg::from(n)),
+                    ],
+                )
+                .expect("summary")
+        };
+        assert_eq!(
+            summary(Language::English, 1),
+            "This file holds 1 win, 1 loss, 1 remembered board size, 1 tile set and 1 dismissed tip. Timed puzzles: 1. Applying it replaces your current data."
+        );
+        assert_eq!(
+            summary(Language::English, 2),
+            "This file holds 2 wins, 2 losses, 2 remembered board sizes, 2 tile sets and 2 dismissed tips. Timed puzzles: 2. Applying it replaces your current data."
+        );
+        assert_eq!(
+            summary(Language::German, 1),
+            "Diese Datei enthält 1 Sieg, 1 Niederlage, 1 gemerkte Brettgröße, 1 Kachelsatz und 1 ausgeblendeten Tipp. Rätsel mit gemessener Zeit: 1. Wenn du sie anwendest, werden deine aktuellen Daten ersetzt."
+        );
+        assert_eq!(
+            summary(Language::Portuguese, 0),
+            "Este arquivo contém 0 vitórias, 0 derrotas, 0 tamanhos de tabuleiro lembrados, 0 conjuntos de peças e 0 dicas dispensadas. Quebra-cabeças cronometrados: 0. Aplicá-lo substitui seus dados atuais."
+        );
+        assert_eq!(
+            summary(Language::Portuguese, 1),
+            "Este arquivo contém 1 vitória, 1 derrota, 1 tamanho de tabuleiro lembrado, 1 conjunto de peças e 1 dica dispensada. Quebra-cabeças cronometrados: 1. Aplicá-lo substitui seus dados atuais."
+        );
+        assert_eq!(
+            summary(Language::Russian, 1),
+            "В этом файле: 1 победа, 1 поражение, 1 запомненный размер поля, 1 набор фишек, 1 скрытый совет. Решено на время: 1. Применение заменит ваши текущие данные."
+        );
+        assert_eq!(
+            summary(Language::Russian, 2),
+            "В этом файле: 2 победы, 2 поражения, 2 запомненных размера поля, 2 набора фишек, 2 скрытых совета. Решено на время: 2. Применение заменит ваши текущие данные."
+        );
+        assert_eq!(
+            summary(Language::Russian, 5),
+            "В этом файле: 5 побед, 5 поражений, 5 запомненных размеров поля, 5 наборов фишек, 5 скрытых советов. Решено на время: 5. Применение заменит ваши текущие данные."
+        );
+
+        let totals = |l: Language, wins: u64, losses: u64| {
+            Text::new(l)
+                .expect("text")
+                .format(
+                    "data-totals-row",
+                    &[
+                        ("kind", Arg::from("3x4")),
+                        ("wins", Arg::from(wins)),
+                        ("losses", Arg::from(losses)),
+                    ],
+                )
+                .expect("totals")
+        };
+        assert_eq!(totals(Language::Spanish, 1, 1), "3x4: 1 ganado, 1 perdido");
+        assert_eq!(
+            totals(Language::Spanish, 2, 0),
+            "3x4: 2 ganados, 0 perdidos"
+        );
+        assert_eq!(totals(Language::French, 1, 0), "3x4 : 1 gagné, 0 perdu");
+        assert_eq!(totals(Language::French, 2, 3), "3x4 : 2 gagnés, 3 perdus");
+        assert_eq!(
+            totals(Language::Portuguese, 1, 0),
+            "3x4: 1 ganho, 0 perdidos"
+        );
+        assert_eq!(
+            totals(Language::Russian, 1, 2),
+            "3x4: 1 победа, 2 поражения"
+        );
+        assert_eq!(totals(Language::Russian, 5, 1), "3x4: 5 побед, 1 поражение");
     }
 
     #[test]
