@@ -18,6 +18,7 @@ use zebra_core::play::{Action, CellContent, CellId, CellView, Failure, Outcome, 
 use zebra_core::tiles::{builtin_sets, draw_families, Family, Name};
 
 use zebra_data::{record, record_time, time_key, ClueView, GameResult, PlayerData};
+use zebra_text::Arg;
 
 use crate::art::art_view;
 use crate::clue_dock::ClueDock;
@@ -537,7 +538,7 @@ fn Game(
         })
         .collect();
 
-    let say = move |id: &str, args: &[(&str, &str)]| i18n.say(id, args);
+    let say = move |id: &str, args: &[(&str, Arg<'_>)]| i18n.say(id, args);
     let tile_name = move |r: usize, t: usize| -> String {
         families.with_value(|f| {
             f.get(r)
@@ -588,31 +589,37 @@ fn Game(
                 &[
                     (
                         "tile",
-                        &tile_name(usize::from(cell.category), usize::from(tile)),
+                        Arg::from(tile_name(usize::from(cell.category), usize::from(tile))),
                     ),
-                    ("family", &family_label(usize::from(cell.category))),
-                    ("position", &(cell.position + 1).to_string()),
+                    (
+                        "family",
+                        Arg::from(family_label(usize::from(cell.category))),
+                    ),
+                    ("position", Arg::from(cell.position + 1)),
                 ],
             ),
             Action::Hide { cell, tile } => say(
                 "announce-hidden",
                 &[(
                     "tile",
-                    &tile_name(usize::from(cell.category), usize::from(tile)),
+                    Arg::from(tile_name(usize::from(cell.category), usize::from(tile))),
                 )],
             ),
             Action::Restore { cell, tile } => say(
                 "announce-restored",
                 &[(
                     "tile",
-                    &tile_name(usize::from(cell.category), usize::from(tile)),
+                    Arg::from(tile_name(usize::from(cell.category), usize::from(tile))),
                 )],
             ),
             Action::Clear { cell } => say(
                 "announce-cleared",
                 &[
-                    ("family", &family_label(usize::from(cell.category))),
-                    ("position", &(cell.position + 1).to_string()),
+                    (
+                        "family",
+                        Arg::from(family_label(usize::from(cell.category))),
+                    ),
+                    ("position", Arg::from(cell.position + 1)),
                 ],
             ),
         }
@@ -661,7 +668,7 @@ fn Game(
                 } else {
                     "announce-clue-shown"
                 };
-                say(id, &[("clue", &sentence)])
+                say(id, &[("clue", Arg::from(&sentence))])
             }
         }
     };
@@ -706,7 +713,10 @@ fn Game(
         clue_pop.set(None);
         // Shown as well as announced: what changed can be anywhere on the page.
         show(
-            say("announce-undone", &[("what", &describe_step(own))]),
+            say(
+                "announce-undone",
+                &[("what", Arg::from(describe_step(own)))],
+            ),
             false,
         );
     };
@@ -803,7 +813,10 @@ fn Game(
             });
             if ruled_out {
                 show(
-                    say("candidate-ruled-out", &[("tile", &tile_name(r, t))]),
+                    say(
+                        "candidate-ruled-out",
+                        &[("tile", Arg::from(tile_name(r, t)))],
+                    ),
                     false,
                 );
                 return;
@@ -868,13 +881,14 @@ fn Game(
                     &[
                         (
                             "tiles",
-                            &open
-                                .iter()
-                                .map(|&t| tile_name(r, usize::from(t)))
-                                .collect::<Vec<_>>()
-                                .join(", "),
+                            Arg::from(
+                                open.iter()
+                                    .map(|&t| tile_name(r, usize::from(t)))
+                                    .collect::<Vec<_>>()
+                                    .join(", "),
+                            ),
                         ),
-                        ("clues", &applicable_clues(&cv.clues)),
+                        ("clues", Arg::from(applicable_clues(&cv.clues))),
                     ],
                 ),
                 _ => say("cell-detail-none", &[]),
@@ -995,25 +1009,25 @@ fn Game(
             CellSummary::Given(t) => say(
                 "cell-given",
                 &[
-                    ("family", &family_label(r)),
-                    ("position", &(c + 1).to_string()),
-                    ("tile", &tile_name(r, usize::from(t))),
+                    ("family", Arg::from(family_label(r))),
+                    ("position", Arg::from(c + 1)),
+                    ("tile", Arg::from(tile_name(r, usize::from(t)))),
                 ],
             ),
             CellSummary::Answered(t) => say(
                 "cell-answered",
                 &[
-                    ("family", &family_label(r)),
-                    ("position", &(c + 1).to_string()),
-                    ("tile", &tile_name(r, usize::from(t))),
+                    ("family", Arg::from(family_label(r))),
+                    ("position", Arg::from(c + 1)),
+                    ("tile", Arg::from(tile_name(r, usize::from(t)))),
                 ],
             ),
             CellSummary::Open(count) => say(
                 "cell-open",
                 &[
-                    ("family", &family_label(r)),
-                    ("position", &(c + 1).to_string()),
-                    ("count", &count.to_string()),
+                    ("family", Arg::from(family_label(r))),
+                    ("position", Arg::from(c + 1)),
+                    ("count", Arg::from(count)),
                 ],
             ),
         };
@@ -1034,7 +1048,7 @@ fn Game(
                         TileStatus::Hidden => "candidate-hidden",
                         TileStatus::RuledOut => "candidate-ruled-out",
                     };
-                    say(id, &[("tile", &tile_name(r, t))])
+                    say(id, &[("tile", Arg::from(tile_name(r, t)))])
                 };
                 let art = families.with_value(|f| {
                     f.get(r).and_then(|fam| fam.tiles.get(t)).map(|d| art_view(&d.art))
@@ -1181,7 +1195,7 @@ fn Game(
     };
     let time_text = move || {
         let time = clock(u64::from(elapsed.get().unwrap_or(0)));
-        say("timer-value", &[("time", &time)])
+        say("timer-value", &[("time", Arg::from(&time))])
     };
     // The average waits for the win, so it is never something to race against.
     let kind_of_puzzle = StoredValue::new(time_key(
@@ -1195,7 +1209,7 @@ fn Game(
         data.with(|d| kind_of_puzzle.with_value(|key| d.times.by_kind.get(key).copied()))
             .filter(|_| won)
             .and_then(|tally| tally.average())
-            .map(|average| say("timer-average", &[("time", &clock(average))]))
+            .map(|average| say("timer-average", &[("time", Arg::from(clock(average)))]))
     };
     let status_class = move || match view.with(|v| v.status) {
         Status::InProgress => "",

@@ -79,7 +79,11 @@ family-yellow = Formas amarelas
 board-label = Tabuleiro
 cell-answered = { $family }, posição { $position }: { $tile }.
 cell-given = { $family }, posição { $position }: { $tile }, pista aberta.
-cell-open = { $family }, posição { $position }: { $count } candidatos.
+cell-open =
+    { $family }, posição { $position }: { $count ->
+        [1] { $count } candidato
+       *[other] { $count } candidatos
+    }.
 cell-detail = Candidatos: { $tiles }. Pistas que se aplicam: { $clues }.
 cell-detail-none = Não restam candidatos.
 candidate-open = { $tile }, candidato
@@ -147,7 +151,11 @@ setup-error-number = Digite números inteiros para o tamanho e as pistas abertas
 setup-error-too-few-categories = Um tabuleiro precisa de pelo menos { $min } categorias.
 setup-error-too-few-positions = Um tabuleiro precisa de pelo menos { $min } posições.
 setup-error-too-large = Um tabuleiro pode ter no máximo { $max } categorias e { $max } posições.
-setup-error-too-many-open = No máximo { $max } pistas abertas cabem neste tamanho de tabuleiro.
+setup-error-too-many-open =
+    { $max ->
+        [1] No máximo { $max } pista aberta cabe neste tamanho de tabuleiro.
+       *[other] No máximo { $max } pistas abertas cabem neste tamanho de tabuleiro.
+    }
 setup-error-no-puzzle = Nenhum quebra-cabeça foi encontrado com estas configurações. Tente menos pistas abertas.
 setup-error-internal = Algo deu errado ao criar o quebra-cabeça. Tente outras configurações.
 
@@ -155,11 +163,22 @@ data-heading = Seus dados
 data-local-only = Seus dados ficam guardados só neste dispositivo, no seu navegador. Nada é enviado para lugar nenhum. Limpar os dados do navegador os apaga.
 data-totals = Totais
 data-totals-empty = Ainda não há quebra-cabeças concluídos. Os abandonados não contam.
-data-totals-row = { $kind }: { $wins } ganhos, { $losses } perdidos
+data-totals-row =
+    { $kind }: { $wins ->
+        [1] { $wins } ganho
+       *[other] { $wins } ganhos
+    }, { $losses ->
+        [1] { $losses } perdido
+       *[other] { $losses } perdidos
+    }
 data-times = Tempo de jogo
 data-times-empty = Nenhum quebra-cabeça cronometrado foi resolvido ainda.
 data-times-note = Cada linha começa com o tamanho do tabuleiro, o número de pistas abertas e o que acontece com uma jogada errada.
-data-times-row = { $kind }: média { $average }, resolvidos { $count }, total { $total }
+data-times-row =
+    { $kind }: média { $average }, { $count ->
+        [1] { $count } resolvido
+       *[other] { $count } resolvidos
+    }, total { $total }
 data-difficulty = Dificuldade inicial
 data-frozen = Manter como está o meu número inicial de pistas abertas
 data-tilesets = Conjuntos de peças
@@ -173,7 +192,23 @@ data-import = Importar
 data-import-label = Cole aqui um arquivo exportado
 data-import-preview = Pré-visualização
 data-import-apply = Substituir meus dados por este arquivo
-data-import-summary = Este arquivo contém { $wins } vitórias, { $losses } derrotas, { $sizes } tamanhos de tabuleiro lembrados, { $sets } conjuntos de peças e { $tips } dicas dispensadas. Quebra-cabeças cronometrados: { $timed }. Aplicá-lo substitui seus dados atuais.
+data-import-summary =
+    Este arquivo contém { $wins ->
+        [1] { $wins } vitória
+       *[other] { $wins } vitórias
+    }, { $losses ->
+        [1] { $losses } derrota
+       *[other] { $losses } derrotas
+    }, { $sizes ->
+        [1] { $sizes } tamanho de tabuleiro lembrado
+       *[other] { $sizes } tamanhos de tabuleiro lembrados
+    }, { $sets ->
+        [1] { $sets } conjunto de peças
+       *[other] { $sets } conjuntos de peças
+    } e { $tips ->
+        [1] { $tips } dica dispensada
+       *[other] { $tips } dicas dispensadas
+    }. Quebra-cabeças cronometrados: { $timed }. Aplicá-lo substitui seus dados atuais.
 data-import-done = Seus dados foram substituídos.
 data-error-malformed = Este não é um arquivo de dados válido: { $detail }
 data-error-format = Este arquivo não é um arquivo de dados do Quebra-cabeça da zebra.

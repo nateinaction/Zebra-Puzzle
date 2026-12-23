@@ -10,6 +10,7 @@ use zebra_core::params::{
 use zebra_core::play::Failure;
 use zebra_core::puzzle::Puzzle;
 use zebra_core::tiles::{builtin_sets, draw_families, DrawError, Family};
+use zebra_text::Arg;
 
 use crate::config::{seed_hex, Config};
 
@@ -48,8 +49,8 @@ impl SetupError {
         &self,
         categories: u8,
         positions: u8,
-    ) -> (&'static str, Vec<(&'static str, String)>) {
-        let min = |n: u8| vec![("min", n.to_string())];
+    ) -> (&'static str, Vec<(&'static str, Arg<'static>)>) {
+        let min = |n: u8| vec![("min", Arg::from(n))];
         match self {
             Self::NotANumber => ("setup-error-number", vec![]),
             Self::Params(
@@ -60,18 +61,18 @@ impl SetupError {
             ) => ("setup-error-too-few-positions", min(MIN_POSITIONS)),
             Self::Params(ParamsError::Board(_)) => (
                 "setup-error-too-large",
-                vec![("max", MAX_DIMENSION.to_string())],
+                vec![("max", Arg::from(MAX_DIMENSION))],
             ),
             Self::Params(ParamsError::TooManyOpenClues) => (
                 "setup-error-too-many-open",
-                vec![("max", open_cap(categories, positions).to_string())],
+                vec![("max", Arg::from(open_cap(categories, positions)))],
             ),
             Self::Generate(GenerateError::NoPuzzleFound) => ("setup-error-no-puzzle", vec![]),
             Self::Tiles(DrawError::NotEnoughFamilies { needed, available }) => (
                 "setup-error-tiles",
                 vec![
-                    ("needed", needed.to_string()),
-                    ("available", available.to_string()),
+                    ("needed", Arg::from(*needed)),
+                    ("available", Arg::from(*available)),
                 ],
             ),
             Self::Params(_) | Self::Generate(GenerateError::Unverified(_)) => {
@@ -175,6 +176,7 @@ mod tests {
     use crate::config::parse_query;
     use zebra_core::params::ParamsError;
     use zebra_core::play::Failure;
+    use zebra_text::Arg;
 
     fn both() -> Vec<String> {
         zebra_data::all_tile_sets()
@@ -233,7 +235,7 @@ mod tests {
         let too_many =
             plan("3", "4", "13", Failure::Quiet, &both(), [1; 32]).expect_err("too many");
         assert_eq!(too_many.message(3, 4).0, "setup-error-too-many-open");
-        assert_eq!(too_many.message(3, 4).1, vec![("max", "4".to_string())]);
+        assert_eq!(too_many.message(3, 4).1, vec![("max", Arg::from(4_u8))]);
         let none = plan("3", "4", "12", Failure::Quiet, &both(), [1; 32]).expect_err("no puzzle");
         assert_eq!(none.message(3, 4).0, "setup-error-no-puzzle");
         let large = plan("9", "4", "0", Failure::Quiet, &both(), [1; 32]).expect_err("large");

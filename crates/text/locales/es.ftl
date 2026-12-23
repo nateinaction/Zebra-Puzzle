@@ -77,7 +77,11 @@ family-yellow = Formas amarillas
 board-label = Tablero
 cell-answered = { $family }, posición { $position }: { $tile }.
 cell-given = { $family }, posición { $position }: { $tile }, pista abierta.
-cell-open = { $family }, posición { $position }: { $count } candidatos.
+cell-open =
+    { $family }, posición { $position }: { $count ->
+        [one] { $count } candidato
+       *[other] { $count } candidatos
+    }.
 cell-detail = Candidatos: { $tiles }. Pistas que se aplican: { $clues }.
 cell-detail-none = No quedan candidatos.
 candidate-open = { $tile }, candidato
@@ -145,7 +149,11 @@ setup-error-number = Introduce números enteros para el tamaño y las pistas abi
 setup-error-too-few-categories = Un tablero necesita al menos { $min } categorías.
 setup-error-too-few-positions = Un tablero necesita al menos { $min } posiciones.
 setup-error-too-large = Un tablero puede tener como máximo { $max } categorías y { $max } posiciones.
-setup-error-too-many-open = Caben como máximo { $max } pistas abiertas en este tamaño.
+setup-error-too-many-open =
+    { $max ->
+        [one] Cabe como máximo { $max } pista abierta en este tamaño.
+       *[other] Caben como máximo { $max } pistas abiertas en este tamaño.
+    }
 setup-error-no-puzzle = No se encontró ningún rompecabezas con estos ajustes. Prueba con menos pistas abiertas.
 setup-error-internal = Algo salió mal al crear el rompecabezas. Prueba con otros ajustes.
 
@@ -153,11 +161,22 @@ data-heading = Tus datos
 data-local-only = Tus datos se guardan solo en este dispositivo, en tu navegador. No se envía nada a ningún sitio. Borrar los datos del navegador los elimina.
 data-totals = Totales
 data-totals-empty = Aún no hay rompecabezas terminados. Los abandonados no cuentan.
-data-totals-row = { $kind }: { $wins } ganados, { $losses } perdidos
+data-totals-row =
+    { $kind }: { $wins ->
+        [one] { $wins } ganado
+       *[other] { $wins } ganados
+    }, { $losses ->
+        [one] { $losses } perdido
+       *[other] { $losses } perdidos
+    }
 data-times = Tiempo de juego
 data-times-empty = Aún no has resuelto rompecabezas con cronómetro.
 data-times-note = Cada línea empieza con el tamaño del tablero, el número de pistas abiertas y qué pasa con una jugada incorrecta.
-data-times-row = { $kind }: promedio { $average }, resueltos { $count }, total { $total }
+data-times-row =
+    { $kind }: promedio { $average }, { $count ->
+        [one] { $count } resuelto
+       *[other] { $count } resueltos
+    }, total { $total }
 data-difficulty = Dificultad inicial
 data-frozen = Mantener mi número inicial de pistas abiertas como está
 data-tilesets = Conjuntos de fichas
@@ -171,7 +190,23 @@ data-import = Importar
 data-import-label = Pega aquí un archivo exportado
 data-import-preview = Vista previa
 data-import-apply = Reemplazar mis datos con este archivo
-data-import-summary = Este archivo contiene { $wins } victorias, { $losses } derrotas, { $sizes } tamaños de tablero recordados, { $sets } conjuntos de fichas y { $tips } consejos descartados. Rompecabezas cronometrados: { $timed }. Aplicarlo reemplaza tus datos actuales.
+data-import-summary =
+    Este archivo contiene { $wins ->
+        [one] { $wins } victoria
+       *[other] { $wins } victorias
+    }, { $losses ->
+        [one] { $losses } derrota
+       *[other] { $losses } derrotas
+    }, { $sizes ->
+        [one] { $sizes } tamaño de tablero recordado
+       *[other] { $sizes } tamaños de tablero recordados
+    }, { $sets ->
+        [one] { $sets } conjunto de fichas
+       *[other] { $sets } conjuntos de fichas
+    } y { $tips ->
+        [one] { $tips } consejo descartado
+       *[other] { $tips } consejos descartados
+    }. Rompecabezas cronometrados: { $timed }. Aplicarlo reemplaza tus datos actuales.
 data-import-done = Tus datos fueron reemplazados.
 data-error-malformed = Ese no es un archivo de datos válido: { $detail }
 data-error-format = Ese archivo no es un archivo de datos del Rompecabezas de la cebra.

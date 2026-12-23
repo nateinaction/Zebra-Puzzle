@@ -11,6 +11,7 @@ use crate::setup::{build, open_cap, presets, Planned, SetupError};
 use crate::storage::{load_setup, save_setup, Notice, SavedSetup};
 use crate::teach::Topic;
 use crate::teach_view::HelpButton;
+use zebra_text::Arg;
 
 fn seed() -> Result<[u8; 32], String> {
     let crypto = web_sys::window()
@@ -50,7 +51,7 @@ pub fn SetupScreen(
     /// Starts the generated puzzle in-app without reloading the page.
     on_start: Callback<Planned>,
 ) -> impl IntoView {
-    let say = move |id: &str, args: &[(&str, &str)]| i18n.say(id, args);
+    let say = move |id: &str, args: &[(&str, Arg<'_>)]| i18n.say(id, args);
     let saved = load_setup();
     let categories = RwSignal::new(
         saved
@@ -113,8 +114,6 @@ pub fn SetupScreen(
                 .map_err(|e: SetupError| {
                     let (c, p) = numbers();
                     let (id, args) = e.message(c, p);
-                    let args: Vec<(&str, &str)> =
-                        args.iter().map(|(k, v)| (*k, v.as_str())).collect();
                     say(id, &args)
                 })
             });
@@ -201,7 +200,7 @@ pub fn SetupScreen(
                                 open.set(event_target_value(&ev));
                             } />
                     </p>
-                    <p class="help" id="open-help">{move || say("setup-open-help", &[("max", &cap().to_string())])}</p>
+                    <p class="help" id="open-help">{move || say("setup-open-help", &[("max", Arg::from(cap()))])}</p>
                     <div role="group" aria-label=move || say("setup-preset-label", &[])>
                         <button type="button" on:click=move |_| preset(0)>{move || say("setup-preset-many", &[])}</button>
                         <button type="button" on:click=move |_| preset(1)>{move || say("setup-preset-some", &[])}</button>

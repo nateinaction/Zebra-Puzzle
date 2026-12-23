@@ -11,7 +11,11 @@ tile-def = { $nom }
 tile-of = { $gen }
 tile-ins = { $ins }
 
-clue-near = { $a } рядом с { $b_ins }.
+clue-near =
+    { $a } рядом { $b_so ->
+        [yes] со
+       *[no] с
+    } { $b_ins }.
 clue-directional = { $a } где-то слева от { $b_of }.
 clue-directional-turned = { $a } где-то выше { $b_of }.
 clue-vertical = { $a } в той же позиции, что и { $b }.
@@ -70,7 +74,12 @@ family-yellow = Жёлтые фигуры
 board-label = Поле
 cell-answered = { $family }, позиция { $position }: { $tile }.
 cell-given = { $family }, позиция { $position }: { $tile }, открытая подсказка.
-cell-open = { $family }, позиция { $position }: кандидатов — { $count }.
+cell-open =
+    { $family }, позиция { $position }: { $count ->
+        [one] { $count } кандидат
+        [few] { $count } кандидата
+       *[other] { $count } кандидатов
+    }.
 cell-detail = Кандидаты: { $tiles }. Подходящие подсказки: { $clues }.
 cell-detail-none = Кандидатов не осталось.
 candidate-open = { $tile }, кандидат
@@ -138,7 +147,11 @@ setup-error-number = Введите целые числа для размера 
 setup-error-too-few-categories = Для поля нужно не менее { $min } категорий.
 setup-error-too-few-positions = Для поля нужно не менее { $min } позиций.
 setup-error-too-large = В поле может быть не более { $max } категорий и { $max } позиций.
-setup-error-too-many-open = Для такого размера поля подходит не более { $max } открытых подсказок.
+setup-error-too-many-open =
+    { $max ->
+        [one] Для такого размера поля подходит не более { $max } открытой подсказки.
+       *[other] Для такого размера поля подходит не более { $max } открытых подсказок.
+    }
 setup-error-no-puzzle = Головоломка с такими настройками не найдена. Попробуйте меньше открытых подсказок.
 setup-error-internal = При создании головоломки что-то пошло не так. Попробуйте другие настройки.
 
@@ -146,7 +159,16 @@ data-heading = Ваши данные
 data-local-only = Ваши данные хранятся только на этом устройстве, в вашем браузере. Ничего никуда не отправляется. Очистка данных браузера удаляет их.
 data-totals = Итоги
 data-totals-empty = Завершённых головоломок пока нет. Брошенные не учитываются.
-data-totals-row = { $kind }: побед — { $wins }, поражений — { $losses }
+data-totals-row =
+    { $kind }: { $wins ->
+        [one] { $wins } победа
+        [few] { $wins } победы
+       *[other] { $wins } побед
+    }, { $losses ->
+        [one] { $losses } поражение
+        [few] { $losses } поражения
+       *[other] { $losses } поражений
+    }
 data-times = Время игры
 data-times-empty = Решённых на время головоломок пока нет.
 data-times-note = Каждая строка начинается с размера поля, числа открытых подсказок и последствий неверного хода.
@@ -164,7 +186,28 @@ data-import = Импорт
 data-import-label = Вставьте сюда экспортированный файл
 data-import-preview = Предпросмотр
 data-import-apply = Заменить мои данные этим файлом
-data-import-summary = В этом файле: побед — { $wins }, поражений — { $losses }, запомненных размеров поля — { $sizes }, наборов фишек — { $sets }, скрытых советов — { $tips }, решено на время — { $timed }. Применение заменит ваши текущие данные.
+data-import-summary =
+    В этом файле: { $wins ->
+        [one] { $wins } победа
+        [few] { $wins } победы
+       *[other] { $wins } побед
+    }, { $losses ->
+        [one] { $losses } поражение
+        [few] { $losses } поражения
+       *[other] { $losses } поражений
+    }, { $sizes ->
+        [one] { $sizes } запомненный размер поля
+        [few] { $sizes } запомненных размера поля
+       *[other] { $sizes } запомненных размеров поля
+    }, { $sets ->
+        [one] { $sets } набор фишек
+        [few] { $sets } набора фишек
+       *[other] { $sets } наборов фишек
+    }, { $tips ->
+        [one] { $tips } скрытый совет
+        [few] { $tips } скрытых совета
+       *[other] { $tips } скрытых советов
+    }. Решено на время: { $timed }. Применение заменит ваши текущие данные.
 data-import-done = Ваши данные заменены.
 data-error-malformed = Это недопустимый файл данных: { $detail }
 data-error-format = Этот файл не является файлом данных игры «Загадка зебры».
