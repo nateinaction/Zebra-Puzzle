@@ -133,7 +133,8 @@ pub fn App() -> impl IntoView {
     let lang = Memo::new(move |_| data.with(|d| initial_language(d, &browser)));
     let notice = RwSignal::new(loaded_notice);
     let feedback_notes = RwSignal::new(storage::load_feedback());
-    let texts = match crate::perf::measure_scope("zebra:texts-load", Texts::load) {
+    let initial_lang = lang.get_untracked();
+    let texts = match crate::perf::measure_scope("zebra:texts-load", || Texts::load(initial_lang)) {
         Ok(texts) => texts,
         Err(e) => return view! { <p role="alert">{e}</p> }.into_any(),
     };

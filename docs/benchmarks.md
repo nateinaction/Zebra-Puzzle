@@ -107,6 +107,9 @@ nix build .#site
 cd e2e
 npm run perf                             # 5 runs per scenario, writes e2e/out/perf-report.json
 node perf.mjs --runs 3                   # faster check
+node perf.mjs --cpu-throttle 4           # 4x CPU slowdown via CDP (mobile CPU class)
+node perf.mjs --network slow4g           # Slow 4G network via CDP (none|4g|slow4g|slow3g)
+node perf.mjs --mobile                   # 4x CPU + Slow 4G + 390x844 portrait viewport
 node perf.mjs --json                     # print structured JSON to stdout
 BASE_URL=http://127.0.0.1:8080 npm run perf
 ```
@@ -116,17 +119,27 @@ BASE_URL=http://127.0.0.1:8080 npm run perf
 | Metric | What it covers |
 |---|---|
 | `boot/module-load`, `boot/wasm-init`, `boot/boot`, `boot/setup-e2e` | `site/start.js` module import, `zebra-web_bg.wasm` instantiation, and first painted setup heading on a cold context (service workers blocked) |
-| `locale/switch` | Switching across all six languages (`es`, `de`, `ru`, `fr`, `pt`, `en`) on a `5x6` board through Settings and waiting for re-render |
-| `generate/url/{5x6,6x6,6x8}` | Cold page navigation with puzzle URL parameters through `[role=grid]` paint |
-| `generate/in-app/{5x6,6x6,6x8}` | Filling the setup form on an already-booted page and clicking Start through `[role=grid]` paint (isolates WASM generation + board mount from WASM boot) |
+| `locale/switch`, `locale/switch-cold`, `locale/switch-warm` | Switching across all six languages (`es`, `de`, `ru`, `fr`, `pt`, `en`) on a `5x6` board through Settings, split into first-time lazy-parsed switches (`cold`) and cached switches (`warm`) |
+| `generate/url/{5x6,6x6,6x8,8x8}` | Cold page navigation with puzzle URL parameters through `[role=grid]` paint |
+| `generate/in-app/{5x6,6x6,6x8,8x8}` | Filling the setup form on an already-booted page and clicking Start through `[role=grid]` paint (isolates WASM generation + board mount from WASM boot) |
 | `play/move-render` | Eight real candidate-hide moves via the cell popover through paint |
 | `play/replay-reload` | Reloading that `5x6` URL with the eight saved moves in `localStorage` (`zebra.moves`) so `Session::hydrate` replays and renders them |
 
 `site/start.js` emits lightweight `performance.mark` / `performance.measure`
 entries (`zebra:module-load`, `zebra:wasm-init`, `zebra:boot`). For finer
-WASM-internal spans (`zebra:texts-load`, `zebra:generate`, `zebra:hydrate`),
-build `zebra-web` with `--features perf-marks`; the feature is disabled in
-default release builds so shipped WASM and JS carry zero extra bytes.
+WASM-internal spans (`zebra:texts-load`, `zebra:locale-load`, `zebra:generate`,
+`zebra:hydrate`), build `zebra-web` with `--features perf-marks`; the feature is
+disabled in default release builds so shipped WASM and JS carry zero extra bytes.
+
+### Mobile latency budgets
+
+Target mobile latency budgets (4x CPU slowdown and Slow 4G network), lazy locale
+loading measurements, and the Web Worker / Service Worker evaluation are defined
+in [docs/research/mobile-responsiveness.md](research/mobile-responsiveness.md).
+In brief: repeat-visit cold boot `<= 250 ms` p95, `6x6` pure WASM `generate()`
+`<= 25 ms` p99, `8x8` pure WASM `generate()` `<= 50 ms` p99 (with `100 ms` p99
+as the threshold to revisit a Web Worker), and `6x6` in-app Start-to-paint
+`<= 200 ms` p95 on 4x CPU.
 
 ## What is measured in native benches
 
@@ -147,7 +160,7 @@ default release builds so shipped WASM and JS carry zero extra bytes.
 
 | Group | Why it matters |
 |---|---|
-| `text_new/<lang>` | Parsing a language's message file. The page loads all six at start (`texts_load/all` in `allocations`). |
+| `text_new/<lang>` | Parsing a single language's message file. Boot loads only the active language lazily (`crates/web/src/i18n.rs`), while `texts_load/all` in `allocations` tracks the six-language upper bound. |
 | `clue_all/<lang>[/turned]` | Every clue of a 5x6 puzzle worded once: what each redraw, language change, and board rotation repeats. |
 
 ### `storage` (data)
