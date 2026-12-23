@@ -16,22 +16,18 @@ Starting with generator versions after v2 (which landed in PR #122), puzzle page
 
 - **Store whole generated puzzles or include tile sets in puzzle identity:** couples sharing and future verifiable solve records (#5) to presentation choices, fragmenting boards by language or tile set.
 - **Use `StdRng`, `rand` shuffling helpers, or floats:** `StdRng` and `rand` sampling helpers are not guaranteed stable across crate versions or targets, and floating-point behavior varies across platforms.
-- **Keep every past generator version playable forever:** deferred until longevity policy (#20) settles; for now, `Params::decode` and puzzle addresses reject unknown versions clearly rather than maintaining old generators indefinitely.
+- **Keep every past generator version playable forever:** rejected for the initial support window (#20). The initial support window for superseded generator versions is **none**: `Params::decode` and puzzle `?v=` addresses reject unsupported versions clearly rather than maintaining old generators. This initial policy can change in the future (for example, once public solve records under #5 require multi-version replay).
 
 ## Consequences
 
 - `float_arithmetic = "deny"` is enforced across the workspace.
-- Changing clue generation or deduction rules bumps `GENERATOR_VERSION` (a one-way door for shared seeds).
-- Follow-up implementation work wires `v=` into `crates/web/src/config.rs` and `crates/web/src/setup.rs` so future generator bumps never silently change an existing link's puzzle.
+- Changing clue generation or deduction rules bumps `GENERATOR_VERSION` (a one-way door for shared seeds under the initial no-support-window policy from #20; this policy can be revisited in the future).
+- Puzzle URLs carry `v=` (`crates/data/src/browser.rs`, `crates/web/src/config.rs`, `crates/web/src/setup.rs`, PR #127) so future generator bumps never silently change an existing link's puzzle.
 
 ## How we check
 
 Methods: **Test**, **Lint**, **Checklist**, **Player test**, **Intent** (see ADR 0001).
 
 - **Identical output on native and `wasm32`.** Test. Golden vectors in `crates/core/src/generate.rs` run on both native and `wasm32` in CI.
-- **Canonical 36-byte encoding and version rejection.** Test plus Kani proof. Unit tests and the `decoding_is_canonical` Kani harness in `crates/core/src/params.rs` verify round-trip canonical encoding and refusal of unknown versions.
+- **Canonical 36-byte encoding and version rejection.** Test plus Kani proof. Unit tests, the `decoding_is_canonical` Kani harness in `crates/core/src/params.rs`, and URL query tests/fuzzing (`crates/data/src/browser.rs`, `fuzz/fuzz_targets/web_parse_query.rs`) verify round-trip canonical encoding and clear refusal of unsupported `v=` versions.
 - **No floating-point math in generation.** Lint. Workspace Clippy denies `float_arithmetic`.
-
-### Not automated yet
-
-- Wiring `v=` into puzzle URLs (`crates/web/src/config.rs`, `crates/web/src/setup.rs`) and testing clear rejection of unsupported URL versions (tracked as follow-up implementation work).
