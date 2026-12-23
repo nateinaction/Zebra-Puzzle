@@ -95,6 +95,7 @@ action-restore = Показать
 action-clear = Очистить
 action-close = Закрыть
 new-puzzle = Новая головоломка
+try-again = Попробовать снова
 clues-heading = Подсказки
 puzzle-code = Код головоломки
 
@@ -120,6 +121,16 @@ dock-undo = отмена
 dock-undo-label = Отменить последний ход
 dock-previous = Предыдущие подсказки
 dock-next = Следующие подсказки
+dock-page = { $current } / { $total }
+dock-page-label = Страница { $current } из { $total }
+dock-show-all = Показать все
+dock-filter-count = Осталось { $remaining } из { $total }
+dock-hidden-count =
+    { $count ->
+        [one] { $count } скрытая подсказка
+        [few] { $count } скрытые подсказки
+       *[other] { $count } скрытых подсказок
+    }
 dock-none-match = Ни одна подсказка не подходит под эти фильтры. Включите фильтр снова, чтобы увидеть больше.
 dock-all-hidden = Все подсказки скрыты. Включите «Скрытые», чтобы увидеть их.
 clue-explain = Что это за подсказка?
@@ -128,6 +139,10 @@ clue-broken = нарушена
 
 setup-heading = Новая головоломка
 setup-size = Размер поля
+setup-size-preset-label = Выбрать размер поля
+setup-size-small = Малый ({ $categories }×{ $positions })
+setup-size-classic = Обычный ({ $categories }×{ $positions })
+setup-size-large = Большой ({ $categories }×{ $positions })
 setup-categories = Категории
 setup-positions = Позиции
 setup-open = Открытые подсказки
@@ -230,6 +245,7 @@ language-label = Язык
 
 sound-label = Звук
 volume-label = Громкость
+volume-percent = { $percent }%
 timer-label = Таймер
 timer-toggle = Засекать время решения
 timer-help = Показывает, сколько времени вы играете, и хранит среднее для каждого вида головоломки: размер поля, открытые подсказки и последствия неверного хода. Уже начатая головоломка не засекается. Если выключить таймер, сохранённое время будет скрыто; удаление данных сотрёт его.

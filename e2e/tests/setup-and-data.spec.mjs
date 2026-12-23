@@ -404,3 +404,31 @@ test('erasing data clears Feedback notes and unmounts the hidden puzzle in memor
   assert.equal(await page.locator('.clue[data-used=true]').count(), 0);
   assert.equal(await page.evaluate(() => localStorage.getItem('zebra.moves')), null);
 });
+
+test('one-tap board size presets fill categories, positions, and recommended open clues', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('heading', { name: 'New puzzle' }).waitFor();
+  const group = page.getByRole('group', { name: 'Choose a board size' });
+  await group.waitFor();
+
+  const small = group.getByRole('button', { name: 'Small (3×4)' });
+  const classic = group.getByRole('button', { name: 'Classic (4×5)' });
+  const large = group.getByRole('button', { name: 'Large (6×6)' });
+
+  await small.click();
+  assert.equal(await page.inputValue('#categories'), '3');
+  assert.equal(await page.inputValue('#positions'), '4');
+  assert.equal(await small.getAttribute('aria-pressed'), 'true');
+  assert.equal(await classic.getAttribute('aria-pressed'), 'false');
+
+  await large.click();
+  assert.equal(await page.inputValue('#categories'), '6');
+  assert.equal(await page.inputValue('#positions'), '6');
+  assert.equal(await large.getAttribute('aria-pressed'), 'true');
+  assert.ok(Number(await page.inputValue('#open')) <= 13);
+
+  await classic.click();
+  assert.equal(await page.inputValue('#categories'), '4');
+  assert.equal(await page.inputValue('#positions'), '5');
+  assert.equal(await classic.getAttribute('aria-pressed'), 'true');
+});

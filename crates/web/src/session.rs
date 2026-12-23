@@ -427,8 +427,8 @@ pub struct SessionHooks {
     pub failure: Failure,
     /// Whether the puzzle was already finished when restored from storage.
     pub finished_on_load: bool,
-    /// Whether the puzzle screen is currently visible.
-    pub on_screen: Memo<bool>,
+    /// Whether the puzzle is actively on screen with no overlay or modal open.
+    pub timer_active: Memo<bool>,
     /// Current semantic view of the puzzle.
     pub view: Memo<View>,
     /// Whether a warning has been shown during this puzzle.
@@ -443,7 +443,7 @@ pub struct SessionHooks {
 /// Returns the elapsed-seconds signal.
 pub fn attach_hooks(
     hooks: SessionHooks,
-    has_steps: impl Fn() -> bool + 'static,
+    has_steps: impl Fn() -> bool + Copy + 'static,
 ) -> RwSignal<Option<u32>> {
     let SessionHooks {
         id,
@@ -452,7 +452,7 @@ pub fn attach_hooks(
         open,
         failure,
         finished_on_load,
-        on_screen,
+        timer_active,
         view,
         warned,
         data,
@@ -462,7 +462,7 @@ pub fn attach_hooks(
         id,
         Memo::new(move |_| data.with(|d| d.times.enabled)),
         has_steps,
-        Memo::new(move |_| on_screen.get() && view.with(|v| v.status == Status::InProgress)),
+        Memo::new(move |_| timer_active.get() && view.with(|v| v.status == Status::InProgress)),
     );
     // A finished puzzle is recorded once. Abandoning records nothing.
     // A puzzle restored as finished was recorded when it finished.

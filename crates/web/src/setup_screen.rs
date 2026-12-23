@@ -8,10 +8,11 @@ use zebra_data::{default_open, PlayerData};
 
 use crate::config::random_seed;
 use crate::i18n::I18n;
-use crate::setup::{build, open_cap, presets, Planned, SetupError};
+use crate::setup::{build, open_cap, presets, Planned, SetupError, SizePreset, SIZE_PRESETS};
 use crate::storage::{load_setup, save_setup, Notice, SavedSetup};
 use crate::teach::Topic;
 use crate::teach_view::HelpButton;
+use crate::ui::bool_attr;
 use zebra_text::Arg;
 
 /// The setup screen: board size, given positions and the failure setting.
@@ -86,6 +87,15 @@ pub fn SetupScreen(
             open_touched.set(true);
             open.set(value.to_string());
         }
+    };
+    let apply_size_preset = move |chosen: SizePreset| {
+        categories.set(chosen.categories.to_string());
+        positions.set(chosen.positions.to_string());
+        open_touched.set(false);
+        open.set(
+            data.with_untracked(|d| default_open(d, chosen.categories, chosen.positions))
+                .to_string(),
+        );
     };
 
     let numbers_untracked = move || {
@@ -164,6 +174,32 @@ pub fn SetupScreen(
             <form novalidate on:submit=submit>
                 <fieldset>
                     <legend>{move || say("setup-size", &[])}</legend>
+                    <div class="size-presets" role="group" aria-label=move || say("setup-size-preset-label", &[])>
+                        {SIZE_PRESETS
+                            .into_iter()
+                            .map(|item| {
+                                let selected = move || {
+                                    let (c, p) = numbers();
+                                    c == item.categories && p == item.positions
+                                };
+                                view! {
+                                    <button
+                                        type="button"
+                                        aria-pressed=move || bool_attr(selected())
+                                        on:click=move |_| apply_size_preset(item)
+                                    >
+                                        {move || say(
+                                            item.label,
+                                            &[
+                                                ("categories", Arg::from(item.categories)),
+                                                ("positions", Arg::from(item.positions)),
+                                            ],
+                                        )}
+                                    </button>
+                                }
+                            })
+                            .collect_view()}
+                    </div>
                     <p>
                         <label for="categories">{move || say("setup-categories", &[])}</label>
                         <input type="number" id="categories" min="3" max="8" inputmode="numeric"

@@ -178,6 +178,10 @@ test('an automated accessibility audit finds nothing on Won and Lost states in b
     await page.waitForSelector('[role=grid]');
     await solve(page);
     await page.locator('.status-won').waitFor();
+    await page.waitForFunction(() => {
+      const toast = document.querySelector('.toast');
+      return !toast || Number(getComputedStyle(toast).opacity) === 1;
+    });
     await audit(page, `won state (${theme})`);
 
     // Lost state
@@ -189,6 +193,10 @@ test('an automated accessibility audit finds nothing on Won and Lost states in b
     }
     await page.locator('.status-lost').waitFor();
     await page.locator('.toast .toast-new').waitFor();
+    await page.waitForFunction(() => {
+      const toast = document.querySelector('.toast');
+      return !toast || Number(getComputedStyle(toast).opacity) === 1;
+    });
     await audit(page, `lost state (${theme})`);
   }
 });

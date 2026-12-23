@@ -208,3 +208,22 @@ test('under Quiet no cue marks a single move, but the end still sounds', async (
   await page.waitForSelector('.status-lost, .status-won');
   assert.ok((await tones(page)) >= 4, 'the end cue played');
 });
+
+test('volume slider shows percent readout, aria-valuetext, and plays a preview tone on change', async ({ page }) => {
+  await page.addInitScript(recordTones);
+  await page.goto(`/?${settings}&failure=warning`);
+  await page.waitForSelector('[role=grid]');
+  await openSettings(page);
+  const slider = page.locator('#volume');
+  const readout = page.locator('#volume-value');
+  await readout.waitFor();
+  const initial = await readout.textContent();
+  assert.match(initial, /^\d+%$/);
+  assert.equal(await slider.getAttribute('aria-valuetext'), initial);
+
+  const before = await tones(page);
+  await slider.fill('75');
+  assert.equal(await readout.textContent(), '75%');
+  assert.equal(await slider.getAttribute('aria-valuetext'), '75%');
+  assert.ok((await tones(page)) > before, 'changing volume plays a preview tone');
+});

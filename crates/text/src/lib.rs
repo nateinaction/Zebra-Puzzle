@@ -1052,6 +1052,9 @@ mod tests {
         ];
         let number_names = [
             "position",
+            "positions",
+            "categories",
+            "percent",
             "count",
             "max",
             "min",
@@ -1063,6 +1066,8 @@ mod tests {
             "needed",
             "available",
             "timed",
+            "current",
+            "remaining",
         ];
         for l in Language::ALL {
             let text = Text::new(l).expect("text");

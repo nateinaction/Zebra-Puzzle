@@ -114,6 +114,77 @@ pub fn step_cell(
     }
 }
 
+/// The number of columns in the candidate grid inside each cell: roughly square.
+#[must_use]
+pub fn candidate_columns(positions: usize) -> usize {
+    (1..=positions).find(|c| c * c >= positions).unwrap_or(1)
+}
+
+/// Where an arrow key, Home or End takes focus inside a cell's 2D candidate
+/// grid of `positions` tiles laid out in `columns` columns, or `None` for any
+/// other key.
+#[must_use]
+pub fn step_candidate(key: &str, tile: usize, positions: usize, columns: usize) -> Option<usize> {
+    if positions == 0 || columns == 0 {
+        return None;
+    }
+    let last = positions - 1;
+    let clamped = tile.min(last);
+    match key {
+        "ArrowRight" => Some((clamped + 1).min(last)),
+        "ArrowLeft" => Some(clamped.saturating_sub(1)),
+        "ArrowDown" => {
+            if clamped + columns < positions {
+                Some(clamped + columns)
+            } else if clamped / columns < last / columns {
+                Some(last)
+            } else {
+                Some(clamped)
+            }
+        }
+        "ArrowUp" => {
+            if clamped >= columns {
+                Some(clamped - columns)
+            } else {
+                Some(clamped)
+            }
+        }
+        "Home" => Some(0),
+        "End" => Some(last),
+        _ => None,
+    }
+}
+
+/// The first candidate tile in `cell` that is not ruled out (preferring an open
+/// candidate, then a hidden candidate, falling back to `0` if none).
+#[must_use]
+pub fn first_playable_candidate(cell: &CellView, positions: usize) -> usize {
+    let status = |t: usize| u8::try_from(t).ok().map(|b| tile_status(cell, b));
+    (0..positions)
+        .find(|&t| status(t) == Some(TileStatus::Candidate))
+        .or_else(|| (0..positions).find(|&t| status(t) == Some(TileStatus::Hidden)))
+        .unwrap_or(0)
+}
+
+/// Whether a horizontally scrollable container has hidden overflow to its
+/// `(left, right)` beyond a 1 px rounding tolerance.
+#[must_use]
+pub const fn scroll_edges(scroll_left: i32, client_width: i32, scroll_width: i32) -> (bool, bool) {
+    let can_left = scroll_left > 1;
+    let can_right = scroll_width
+        .saturating_sub(client_width)
+        .saturating_sub(scroll_left)
+        > 1;
+    (can_left, can_right)
+}
+
+/// Whether a keyboard event is the desktop Undo shortcut (`Ctrl+Z` or `Cmd+Z`,
+/// without `Shift` or `Alt`).
+#[must_use]
+pub fn is_undo_shortcut(key: &str, primary_modifier: bool, extra_modifier: bool) -> bool {
+    primary_modifier && !extra_modifier && key.eq_ignore_ascii_case("z")
+}
+
 /// The `data-state` of a cell.
 #[must_use]
 pub const fn cell_state(cell: &CellView) -> &'static str {
@@ -452,5 +523,89 @@ mod tests {
             assert_eq!(step_cell("End", portrait, (1, 3), 3, 5), Some((1, 4)));
         }
         assert_eq!(step_cell("Tab", false, (1, 1), 3, 5), None);
+    }
+
+    #[test]
+    fn candidate_navigation_moves_in_two_dimensions() {
+        use super::{candidate_columns, step_candidate};
+
+        // 4 positions -> 2x2 grid: [0, 1] / [2, 3]
+        assert_eq!(candidate_columns(4), 2);
+        assert_eq!(step_candidate("ArrowDown", 0, 4, 2), Some(2));
+        assert_eq!(step_candidate("ArrowDown", 1, 4, 2), Some(3));
+        assert_eq!(step_candidate("ArrowDown", 2, 4, 2), Some(2));
+        assert_eq!(step_candidate("ArrowUp", 3, 4, 2), Some(1));
+        assert_eq!(step_candidate("ArrowUp", 1, 4, 2), Some(1));
+        assert_eq!(step_candidate("ArrowRight", 1, 4, 2), Some(2));
+        assert_eq!(step_candidate("ArrowLeft", 2, 4, 2), Some(1));
+        assert_eq!(step_candidate("Home", 3, 4, 2), Some(0));
+        assert_eq!(step_candidate("End", 0, 4, 2), Some(3));
+
+        // 5 positions -> 3x2 ragged grid: [0, 1, 2] / [3, 4]
+        assert_eq!(candidate_columns(5), 3);
+        assert_eq!(step_candidate("ArrowDown", 0, 5, 3), Some(3));
+        assert_eq!(step_candidate("ArrowDown", 1, 5, 3), Some(4));
+        assert_eq!(step_candidate("ArrowDown", 2, 5, 3), Some(4));
+        assert_eq!(step_candidate("ArrowDown", 3, 5, 3), Some(3));
+        assert_eq!(step_candidate("ArrowUp", 4, 5, 3), Some(1));
+        assert_eq!(step_candidate("ArrowUp", 2, 5, 3), Some(2));
+
+        // 8 positions -> 3x3 grid: [0, 1, 2] / [3, 4, 5] / [6, 7]
+        assert_eq!(candidate_columns(8), 3);
+        assert_eq!(step_candidate("ArrowDown", 2, 8, 3), Some(5));
+        assert_eq!(step_candidate("ArrowDown", 5, 8, 3), Some(7));
+        assert_eq!(step_candidate("ArrowUp", 7, 8, 3), Some(4));
+        assert_eq!(step_candidate("Tab", 0, 8, 3), None);
+    }
+
+    #[test]
+    fn first_playable_candidate_skips_ruled_out_slots() {
+        use super::first_playable_candidate;
+
+        let open_view = CellView {
+            cell: cell(0, 0),
+            content: CellContent::Open(vec![2, 3]),
+            hidden: vec![1],
+            clues: vec![],
+        };
+        assert_eq!(first_playable_candidate(&open_view, 4), 2);
+
+        let all_hidden = CellView {
+            cell: cell(0, 0),
+            content: CellContent::Open(vec![]),
+            hidden: vec![1, 3],
+            clues: vec![],
+        };
+        assert_eq!(first_playable_candidate(&all_hidden, 4), 1);
+
+        let none_left = CellView {
+            cell: cell(0, 0),
+            content: CellContent::Open(vec![]),
+            hidden: vec![],
+            clues: vec![],
+        };
+        assert_eq!(first_playable_candidate(&none_left, 4), 0);
+    }
+
+    #[test]
+    fn scroll_edges_detect_left_and_right_overflow() {
+        use super::scroll_edges;
+
+        assert_eq!(scroll_edges(0, 400, 400), (false, false));
+        assert_eq!(scroll_edges(0, 400, 401), (false, false));
+        assert_eq!(scroll_edges(0, 400, 600), (false, true));
+        assert_eq!(scroll_edges(100, 400, 600), (true, true));
+        assert_eq!(scroll_edges(200, 400, 600), (true, false));
+    }
+
+    #[test]
+    fn undo_shortcut_matches_plain_ctrl_or_meta_z_only() {
+        use super::is_undo_shortcut;
+
+        assert!(is_undo_shortcut("z", true, false));
+        assert!(is_undo_shortcut("Z", true, false));
+        assert!(!is_undo_shortcut("z", false, false));
+        assert!(!is_undo_shortcut("z", true, true));
+        assert!(!is_undo_shortcut("y", true, false));
     }
 }

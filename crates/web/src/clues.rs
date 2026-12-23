@@ -9,11 +9,12 @@
 //! sentence names the clue, and the arrows are never the sole carrier of
 //! meaning.
 
+use leptos::ev;
 use leptos::prelude::*;
 use zebra_core::clue::Clue;
 use zebra_core::grid::Tile;
 
-use crate::dom::focus_soon;
+use crate::dom::{close_on_tab_focusout, focus_soon, schedule_tab_exit};
 use crate::dom_ids;
 use crate::teach::Topic;
 use crate::ui::bool_attr;
@@ -248,6 +249,12 @@ pub fn Panel<S>(
 where
     S: Fn(&str) -> String + Copy + Send + Sync + 'static,
 {
+    let on_doc_click = window_event_listener(ev::click, move |_| {
+        if popup.try_get_untracked().flatten().is_some() {
+            let _ = popup.try_set(None);
+        }
+    });
+    on_cleanup(move || on_doc_click.remove());
     let shared = Shared {
         used,
         broken,
@@ -304,8 +311,7 @@ where
         highlight,
         popup,
         undone,
-        on_toggle,
-        open,
+        ..
     } = shared;
     let Item {
         index,
@@ -320,21 +326,6 @@ where
     let close = move || {
         popup.set(None);
         focus_soon(dom_ids::clue_button_id(index));
-    };
-    // The popup also leads to the explanation of this kind of clue.
-    let explain = move |_| {
-        popup.set(None);
-        crate::dom::focus_back_to(dom_ids::clue_button_id(index));
-        open.set(Some(kind.topic()));
-        focus_soon(dom_ids::EXPLAIN_CLOSE.to_string());
-    };
-    let cross_out = move |_| {
-        on_toggle.run(index);
-        close();
-    };
-    let light = move |_| {
-        highlight.update(|h| *h = if *h == Some(index) { None } else { Some(index) });
-        close();
     };
     view! {
         <li
@@ -359,13 +350,14 @@ where
                 id=dom_ids::clue_button_id(index)
                 aria-haspopup="dialog"
                 aria-expanded=move || bool_attr(is_open())
-                on:click=move |_| {
+                on:click=move |ev: web_sys::MouseEvent| {
+                    ev.stop_propagation();
                     if is_open() {
                         popup.set(None);
                     } else {
                         popup.set(Some(index));
-                        focus_soon(dom_ids::CLUE_POP_PRIMARY.to_string());
                         crate::dom::keep_clue_popover_in_view();
+                        focus_soon(dom_ids::CLUE_POP_PRIMARY.to_string());
                     }
                 }
             >
@@ -377,23 +369,80 @@ where
             <span class="flag" hidden=move || !is_broken()>{move || say("clue-broken")}</span>
             <span class="visually-hidden" hidden=move || !is_used()>{move || say("clue-used")}</span>
             <Show when=is_open>
-                <div
-                    role="dialog"
-                    class="popover"
-                    aria-label=move || sentence.get()
-                >
-                    <button type="button" id=dom_ids::CLUE_POP_PRIMARY on:click=cross_out>
-                        {move || say(if is_used() { "clue-uncross" } else { "clue-cross-out" })}
-                    </button>
-                    <Show when=move || !is_used()>
-                    <button type="button" on:click=light>
-                        {move || say(if is_lit() { "clue-unhighlight" } else { "clue-highlight" })}
-                    </button>
-                    </Show>
-                    <button type="button" class="explain" aria-label=move || say("clue-explain") on:click=explain>"?"</button>
-                </div>
+                {move || card_popover(index, kind, sentence, shared, say)}
             </Show>
         </li>
+    }
+}
+
+fn card_popover<S>(
+    index: usize,
+    kind: Kind,
+    sentence: Signal<String>,
+    shared: Shared,
+    say: S,
+) -> impl IntoView
+where
+    S: Fn(&str) -> String + Copy + Send + Sync + 'static,
+{
+    let Shared {
+        used,
+        highlight,
+        popup,
+        on_toggle,
+        open,
+        ..
+    } = shared;
+    let is_used = move || used.with(|u| u.get(index).copied().unwrap_or(false));
+    let is_lit = move || highlight.get() == Some(index);
+    let pop_tabbing = StoredValue::new(false);
+    let close = move || {
+        popup.set(None);
+        focus_soon(dom_ids::clue_button_id(index));
+    };
+    let explain = move |_| {
+        popup.set(None);
+        crate::dom::focus_back_to(dom_ids::clue_button_id(index));
+        open.set(Some(kind.topic()));
+        focus_soon(dom_ids::EXPLAIN_CLOSE.to_string());
+    };
+    let cross_out = move |_| {
+        on_toggle.run(index);
+        close();
+    };
+    let light = move |_| {
+        highlight.update(|h| *h = if *h == Some(index) { None } else { Some(index) });
+        close();
+    };
+    view! {
+        <div
+            role="dialog"
+            class="popover"
+            aria-label=move || sentence.get()
+            on:click=move |ev: web_sys::MouseEvent| ev.stop_propagation()
+            on:keydown=move |ev: web_sys::KeyboardEvent| {
+                if ev.key() == "Tab" {
+                    schedule_tab_exit(pop_tabbing, dom_ids::SEL_CLUE_POPOVER, move || {
+                        let _ = popup.try_set(None);
+                    });
+                }
+            }
+            on:focusout=move |ev: web_sys::FocusEvent| {
+                close_on_tab_focusout(pop_tabbing, &ev, || {
+                    let _ = popup.try_set(None);
+                });
+            }
+        >
+            <button type="button" id=dom_ids::CLUE_POP_PRIMARY on:click=cross_out>
+                {move || say(if is_used() { "clue-uncross" } else { "clue-cross-out" })}
+            </button>
+            <Show when=move || !is_used()>
+            <button type="button" on:click=light>
+                {move || say(if is_lit() { "clue-unhighlight" } else { "clue-highlight" })}
+            </button>
+            </Show>
+            <button type="button" class="explain" aria-label=move || say("clue-explain") on:click=explain>"?"</button>
+        </div>
     }
 }
 

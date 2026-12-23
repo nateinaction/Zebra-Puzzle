@@ -3,8 +3,11 @@
 use leptos::prelude::*;
 use zebra_core::language::Language;
 use zebra_data::{ClueView, PlayerData, Theme};
+use zebra_text::Arg;
 
+use crate::dom_ids;
 use crate::i18n::{lang_setting, I18n};
+use crate::sound::{self, Cue};
 use crate::storage::{commit, Notice};
 use crate::toolbar::{theme_attr, Screen};
 use crate::ui::{bool_attr, BackButton};
@@ -50,13 +53,34 @@ pub fn SettingsScreen(
         next.settings.sound_on = event_target_checked(&ev);
         commit(data, notice, next);
     };
+    let volume_display = RwSignal::new(data.with_untracked(|d| d.settings.volume));
+    Effect::new(move |_| {
+        volume_display.set(data.with(|d| d.settings.volume));
+    });
+    let preview_volume = move |ev| {
+        let current = volume_display.get_untracked();
+        let value = event_target_value(&ev).parse().unwrap_or(current).min(100);
+        volume_display.set(value);
+    };
     let set_volume = move |ev| {
         let mut next = data.get_untracked();
         next.settings.volume = event_target_value(&ev)
             .parse()
             .unwrap_or(next.settings.volume)
             .min(100);
+        volume_display.set(next.settings.volume);
+        let play_preview = next.settings.sound_on;
+        let preview_level = next.settings.volume;
         commit(data, notice, next);
+        if play_preview {
+            sound::play(Cue::Correct, preview_level);
+        }
+    };
+    let volume_text = move || {
+        i18n.say(
+            "volume-percent",
+            &[("percent", Arg::from(volume_display.get()))],
+        )
     };
     let toggle_timer = move |ev| {
         let mut next = data.get_untracked();
@@ -112,11 +136,14 @@ pub fn SettingsScreen(
                         on:change=toggle_sound />
                     <label for="sound-toggle">{move || i18n.say("sound-label", &[])}</label>
                 </p>
-                <p>
+                <p class="volume-row">
                     <label for="volume">{move || i18n.say("volume-label", &[])}</label>
                     <input type="range" id="volume" min="0" max="100" step="5"
-                        prop:value=move || data.with(|d| d.settings.volume).to_string()
+                        prop:value=move || volume_display.get().to_string()
+                        aria-valuetext=volume_text
+                        on:input=preview_volume
                         on:change=set_volume />
+                    <output for="volume" id=dom_ids::VOLUME_VALUE class="volume-value">{volume_text}</output>
                 </p>
             </fieldset>
             <fieldset>

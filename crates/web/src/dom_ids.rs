@@ -24,8 +24,16 @@ pub const CLUE_POP_PRIMARY: &str = "clue-pop-primary";
 pub const DOCK_PREVIOUS: &str = "dock-previous";
 /// Clue-dock next-page arrow button.
 pub const DOCK_NEXT: &str = "dock-next";
+/// Clue-dock page indicator (`current / total`).
+pub const DOCK_PAGE: &str = "dock-page";
+/// Clue-dock empty-filter reset button ("Show all").
+pub const DOCK_SHOW_ALL: &str = "dock-show-all";
+/// Clue-dock button to clear an active clue tile highlight.
+pub const DOCK_CLEAR_HIGHLIGHT: &str = "dock-clear-highlight";
 /// Label element for the clue-dock filter group.
 pub const DOCK_FILTERS_LABEL: &str = "dock-filters-label";
+/// Visually-hidden count description for the hidden-clues filter chip.
+pub const DOCK_HIDDEN_COUNT: &str = "dock-hidden-count";
 
 /// Close button inside the topic explainer dialog.
 pub const EXPLAIN_CLOSE: &str = "explain-close";
@@ -41,6 +49,14 @@ pub const FEEDBACK_TITLE: &str = "feedback-title";
 /// Notes textarea inside the feedback dialog.
 pub const FEEDBACK_NOTES: &str = "feedback-notes";
 
+/// New-puzzle action button inside the end-of-game status banner.
+pub const STATUS_NEW_PUZZLE: &str = "status-new-puzzle";
+/// Try-again action button inside the lost-puzzle status banner.
+pub const STATUS_TRY_AGAIN: &str = "status-try-again";
+
+/// Live percentage readout beside the settings volume slider.
+pub const VOLUME_VALUE: &str = "volume-value";
+
 /// Selector matching any open dialog element.
 pub const SEL_DIALOG: &str = "[role=dialog]";
 /// Selector matching the board cell popover.
@@ -49,6 +65,8 @@ pub const SEL_CELL_POPOVER: &str = ".cell .popover";
 pub const SEL_CLUE_POPOVER: &str = ".clue .popover";
 /// Selector matching the clue panel container.
 pub const SEL_CLUE_PANEL: &str = ".clue-panel";
+/// Selector matching the horizontally scrollable board wrapper.
+pub const SEL_BOARD_WRAP: &str = ".board-wrap";
 
 /// The element id of a clue card list item.
 #[must_use]
@@ -66,4 +84,11 @@ pub fn clue_button_id(index: usize) -> String {
 #[must_use]
 pub fn help_id(topic_id: &str) -> String {
     format!("help-{topic_id}")
+}
+
+/// The element id of the visually-hidden count description for a clue-kind
+/// filter chip.
+#[must_use]
+pub fn dock_filter_count_id(kind_attr: &str) -> String {
+    format!("dock-count-{kind_attr}")
 }

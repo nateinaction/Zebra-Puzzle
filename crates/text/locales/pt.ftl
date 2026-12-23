@@ -99,6 +99,7 @@ action-restore = Mostrar
 action-clear = Limpar
 action-close = Fechar
 new-puzzle = Novo quebra-cabeça
+try-again = Tentar de novo
 clues-heading = Pistas
 puzzle-code = Código do quebra-cabeça
 
@@ -124,6 +125,15 @@ dock-undo = desfazer
 dock-undo-label = Desfazer a última jogada
 dock-previous = Pistas anteriores
 dock-next = Próximas pistas
+dock-page = { $current } / { $total }
+dock-page-label = Página { $current } de { $total }
+dock-show-all = Mostrar todas
+dock-filter-count = { $remaining } de { $total } restantes
+dock-hidden-count =
+    { $count ->
+        [one] { $count } pista oculta
+       *[other] { $count } pistas ocultas
+    }
 dock-none-match = Nenhuma pista corresponde a estes filtros. Ative um filtro de novo para ver mais.
 dock-all-hidden = Todas as pistas estão ocultas. Ative «Pistas ocultas» para vê-las.
 clue-explain = Que tipo de pista é esta?
@@ -132,6 +142,10 @@ clue-broken = violada
 
 setup-heading = Novo quebra-cabeça
 setup-size = Tamanho do tabuleiro
+setup-size-preset-label = Escolher um tamanho do tabuleiro
+setup-size-small = Pequeno ({ $categories }×{ $positions })
+setup-size-classic = Clássico ({ $categories }×{ $positions })
+setup-size-large = Grande ({ $categories }×{ $positions })
 setup-categories = Categorias
 setup-positions = Posições
 setup-open = Pistas abertas
@@ -231,6 +245,7 @@ language-label = Idioma
 
 sound-label = Som
 volume-label = Volume
+volume-percent = { $percent }%
 timer-label = Cronômetro
 timer-toggle = Cronometrar meus quebra-cabeças
 timer-help = Mostra há quanto tempo você está jogando e guarda sua média para cada espécie de quebra-cabeça: tamanho do tabuleiro, pistas abertas e o que acontece com uma jogada errada. Um quebra-cabeça já começado não é cronometrado. Desligar o cronômetro esconde seus tempos; apagar seus dados os remove.

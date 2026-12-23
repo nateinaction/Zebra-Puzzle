@@ -100,7 +100,7 @@ impl Toaster {
         }
         set_timeout(
             move || {
-                self.current.update(|shown| {
+                let _ = self.current.try_update(|shown| {
                     if shown.as_ref().is_some_and(|t| t.id == id) {
                         *shown = None;
                     }
@@ -113,9 +113,10 @@ impl Toaster {
     fn mark_entered(self, id: u32) {
         if self
             .current
-            .with_untracked(|shown| shown.as_ref().is_some_and(|t| t.id == id))
+            .try_with_untracked(|shown| shown.as_ref().is_some_and(|t| t.id == id))
+            == Some(true)
         {
-            self.entered.set(true);
+            let _ = self.entered.try_set(true);
         }
     }
 }

@@ -97,6 +97,7 @@ action-restore = Mostrar
 action-clear = Vaciar
 action-close = Cerrar
 new-puzzle = Nuevo rompecabezas
+try-again = Intentar de nuevo
 clues-heading = Pistas
 puzzle-code = Código del rompecabezas
 
@@ -122,6 +123,15 @@ dock-undo = deshacer
 dock-undo-label = Deshacer la última jugada
 dock-previous = Pistas anteriores
 dock-next = Pistas siguientes
+dock-page = { $current } / { $total }
+dock-page-label = Página { $current } de { $total }
+dock-show-all = Mostrar todas
+dock-filter-count = { $remaining } de { $total } pendientes
+dock-hidden-count =
+    { $count ->
+        [one] { $count } pista oculta
+       *[other] { $count } pistas ocultas
+    }
 dock-none-match = Ninguna pista coincide con estos filtros. Vuelve a activar un filtro para ver más.
 dock-all-hidden = Todas las pistas están ocultas. Activa «Pistas ocultas» para verlas.
 clue-explain = ¿Qué tipo de pista es?
@@ -130,6 +140,10 @@ clue-broken = rota
 
 setup-heading = Nuevo rompecabezas
 setup-size = Tamaño del tablero
+setup-size-preset-label = Elegir un tamaño del tablero
+setup-size-small = Pequeño ({ $categories }×{ $positions })
+setup-size-classic = Clásico ({ $categories }×{ $positions })
+setup-size-large = Grande ({ $categories }×{ $positions })
 setup-categories = Categorías
 setup-positions = Posiciones
 setup-open = Pistas abiertas
@@ -229,6 +243,7 @@ language-label = Idioma
 
 sound-label = Sonido
 volume-label = Volumen
+volume-percent = { $percent } %
 timer-label = Cronómetro
 timer-toggle = Medir el tiempo de mis rompecabezas
 timer-help = Muestra cuánto tiempo llevas jugando y guarda tu promedio para cada clase de rompecabezas: tamaño del tablero, pistas abiertas y qué pasa con una jugada incorrecta. No se mide un rompecabezas ya empezado. Al apagar el cronómetro se esconden tus tiempos; al borrar tus datos se eliminan.

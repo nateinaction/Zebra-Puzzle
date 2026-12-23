@@ -22,8 +22,9 @@ use crate::clue_dock::ClueDock;
 use crate::clues::{self, Mode};
 use crate::config::{parse_query, random_seed, seed_hex, Config};
 use crate::data_panel::DataPanel;
+use crate::dom_ids;
 use crate::feedback::FeedbackDialog;
-use crate::game::Step;
+use crate::game::{self, Step};
 use crate::i18n::{initial_language, I18n, Texts};
 use crate::session::{self, lost_at, step_cue, UndoneStep};
 use crate::settings::SettingsScreen;
@@ -38,6 +39,7 @@ use crate::toast::{Toaster, Toasts};
 use crate::toolbar::{apply_to_document, Screen, TopBar};
 
 /// Everything chosen before the first frame.
+#[derive(Clone)]
 struct Setup {
     config: Config,
     play: Play,
@@ -173,6 +175,32 @@ pub fn App() -> impl IntoView {
         screen.set(Screen::Play);
         page.set(Page::Game(bump()));
     });
+    let on_new_puzzle = Callback::new(move |()| {
+        let pushed = web_sys::window().is_some_and(|w| {
+            w.location()
+                .pathname()
+                .ok()
+                .filter(|path| !path.is_empty())
+                .and_then(|path| {
+                    w.history()
+                        .ok()
+                        .and_then(|h| h.push_state_with_url(&JsValue::NULL, "", Some(&path)).ok())
+                })
+                .is_some()
+        });
+        if pushed {
+            pending.set_value(None);
+            screen.set(Screen::Play);
+            page.set(Page::Setup(bump()));
+        } else {
+            crate::toolbar::new_puzzle();
+        }
+    });
+    let on_restart = Callback::new(move |fresh: Setup| {
+        pending.set_value(Some(Ok(fresh)));
+        screen.set(Screen::Play);
+        page.set(Page::Game(bump()));
+    });
     let on_erase = Callback::new(move |()| {
         feedback_notes.set(String::new());
         pending.set_value(None);
@@ -231,7 +259,10 @@ pub fn App() -> impl IntoView {
     let content = move || match page.get() {
         Page::Setup(_) => view! { <SetupScreen i18n data notice help=open on_start /> }.into_any(),
         Page::Game(_) => match pending.try_update_value(Option::take).flatten() {
-            Some(Ok(setup)) => view! { <Game setup i18n data notice open screen /> }.into_any(),
+            Some(Ok(setup)) => view! {
+                <Game setup i18n data notice open screen feedback_open on_new_puzzle on_restart />
+            }
+            .into_any(),
             Some(Err(e)) => view! { <p role="alert">{e}</p> }.into_any(),
             None => view! { <SetupScreen i18n data notice help=open on_start /> }.into_any(),
         },
@@ -274,7 +305,11 @@ fn Game(
     notice: RwSignal<Option<Notice>>,
     open: RwSignal<Option<Topic>>,
     screen: RwSignal<Screen>,
+    feedback_open: RwSignal<bool>,
+    on_new_puzzle: Callback<()>,
+    on_restart: Callback<Setup>,
 ) -> impl IntoView {
+    let fresh_setup = StoredValue::new(setup.clone());
     let Setup {
         config,
         play,
@@ -309,6 +344,9 @@ fn Game(
     let announcer = Announcer::new();
     let warned = RwSignal::new(initial_warned);
     let on_screen = Memo::new(move |_| screen.get() == Screen::Play);
+    let timer_active = Memo::new(move |_| {
+        screen.get() == Screen::Play && open.get().is_none() && !feedback_open.get()
+    });
     let elapsed = session::attach_hooks(
         session::SessionHooks {
             id: puzzle_id.get_value(),
@@ -317,7 +355,7 @@ fn Game(
             open: config.open,
             failure: config.failure,
             finished_on_load,
-            on_screen,
+            timer_active,
             view,
             warned,
             data,
@@ -479,6 +517,9 @@ fn Game(
         Outcome::Warning { broken: clue } => {
             warned.set(true);
             broken.set(clue);
+            if clue.is_some() {
+                reveal.set(clue);
+            }
             // Generic on purpose: naming the clue would give the answer away.
             show(say("warning-unknown", &[]), true);
         }
@@ -554,6 +595,52 @@ fn Game(
         );
     };
 
+    // Desktop Undo shortcut (Ctrl+Z / Cmd+Z), yielding to text inputs and dialogs.
+    let on_undo_key =
+        window_event_listener(leptos::ev::keydown, move |ev: web_sys::KeyboardEvent| {
+            if !game::is_undo_shortcut(
+                &ev.key(),
+                ev.ctrl_key() || ev.meta_key(),
+                ev.shift_key() || ev.alt_key(),
+            ) {
+                return;
+            }
+            if screen.get_untracked() != Screen::Play
+                || open.get_untracked().is_some()
+                || feedback_open.get_untracked()
+                || crate::dom::is_editable_target(ev.target())
+                || !can_undo.get_untracked()
+            {
+                return;
+            }
+            ev.prevent_default();
+            undo();
+        });
+    on_cleanup(move || on_undo_key.remove());
+
+    // Pressing Escape with no modal, popover, or menu open clears an active clue highlight.
+    let on_clear_highlight_key =
+        window_event_listener(leptos::ev::keydown, move |ev: web_sys::KeyboardEvent| {
+            if ev.key() != "Escape" || ev.default_prevented() {
+                return;
+            }
+            if highlight.get_untracked().is_none()
+                || screen.get_untracked() != Screen::Play
+                || open.get_untracked().is_some()
+                || feedback_open.get_untracked()
+                || clue_pop.get_untracked().is_some()
+                || popover_open.get_untracked()
+                || crate::dom::is_editable_target(ev.target())
+                || web_sys::window()
+                    .and_then(|w| w.document())
+                    .is_some_and(|d| d.get_element_by_id(dom_ids::MENU).is_some())
+            {
+                return;
+            }
+            highlight.set(None);
+        });
+    on_cleanup(move || on_clear_highlight_key.remove());
+
     let tile_art = move |tile: Tile| -> AnyView {
         families.with_value(|f| {
             f.get(usize::from(tile.category))
@@ -628,7 +715,34 @@ fn Game(
             <p role="status" class="notice">
                 {move || notice.get().map(|n| say(n.message(), &[]))}
             </p>
-            <p class=status_class>{status_text}</p>
+            <Show when=move || view.with(|v| v.status != Status::InProgress)>
+                <div class=status_class>
+                    <p class="status-text">{status_text}</p>
+                    <div class="status-actions">
+                        <Show when=move || view.with(|v| v.status == Status::Lost)>
+                            <button
+                                type="button"
+                                id=dom_ids::STATUS_TRY_AGAIN
+                                class="status-retry"
+                                on:click=move |_| {
+                                    puzzle_id.with_value(|id| storage::clear_progress(id));
+                                    on_restart.run(fresh_setup.get_value());
+                                }
+                            >
+                                {move || say("try-again", &[])}
+                            </button>
+                        </Show>
+                        <button
+                            type="button"
+                            id=dom_ids::STATUS_NEW_PUZZLE
+                            class="status-new"
+                            on:click=move |_| on_new_puzzle.run(())
+                        >
+                            {move || say("new-puzzle", &[])}
+                        </button>
+                    </div>
+                </div>
+            </Show>
             <Show when=move || elapsed.with(Option::is_some)>
                 <p class="timer"><span role="timer">{time_text}</span>" "{average_text}</p>
             </Show>
@@ -652,7 +766,7 @@ fn Game(
             />
             <p class="code">{move || say("puzzle-code", &[])}": " {code}</p>
             <LiveRegion announcer />
-            <ClueDock clues=dock_clues used=clues_used mode=clue_mode on_screen popup=clue_pop reveal can_undo=can_undo.into() on_undo=Callback::new(move |()| undo()) i18n>
+            <ClueDock clues=dock_clues used=clues_used broken highlight mode=clue_mode on_screen popup=clue_pop reveal can_undo=can_undo.into() on_undo=Callback::new(move |()| undo()) i18n>
                 <clues::Panel items=clue_items mode=clue_mode used=clues_used broken highlight popup=clue_pop undone=undone_clue on_toggle=Callback::new(toggle_clue) say=say_plain open />
             </ClueDock>
         </main>
