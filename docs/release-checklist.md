@@ -12,7 +12,7 @@ before releasing; it runs the exact-minimum oracle and the Kani proofs.
 - [ ] `check`: format, lints (warnings are errors) on native and wasm32, tests on native and wasm32, golden vectors on both.
 - [ ] `deny`: licences, advisories, bans, sources.
 - [ ] `site` and `reproducible`: the site builds, builds again with identical bytes, stays inside `size-budget.txt`, and the whole browser suite (`e2e/tests/`) and Linux visual regression (`e2e/visual.mjs`) pass against the built site. That suite includes the automated accessibility audit (WCAG 2.2 A and AA, both themes, across the six supported languages: English, Spanish, French, German, Portuguese, and Russian, with English, Spanish, German, and Russian audited in CI), the Content Security Policy and no-foreign-request check, and offline play.
-- [ ] `nightly`: oracle and measurements run; the Kani proofs pass (they have not been run yet at the time of writing).
+- [ ] `nightly`: oracle, measurements, fuzzing, mutation tests, and the Nix-pinned Kani proofs pass.
 
 ## 2. People
 
@@ -35,8 +35,8 @@ each one, on what, and the date, in the release pull request.
 ## 3. Owner decisions
 
 - [ ] Choose a host (`docs/hosting.md`), enable it, and run the deploy workflow by hand.
-- [ ] Add a `LICENSE` file for the licence the crates declare (`GPL-2.0-only`), once the original's licence version question is settled.
-- [ ] Decide whether to move ADRs 0001 to 0007 from `proposed` to `accepted`.
+- [ ] Switch workspace crates to `GPL-3.0-or-later` and add the root `LICENSE` file (per ADR 0010).
+- [ ] Decide whether to move ADR 0011 (`leptos-over-real-dom-in-wasm`) from `proposed` to `accepted` once the screen-reader pass above is signed off (ADRs 0001 to 0010 and 0012 to 0014 are `accepted`).
 - [ ] Read the "Not automated yet" notes at the end of each ADR and accept or schedule each.
 
 ## 4. Verify the retired page and root deployment

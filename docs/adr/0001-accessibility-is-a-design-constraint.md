@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # Everyone can play: accessibility is a design constraint

@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # Everyone decides what is shared: privacy by default is a design constraint
@@ -10,7 +10,7 @@ Sharing is opt-in, per feature, and the default is the most private choice. Cons
 
 ## Consequences
 
-- **Minimization.** We collect only what play needs. There are no accounts and no personal information by default. The first release stores settings, tile sets and win/loss counts, and nothing else.
+- **Minimization.** We collect only what play needs. There are no accounts and no personal information by default. Local storage holds settings, adaptive difficulty, enabled tile sets, win/loss totals, dismissed tips, optional play times (only once the player turns the timer on), plus unexported local-only setup choices, feedback notes, and current-puzzle reload progress (see `docs/data-format.md` and ADR 0014), and nothing else. "Erase all my data" removes all of it.
 - **Telemetry is opt-in only.** The player can see exactly what would be sent before turning it on. It is aggregate, carries no identifiers, and turning it off stops collection.
 - **No third-party requests.** Fonts, scripts and art are self-hosted, with no CDNs or analytics, because third-party loads leak a player's IP address and browsing to others. A strict Content Security Policy enforces this.
 - **Encryption in transit.** All network traffic uses TLS, and nothing is sent in plaintext.

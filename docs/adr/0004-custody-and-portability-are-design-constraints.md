@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # Everyone owns their data: custody and portability are design constraints
