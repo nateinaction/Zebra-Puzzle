@@ -309,9 +309,7 @@ jobs:
         with:
           node-version: 22
       - name: Build the site
-        run: |
-          nix build .#site -L
-          nix build .#site.profile -o result-profile
+        run: nix build .#site -L
       - name: Building again gives identical output
         run: |
           node scripts/ci/wrap-job-report.mjs \
@@ -389,8 +387,8 @@ jobs:
       - uses: DeterminateSystems/magic-nix-cache-action@87b14cf437d03d37989d87f0fa5ce4f5dc1a330b # v8
       - name: Build the site
         run: |
-          nix build .#site -L
-          nix build .#site.profile -o result-profile
+          nix build '.#site^out,profile' -L
+          test -f result-profile/zebra-web.wasm
       - name: Pack site archive and Pages bundle
         if: github.event_name == 'push' && github.ref == 'refs/heads/master'
         run: |
