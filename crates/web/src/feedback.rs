@@ -67,8 +67,8 @@ pub fn Feedback(
                 >
                     <button
                         type="button"
-                        id="explain-close"
-                        class="feedback-close"
+                        id="feedback-close"
+                        class="dialog-close"
                         aria-label=move || i18n.say("help-close", &[])
                         on:click=move |_| close()
                     ></button>

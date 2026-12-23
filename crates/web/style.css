@@ -141,14 +141,14 @@ input:focus, form button:focus { outline: 3px solid var(--focus); outline-offset
 }
 
 button.help { font: inherit; font-weight: 700; width: 2rem; height: 2rem; min-width: 2rem; margin-left: 6px; padding: 0; border-radius: 50%; background: var(--cell); color: var(--acc); border: 1px solid var(--line); cursor: pointer; vertical-align: middle; }
-button.help:focus, #explain-close:focus, .feedback-close:focus, .note button:focus, #menu-button:focus, .menu button:focus, #screen-back:focus { outline: 3px solid var(--focus); outline-offset: 1px; }
+button.help:focus, .dialog-close:focus, .note button:focus, #menu-button:focus, .menu button:focus, #screen-back:focus { outline: 3px solid var(--focus); outline-offset: 1px; }
 /* The help dialog is a modal: a dimmed backdrop, a centred card, and a large
    close button in its top right corner that stays put while the text scrolls. */
 .scrim { position: fixed; inset: 0; z-index: 80; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgb(0 0 0 / 0.55); }
 .explainer { position: relative; display: flex; width: min(36rem, 100%); max-height: 100%; background: var(--cell); color: var(--fg); border: 1px solid var(--edge); border-radius: 14px; box-shadow: var(--float); }
 .explain-scroll { overflow: auto; padding: 16px 64px 16px 16px; }
-#explain-close { position: absolute; top: 4px; right: 4px; width: 3rem; height: 3rem; min-width: 3rem; padding: 0; font-size: 0; border-radius: 50%; background: var(--bg); color: var(--fg); border: 1px solid var(--line); cursor: pointer; }
-#explain-close::before { content: "\2715"; font-size: 1.5rem; line-height: 1; }
+.dialog-close { position: absolute; top: 4px; right: 4px; width: 3rem; height: 3rem; min-width: 3rem; padding: 0; font-size: 0; border-radius: 50%; background: var(--bg); color: var(--fg); border: 1px solid var(--line); cursor: pointer; }
+.dialog-close::before { content: "\2715"; font-size: 1.5rem; line-height: 1; }
 .explain-body h3 { margin: 0 0 4px; }
 .example { margin-top: 10px; padding: 12px; background: var(--bg); border: 1px solid var(--edge); border-radius: 8px; }
 .example-label { margin: 0 0 4px; font-weight: 700; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }

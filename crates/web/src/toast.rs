@@ -93,7 +93,7 @@ impl Toaster {
             new_game,
         }));
         // A moment later, so the browser has drawn it above the screen first.
-        set_timeout(move || self.entered.set(true), ENTER_DELAY);
+        set_timeout(move || self.mark_entered(id), ENTER_DELAY);
         if new_game {
             return;
         }
@@ -107,6 +107,15 @@ impl Toaster {
             },
             LIFETIME,
         );
+    }
+
+    fn mark_entered(self, id: u32) {
+        if self
+            .current
+            .with_untracked(|shown| shown.as_ref().is_some_and(|t| t.id == id))
+        {
+            self.entered.set(true);
+        }
     }
 }
 
@@ -144,6 +153,16 @@ pub fn Toasts(
                 // toast with a button stays visible to it so the button can be reached.
                 aria-hidden=move || if current.with(|t| t.as_ref().is_some_and(|t| t.new_game)) { "false" } else { "true" }
                 on:pointerdown=move |ev| {
+                    // Let clicks and taps on buttons inside the toast reach the button
+                    // instead of capturing the pointer for a swipe.
+                    if ev
+                        .target()
+                        .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+                        .is_some_and(|el| el.closest("button").ok().flatten().is_some())
+                    {
+                        start.set_value(None);
+                        return;
+                    }
                     // Keep the drag, so a mouse that leaves a narrow notification still
                     // ends it here. A touch already does. If capture fails the drag
                     // simply ends where the pointer is released, as before.
@@ -176,7 +195,9 @@ pub fn Toasts(
 
 #[cfg(test)]
 mod tests {
-    use super::swiped;
+    use leptos::prelude::*;
+
+    use super::{swiped, Toast, Toaster};
 
     #[test]
     fn a_long_drag_sideways_or_up_dismisses() {
@@ -193,5 +214,28 @@ mod tests {
         assert!(!swiped(0, -10));
         assert!(!swiped(0, 200));
         assert!(!swiped(39, 0));
+    }
+
+    #[test]
+    fn a_stale_enter_timer_does_not_mark_a_newer_or_dismissed_toast_entered() {
+        let owner = Owner::new();
+        owner.with(|| {
+            let toaster = Toaster::new();
+            toaster.current.set(Some(Toast {
+                id: 2,
+                text: String::from("newer"),
+                warn: false,
+                new_game: false,
+            }));
+            toaster.mark_entered(1);
+            assert!(!toaster.entered.get_untracked());
+            toaster.mark_entered(2);
+            assert!(toaster.entered.get_untracked());
+
+            toaster.entered.set(false);
+            toaster.current.set(None);
+            toaster.mark_entered(2);
+            assert!(!toaster.entered.get_untracked());
+        });
     }
 }

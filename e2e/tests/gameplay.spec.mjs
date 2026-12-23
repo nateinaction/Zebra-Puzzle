@@ -33,6 +33,9 @@ test('a wrong move under loss-on-fail ends in a Loss, offers a new puzzle, and s
   // The loss notification stays, past the two seconds an ordinary one lasts.
   await page.waitForTimeout(2500);
   await page.locator('.toast .toast-new').waitFor();
+  // Clicking the button navigates to a new puzzle rather than being swallowed by swipe capture.
+  await page.locator('.toast .toast-new').click();
+  await page.getByRole('heading', { name: 'New puzzle' }).waitFor();
 });
 
 test('warning-only refuses a wrong move with a message that does not name the clue', async ({ page }) => {

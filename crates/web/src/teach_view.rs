@@ -200,7 +200,7 @@ pub fn Explainer(
                             _ => {}
                         }
                     }>
-                    <button type="button" id="explain-close" aria-label=move || i18n.say("help-close", &[]) on:click=move |_| close()></button>
+                    <button type="button" id="explain-close" class="dialog-close" aria-label=move || i18n.say("help-close", &[]) on:click=move |_| close()></button>
                     <div class="explain-scroll">
                         {move || open.get().map(|topic| body(topic, i18n, Some("explain-title")))}
                     </div>
