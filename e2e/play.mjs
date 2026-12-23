@@ -152,6 +152,9 @@ await check('a wrong move under loss-on-fail ends in a Loss, offers a new puzzle
   // The loss notification stays, past the two seconds an ordinary one lasts.
   await page.waitForTimeout(2500);
   await page.locator('.toast .toast-new').waitFor();
+  // Clicking the button navigates to a new puzzle rather than being swallowed by swipe capture.
+  await page.locator('.toast .toast-new').click();
+  await page.getByRole('heading', { name: 'New puzzle' }).waitFor();
 });
 
 await check('warning-only refuses a wrong move with a message that does not name the clue', async (page) => {
@@ -1448,6 +1451,13 @@ await check('a feedback button at the top right opens notes that persist across 
   assert.ok(box.height >= 44, 'a touch-sized target');
   await page.locator('#feedback-button').click();
   await page.waitForFunction(() => document.activeElement?.id === 'feedback-notes');
+  const close = await page.locator('#feedback-close').boundingBox();
+  assert.ok(close.width >= 44 && close.height >= 44, `close is ${close.width}x${close.height}`);
+  // Tab stays inside the dialog, cycling between the notes and the close button.
+  await page.keyboard.press('Tab');
+  assert.equal(await active(page), 'feedback-close');
+  await page.keyboard.press('Tab');
+  assert.equal(await active(page), 'feedback-notes');
   await page.locator('#feedback-notes').fill('the clue text is too small');
   // Escape closes the dialog and gives focus back.
   await page.keyboard.press('Escape');
