@@ -88,6 +88,19 @@ enum PopAction {
     Close,
 }
 
+impl PopAction {
+    /// The `data-act` value the styles key a button's sign on.
+    const fn attr(self) -> &'static str {
+        match self {
+            Self::Choose => "choose",
+            Self::Hide => "hide",
+            Self::Restore => "show",
+            Self::Clear => "clear",
+            Self::Close => "close",
+        }
+    }
+}
+
 /// The interactive puzzle board grid, candidate tiles, popover, and keyboard
 /// navigation.
 #[component]
@@ -616,23 +629,37 @@ pub fn Board(
                                     f.get(r).and_then(|fam| fam.tiles.get(t)).map(|d| art_view(&d.art))
                                 })
                             });
+                            // Its name and position, since the phone sheet is far from the cell.
+                            let pop_name = move || {
+                                let tile = p.t.or_else(|| answer.get()).map_or_else(String::new, |t| tile_name(r, t));
+                                say(
+                                    "help-position-line",
+                                    &[("tile", Arg::from(&tile)), ("position", Arg::from(small(c) + 1))],
+                                )
+                            };
                             Some(view! {
-                                <span class="pop-art">{art}</span>
-                                <button type="button" id=dom_ids::POP_PRIMARY on:click=move |_| do_pop(first)>
+                                <div class="pop-head">
+                                    <span class="pop-art">{art}</span>
+                                    <span class="pop-name">{pop_name}</span>
+                                </div>
+                                <div class="pop-actions">
+                                <button type="button" id=dom_ids::POP_PRIMARY data-act=first.attr() on:click=move |_| do_pop(first)>
                                     {move || say(second, &[])}
                                 </button>
                                 <Show when=move || hide>
-                                    <button type="button" on:click=move |_| do_pop(PopAction::Hide)>
+                                    <button type="button" data-act=PopAction::Hide.attr() on:click=move |_| do_pop(PopAction::Hide)>
                                         {move || say("action-hide", &[])}
                                     </button>
                                 </Show>
                                 <button
                                     type="button"
                                     class=if is_clear { "" } else { "pop-close" }
+                                    data-act=PopAction::Close.attr()
                                     on:click=move |_| do_pop(PopAction::Close)
                                 >
                                     {move || say("action-close", &[])}
                                 </button>
+                                </div>
                             })
                         }}
                     </div>

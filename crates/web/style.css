@@ -168,15 +168,35 @@ a:focus, input:focus, form button:focus, button.help:focus, .dialog-close:focus,
 /* ---------------------------------------------------------------------------
    Popovers (board tile actions and clue actions).
    --------------------------------------------------------------------------- */
-.popover { position: absolute; z-index: 5; left: 0; top: 100%; display: flex; gap: 4px; padding: 6px; background: var(--bg); border: 2px solid var(--acc); border-radius: 0; box-shadow: var(--float); transform: translateX(var(--shift, 0px)); }
-.popover button { font: inherit; padding: 6px 12px; min-height: 2.5rem; background: var(--cell); color: var(--fg); border: 1px solid var(--line); border-radius: 0; cursor: pointer; }
+.popover { position: absolute; z-index: 5; left: 0; top: 100%; display: flex; align-items: center; gap: 8px 12px; padding: 8px; background: var(--cell); border: 1px solid var(--acc); border-radius: 12px; box-shadow: var(--float); transform: translateX(var(--shift, 0px)); }
+.pop-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.pop-name { font-weight: 600; white-space: nowrap; }
+.pop-name::first-letter { text-transform: uppercase; }
+.pop-actions { display: flex; gap: 6px; }
+.popover button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; font: inherit; font-weight: 600; padding: 6px 14px; min-height: 2.5rem; background: var(--box); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; white-space: nowrap; }
+/* Each action repeats the sign it leaves behind: a tick, a strike, a lit tile. */
+.popover [data-act]::before { flex: none; line-height: 1; }
+.popover [data-act="choose"]::before { content: "\2713" / ""; }
+.popover [data-act="close"]::before { content: "\2715" / ""; }
+.popover [data-act="hide"]::before, .popover [data-act="light"]::before { content: "" / ""; width: 0.95rem; height: 0.95rem; border: 1.5px solid currentColor; border-radius: 3px; }
+.popover [data-act="hide"]::before { background: linear-gradient(to top right, transparent calc(50% - 1px), currentColor calc(50% - 1px), currentColor calc(50% + 1px), transparent calc(50% + 1px)); }
+.popover [data-act="light"]::before { background: var(--hi); border: 2px solid var(--lit); }
+.popover [data-act="choose"] { background: var(--acc); color: var(--bg); border-color: var(--acc); }
+/* Whether the order of a clue's tiles matters. The sign turns with the board. */
+.order { display: inline-flex; align-items: center; gap: 6px; padding: 1px 10px; background: var(--cell); color: var(--fg); border: 1px solid var(--line); border-radius: 999px; font-size: 0.8rem; font-weight: 600; }
+.order::before { content: "\21C4" / ""; font-size: 1rem; line-height: 1; }
+.order[data-order="fixed"]::before { content: "\2192" / ""; }
+@media (orientation: portrait) {
+  .order::before { content: "\21C5" / ""; }
+  .order[data-order="fixed"]::before { content: "\2193" / ""; }
+}
 /* The tile popup goes over the dock. */
 .cell .popover { z-index: 60; }
-.pop-close { display: none; }
+.popover .pop-close { display: none; }
 @media (min-width: 601px) {
   .cell .popover[data-above="true"] { top: auto; bottom: 100%; }
 }
-.pop-art { display: inline-flex; align-items: center; justify-content: center; width: 3rem; min-height: 3rem; flex: 0 0 auto; }
+.pop-art { display: inline-flex; align-items: center; justify-content: center; width: 3rem; height: 3rem; flex: 0 0 auto; background: var(--answer); border-radius: 8px; }
 .pop-art .emoji { font-size: 2rem; line-height: 1; }
 .pop-art .shape { width: 2.25rem; height: 2.25rem; }
 
@@ -184,10 +204,11 @@ a:focus, input:focus, form button:focus, button.help:focus, .dialog-close:focus,
 @media (max-width: 600px) {
   body { padding: 8px; }
   .topbar { gap: 8px; margin: -8px -8px 12px; padding: 8px; }
-  .popover { position: fixed; left: 8px; right: 8px; top: auto; bottom: 8px; align-items: center; justify-content: center; }
-  .popover button { min-height: 3rem; flex: 1; }
-  .pop-close { display: inline-flex; align-items: center; justify-content: center; }
-  .pop-art { width: 3.5rem; }
+  .popover { position: fixed; left: 8px; right: 8px; top: auto; bottom: 8px; flex-direction: column; align-items: stretch; padding: 12px; }
+  .popover button { min-height: 3rem; flex: 1 1 0; padding: 6px 8px; }
+  .popover .pop-close { display: inline-flex; }
+  /* The sheet spans the screen, so it needs no sideways shift. */
+  .cell .popover { transform: none; }
 }
 
 /* ---------------------------------------------------------------------------
@@ -229,31 +250,32 @@ a:focus, input:focus, form button:focus, button.help:focus, .dialog-close:focus,
 .dock-filters-label svg { width: 0.8rem; height: 0.8rem; fill: currentColor; }
 .dock-bar button { padding: 4px 6px; background: var(--box); color: var(--fg); border: 1px solid var(--edge); cursor: pointer; }
 .dock-filters button { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 6px; text-align: left; }
-.dock-filters [data-kind="near"] { --tint: var(--tint-near); }
-.dock-filters [data-kind="directional"] { --tint: var(--tint-directional); }
-.dock-filters [data-kind="vertical"] { --tint: var(--tint-vertical); }
-.dock-filters [data-kind="between"] { --tint: var(--tint-between); }
 .dock-filters button[aria-pressed="true"] { background: var(--tint, var(--cellbg)); border-color: color-mix(in srgb, var(--tint, var(--cellbg)) 75%, var(--fg)); }
 .dock-chip-label { overflow-wrap: anywhere; hyphens: auto; }
 .dock-count { font-size: 0.75rem; font-weight: 600; font-variant-numeric: tabular-nums; }
 .dock-filters button::before { content: "" / ""; width: 0.95rem; height: 0.95rem; border: 2px solid currentColor; font-size: 0.72rem; font-weight: 700; line-height: 0.75rem; text-align: center; }
 .dock-filters button[aria-pressed="true"]::before { content: "\2713" / ""; background: var(--fg); color: var(--bg); border-color: var(--fg); }
-.dock-bar .dock-undo { font-weight: 700; text-transform: capitalize; }
+.dock-bar .dock-undo { display: flex; align-items: center; justify-content: center; gap: 7px; font-weight: 700; text-transform: capitalize; }
+/* A drawn arrow, not a text glyph: fonts draw that one thin and small. */
+.dock-undo::before, .popover [data-act="show"]::before, .popover [data-act="clear"]::before { content: "" / ""; flex: none; width: 16px; height: 16px; background: currentColor; clip-path: path("M6 1 L1 5.5 L6 10 V6.75 H10 A2.5 2.5 0 0 1 10 11.75 H5 V14.25 H10 A5 5 0 0 0 10 4.25 H6 Z"); }
 .dock-bar .dock-undo:not(:disabled) { color: var(--acc); border-color: var(--acc); }
 
 @media (min-width: 40rem) { .dock-bar { grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr)); } }
 
 /* A clue's popup opens above the card, over the dock. */
-.clue-panel .popover { position: absolute; left: 0; right: auto; top: auto; bottom: calc(100% + 4px); z-index: 70; width: max-content; touch-action: none; }
-.clue-panel .popover button { flex: 1 0 auto; touch-action: none; }
-.clue-panel .popover .explain { flex: 0 0 auto; min-width: 2.75rem; font-weight: 700; }
+.clue-panel .popover { position: absolute; left: 0; right: auto; top: auto; bottom: calc(100% + 6px); z-index: 70; flex-direction: column; align-items: stretch; width: max-content; max-width: min(21rem, calc(100vw - 16px)); padding: 0; overflow: hidden; touch-action: none; }
+.clue-panel .pop-head { flex-direction: column; align-items: flex-start; gap: 4px; padding: 10px 12px; background: var(--tint); }
+.pop-kind { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-weight: 700; }
+.clue-panel .pop-actions { padding: 0 8px 8px; }
+.clue-panel .popover button { flex: 1 0 auto; min-height: 2.75rem; border-radius: 8px; touch-action: none; }
+.clue-panel .popover .explain { flex: 0 0 auto; min-width: 2.75rem; color: var(--acc); font-weight: 700; }
 
 .clue { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 5px; border: 1px solid color-mix(in srgb, var(--tint, var(--cell)) 80%, var(--fg)); border-radius: 0; background: var(--tint, var(--cell)); box-shadow: 0 1px 3px #1b1f2e26; }
-.clue[data-kind="near"] { --tint: var(--tint-near); }
-.clue[data-kind="directional"] { --tint: var(--tint-directional); }
-.clue[data-kind="vertical"] { --tint: var(--tint-vertical); }
-.clue[data-kind="between"] { --tint: var(--tint-between); }
-.clue[data-kind="open"] { --tint: var(--tint-open); }
+[data-kind="near"] { --tint: var(--tint-near); }
+[data-kind="directional"] { --tint: var(--tint-directional); }
+[data-kind="vertical"] { --tint: var(--tint-vertical); }
+[data-kind="between"] { --tint: var(--tint-between); }
+[data-kind="open"] { --tint: var(--tint-open); }
 .clue .clue-btn { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 0; min-width: 0; min-height: 0; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 .clue .clue-btn[aria-expanded="true"] { outline: 2px solid var(--acc); outline-offset: 2px; }
 .clue .picture-wrap { position: relative; display: flex; flex-direction: column; align-items: center; }
@@ -344,8 +366,10 @@ a:focus, input:focus, form button:focus, button.help:focus, .dialog-close:focus,
   .clue-panel .picture:not(.stack) .stretch-arrow { min-width: 1.5rem; }
   .clue-panel .picture.stack .tag { font-size: 1.25rem; line-height: 1; }
 
-  /* The popup opens under its card, as the first card has no room above it. */
-  .clue-panel .popover { top: calc(100% + 4px); bottom: auto; }
+  /* The popup opens under its card, as the first card has no room above it,
+     and flips above a card too near the bottom of the screen. */
+  .clue-panel .popover { top: calc(100% + 6px); bottom: auto; }
+  .clue-panel .popover[data-above="true"] { top: auto; bottom: calc(100% + 6px); }
 }
 /* With height to spare, the rail names each group of clues and the filters. */
 @media (orientation: landscape) and (min-width: 40rem) and (min-height: 37.5rem) {
@@ -365,6 +389,7 @@ a:focus, input:focus, form button:focus, button.help:focus, .dialog-close:focus,
   .dock-bar button { padding: 3px 4px; }
   .dock-filters button { grid-template-columns: auto minmax(0, 1fr); gap: 2px 4px; }
   .dock-chip-label { grid-column: 1 / -1; grid-row: 2; }
+  .dock-bar .dock-undo { flex-direction: column; gap: 1px; }
 }
 
 /* ---------------------------------------------------------------------------
@@ -478,19 +503,46 @@ form button.help { width: 2.5rem; height: 2.5rem; min-width: 2.5rem; min-height:
 
 .scrim { position: fixed; inset: 0; z-index: 80; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgb(0 0 0 / 0.55); }
 .explainer { position: relative; display: flex; width: min(36rem, 100%); max-height: 100%; background: var(--cell); color: var(--fg); border: 1px solid var(--edge); border-radius: 14px; box-shadow: var(--float); }
-.explain-scroll { overflow: auto; padding: 16px 64px 16px 16px; }
+.explain-scroll { overflow: auto; padding: 16px; }
+/* The title keeps clear of the close button, and so does the text under it. */
+.explainer .explain-body h3 { min-height: 2.25rem; padding-right: 48px; }
 .dialog-close { position: absolute; top: 4px; right: 4px; width: 3rem; height: 3rem; min-width: 3rem; padding: 0; font-size: 0; border-radius: 50%; background: var(--bg); color: var(--fg); border: 1px solid var(--line); cursor: pointer; }
 .dialog-close::before { content: "\2715"; font-size: 1.5rem; line-height: 1; }
-.explain-body h3 { margin: 0 0 4px; }
-.example { margin-top: 10px; padding: 12px; background: var(--bg); border: 1px solid var(--edge); border-radius: 8px; }
-.example-label { margin: 0 0 4px; font-weight: 700; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
-.example .picture { margin: 4px 0; }
-.strip { display: inline-block; margin: 4px 0; }
+.explain-body h3 { margin: 0 0 6px; font-size: 1.25rem; line-height: 1.25; }
+.explain-text { margin: 0; }
+.example { margin-top: 12px; }
+.example-label { margin: 0 0 6px; font-weight: 700; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.example-clue { display: flex; align-items: center; gap: 12px 16px; padding: 12px; background: var(--tint, var(--bg)); border-radius: 10px; }
+.example-clue .picture { flex: none; }
+.example-words { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; }
+.example-sentence { margin: 0; font-weight: 600; }
+.example-arrangement { margin: 10px 0 0; font-size: 0.9rem; color: var(--muted); }
+/* Small boards: one that fits the clue, another way it can fit, one that breaks it. */
+.scenes { display: flex; flex-wrap: wrap; gap: 14px 12px; margin-top: 12px; }
+.scene { flex: 1 1 0; display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 8.5rem; margin: 0; }
+.scene:only-child { align-items: flex-start; }
+.scene figcaption { display: flex; gap: 6px; font-size: 0.8rem; line-height: 1.3; font-weight: 600; }
+.scene[data-holds="true"] figcaption { color: var(--good); }
+.scene[data-holds="false"] figcaption { color: var(--bad); }
+.scene[data-holds="true"] figcaption::before { content: "\2713" / ""; }
+.scene[data-holds="false"] figcaption::before { content: "\2715" / ""; }
+.strip { display: inline-flex; flex-direction: column; }
 .strip-row { display: flex; }
-.strip-cell { width: 2.5rem; height: 2.5rem; display: flex; align-items: center; justify-content: center; border: 1px solid var(--line); margin: -1px 0 0 -1px; background: var(--cell); }
-.strip-cell .emoji { font-size: 1.5rem; line-height: 1; }
-@media (orientation: portrait) { .strip { display: inline-flex; } .strip-row { flex-direction: column; margin: 0 0 0 -1px; } .strip-cell { margin: -1px 0 0 0; } }
-.example-sentence, .example-arrangement { margin: 4px 0; }
+.strip-index { width: 2rem; padding-bottom: 2px; text-align: center; font-size: 0.7rem; font-weight: 600; color: var(--muted); }
+.strip-cell { width: 2rem; height: 2rem; display: flex; align-items: center; justify-content: center; border: 1px solid var(--edge); margin: -1px 0 0 -1px; background: var(--bg); }
+.strip-cell[data-filled="true"] { position: relative; background: var(--tint, var(--answer)); border-color: var(--line); }
+.scene[data-holds="false"] .strip-cell[data-filled="true"] { border: 1px dashed var(--bad); }
+.strip-cell .emoji { font-size: 1.3rem; line-height: 1; }
+@media (orientation: portrait) {
+  .strip { flex-direction: row; }
+  .strip-row { flex-direction: column; }
+  .strip-index { display: flex; align-items: center; justify-content: flex-end; width: auto; height: 2rem; margin-top: -1px; padding: 0 5px 0 0; }
+}
+@media (max-width: 600px) {
+  .scenes { gap: 14px 6px; }
+  .scene { min-width: 6rem; }
+  .strip-cell { width: 1.75rem; }
+}
 .topic { margin: 0 0 16px; padding: 16px; background: var(--cell); border: 1px solid var(--edge); border-radius: 12px; box-shadow: var(--shadow); }
 .note { display: flex; gap: 12px; align-items: center; justify-content: space-between; max-width: 40rem; margin: 0 auto 12px; padding: 10px 10px 10px 14px; background: var(--answer); border: 1px solid var(--edge); border-radius: 10px; }
 .note button { flex: none; font: inherit; font-weight: 600; padding: 4px 14px; min-height: 2.75rem; background: var(--cell); color: var(--fg); border: 1px solid var(--line); cursor: pointer; }

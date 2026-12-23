@@ -217,17 +217,18 @@ pub fn close_on_tab_focusout(
 // Same reason as `shift_into_view`: the rectangle is measured in float pixels.
 #[allow(clippy::float_arithmetic, clippy::float_cmp)]
 pub fn keep_popover_in_view() {
-    keep_in_view(dom_ids::SEL_CELL_POPOVER, true);
+    keep_in_view(dom_ids::SEL_CELL_POPOVER);
 }
 
-/// The same for the popup of a clue card.
+/// The same for the popup of a clue card, which flips above its card near the
+/// bottom of the clue rail.
 pub fn keep_clue_popover_in_view() {
-    keep_in_view(dom_ids::SEL_CLUE_POPOVER, false);
+    keep_in_view(dom_ids::SEL_CLUE_POPOVER);
 }
 
 // Same reason as `shift_into_view`: the rectangle is measured in float pixels.
 #[allow(clippy::float_arithmetic, clippy::float_cmp)]
-fn keep_in_view(selector: &'static str, flip_vertical: bool) {
+fn keep_in_view(selector: &'static str) {
     set_timeout(
         move || {
             let Some(window) = web_sys::window() else {
@@ -256,21 +257,17 @@ fn keep_in_view(selector: &'static str, flip_vertical: bool) {
             if let Err(e) = style.remove_property("--shift") {
                 tracing::warn!(error = ?e, "could not reset the popover shift");
             }
-            if flip_vertical {
-                if let Err(e) = pop.remove_attribute("data-above") {
-                    tracing::warn!(error = ?e, "could not reset popover vertical placement");
-                }
+            if let Err(e) = pop.remove_attribute("data-above") {
+                tracing::warn!(error = ?e, "could not reset popover vertical placement");
             }
-            let wrap_rect = flip_vertical
-                .then(|| {
-                    pop.closest(dom_ids::SEL_BOARD_WRAP)
-                        .ok()
-                        .flatten()
-                        .map(|w| w.get_bounding_client_rect())
-                })
-                .flatten();
+            // Only the board clips its popovers; a clue's is bounded by the screen.
+            let wrap_rect = pop
+                .closest(dom_ids::SEL_BOARD_WRAP)
+                .ok()
+                .flatten()
+                .map(|w| w.get_bounding_client_rect());
             let rect = pop.get_bounding_client_rect();
-            if flip_vertical && !is_narrow_sheet() {
+            if !is_narrow_sheet() {
                 let clip_top = wrap_rect.as_ref().map_or(0.0, |w| w.top().max(0.0));
                 let clip_bottom = wrap_rect
                     .as_ref()

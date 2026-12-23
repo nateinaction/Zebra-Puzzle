@@ -711,7 +711,7 @@ pub fn ClueDock(
                     disabled=move || off(!can_undo.get())
                     aria-label=move || say("dock-undo-label")
                     on:click=move |_| on_undo.run(())>
-                    {move || format!("\u{21B6} {}", say("dock-undo"))}
+                    {move || say("dock-undo")}
                 </button>
             </div>
         </div>
