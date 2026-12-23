@@ -74,6 +74,8 @@ pub fn DataPanel(
     notice: RwSignal<Option<Notice>>,
     /// The screen being shown, so Back can return to the puzzle.
     screen: RwSignal<Screen>,
+    /// Called after local data is erased so the shell can clear other in-memory state.
+    on_erase: Callback<()>,
 ) -> impl IntoView {
     let say = move |id: &str, args: &[(&str, Arg<'_>)]| i18n.say(id, args);
     let import_text = RwSignal::new(String::new());
@@ -137,8 +139,11 @@ pub fn DataPanel(
             let id = set.id.clone();
             let checked_id = id.clone();
             let label_for = format!("ts-{}", set.id);
-            let key = if id == "shapes" { "tileset-shapes".to_string() } else { format!("family-{id}") };
-            let label = say(&key, &[]);
+            let key = if id == "shapes" {
+                "tileset-shapes".to_string()
+            } else {
+                format!("family-{id}")
+            };
             let preview: String = set
                 .families
                 .iter()
@@ -158,7 +163,7 @@ pub fn DataPanel(
                             }
                             commit(data, notice, next);
                         } />
-                    <label for=label_for><span aria-hidden="true">{preview}</span>" "{label}</label>
+                    <label for=label_for><span aria-hidden="true">{preview}</span>" "{move || say(&key, &[])}</label>
                 </p>
             }
         })
@@ -202,10 +207,12 @@ pub fn DataPanel(
         commit(data, notice, next);
         feedback.set(say("data-tips-reset-done", &[]));
     };
-    let on_erase = move |_| {
+    let handle_erase = move |_| {
         let result = erase();
+        pending.set(None);
         data.set(PlayerData::default());
         notice.set(result.err());
+        on_erase.run(());
         feedback.set(say("data-erased", &[]));
     };
     // A failed serialization shows an empty box rather than stale text, and is
@@ -260,7 +267,7 @@ pub fn DataPanel(
             <p role="status" id="import-feedback">{move || feedback.get()}</p>
             <p><button type="button" id="tips-reset" on:click=on_reset_tips>{move || say("data-tips-reset", &[])}</button></p>
             <p class="help">{move || say("data-erase-note", &[])}</p>
-            <p><button type="button" id="erase" on:click=on_erase>{move || say("data-erase", &[])}</button></p>
+            <p><button type="button" id="erase" on:click=handle_erase>{move || say("data-erase", &[])}</button></p>
         </main>
     }
 }

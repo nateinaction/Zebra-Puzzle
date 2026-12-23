@@ -5,7 +5,7 @@
 
 use leptos::prelude::*;
 use leptos::wasm_bindgen::closure::Closure;
-use leptos::wasm_bindgen::JsCast;
+use leptos::wasm_bindgen::{JsCast, JsValue};
 use zebra_core::clue::Clue;
 use zebra_core::generate::{generate, GenerateError};
 use zebra_core::grid::Tile;
@@ -89,7 +89,7 @@ fn setup(enabled: &[String]) -> Result<Setup, String> {
 /// Which main view sits behind the settings, data, and help overlays.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
-    Setup,
+    Setup(u32),
     Game(u32),
     Error(u32),
 }
@@ -126,9 +126,10 @@ pub fn App() -> impl IntoView {
                 .collect()
         })
         .unwrap_or_default();
-    let lang = RwSignal::new(initial_language(&loaded, &browser));
     let data = RwSignal::new(loaded);
+    let lang = Memo::new(move |_| data.with(|d| initial_language(d, &browser)));
     let notice = RwSignal::new(loaded_notice);
+    let feedback_notes = RwSignal::new(storage::load_feedback());
     let texts = match Texts::load() {
         Ok(texts) => texts,
         Err(e) => return view! { <p role="alert">{e}</p> }.into_any(),
@@ -146,7 +147,7 @@ pub fn App() -> impl IntoView {
     });
     let (initial_page, initial_pending) = if wants_help || query.trim_start_matches('?').is_empty()
     {
-        (Page::Setup, None)
+        (Page::Setup(1), None)
     } else {
         match setup(&enabled) {
             Ok(s) => (Page::Game(1), Some(Ok(s))),
@@ -171,6 +172,24 @@ pub fn App() -> impl IntoView {
         screen.set(Screen::Play);
         page.set(Page::Game(bump()));
     });
+    let on_erase = Callback::new(move |()| {
+        feedback_notes.set(String::new());
+        pending.set_value(None);
+        page.set(Page::Setup(bump()));
+        if let Some(window) = web_sys::window() {
+            if let Ok(path) = window.location().pathname() {
+                if !path.is_empty() {
+                    if let Ok(history) = window.history() {
+                        if let Err(e) =
+                            history.replace_state_with_url(&JsValue::NULL, "", Some(&path))
+                        {
+                            tracing::warn!(error = ?e, "could not reset the page address after erase");
+                        }
+                    }
+                }
+            }
+        }
+    });
     // Handle browser back/forward after pushState transitions.
     if let Some(window) = web_sys::window() {
         let on_popstate = Closure::<dyn FnMut(web_sys::Event)>::new(move |_: web_sys::Event| {
@@ -180,7 +199,7 @@ pub fn App() -> impl IntoView {
             let help = query_wants_help(&search);
             if help || search.trim_start_matches('?').is_empty() {
                 pending.set_value(None);
-                page.set(Page::Setup);
+                page.set(Page::Setup(bump()));
                 screen.set(if help { Screen::Help } else { Screen::Play });
             } else {
                 let enabled = data.with_untracked(|d| d.tile_sets.enabled.clone());
@@ -209,7 +228,7 @@ pub fn App() -> impl IntoView {
     // The puzzle (or the form that starts one) stays mounted behind the settings
     // and help pages, so coming back finds it as it was.
     let content = move || match page.get() {
-        Page::Setup => view! { <SetupScreen i18n data notice help=open on_start /> }.into_any(),
+        Page::Setup(_) => view! { <SetupScreen i18n data notice help=open on_start /> }.into_any(),
         Page::Game(_) => match pending.try_update_value(Option::take).flatten() {
             Some(Ok(setup)) => view! { <Game setup i18n data notice open screen /> }.into_any(),
             Some(Err(e)) => view! { <p role="alert">{e}</p> }.into_any(),
@@ -231,13 +250,13 @@ pub fn App() -> impl IntoView {
             <SettingsScreen i18n data notice screen />
         </Show>
         <Show when=move || screen.get() == Screen::Data>
-            <DataPanel i18n data notice screen />
+            <DataPanel i18n data notice screen on_erase />
         </Show>
         <Show when=move || screen.get() == Screen::Help>
             <HelpPage i18n screen />
         </Show>
         <Explainer open i18n />
-        <Feedback i18n />
+        <Feedback i18n notes=feedback_notes />
     }
     .into_any()
 }

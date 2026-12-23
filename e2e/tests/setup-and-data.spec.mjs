@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {
   chooseClueView,
   closeSettings,
+  clueAction,
   loseAndRead,
   openData,
   openDataPage,
@@ -298,4 +299,80 @@ test('the new-puzzle form starts from the values used last', async ({ page }) =>
   assert.equal(await page.locator('#categories').inputValue(), '3');
   assert.equal(await page.locator('#positions').inputValue(), '4');
   assert.equal(await page.locator('#f-loss').isChecked(), true);
+});
+
+test('importing a backup with another language updates the Data page live without reloading', async ({ page }) => {
+  await openData(page);
+  assert.equal(await page.evaluate(() => document.documentElement.lang), 'en');
+  assert.equal(await page.locator('#data h2').textContent(), 'Your data');
+  assert.match(await page.locator('label[for="ts-shapes"]').textContent(), /Colored shapes/);
+  assert.match(await page.locator('label[for="ts-music"]').textContent(), /Music/);
+
+  const href = await page.locator('#download').getAttribute('href');
+  const doc = JSON.parse(decodeURIComponent(href.split(',')[1]));
+  doc.sections.settings.data.language = 'spanish';
+  await page.fill('#import-text', JSON.stringify(doc));
+  await page.locator('#import-preview').click();
+  await page.locator('#import-apply').click();
+
+  await page.waitForFunction(() => document.documentElement.lang === 'es');
+  assert.equal(await page.locator('#import-feedback').textContent(), 'Tus datos fueron reemplazados.');
+  assert.equal(await page.locator('#data h2').textContent(), 'Tus datos');
+  assert.equal(await page.locator('#screen-back').textContent(), 'Volver al rompecabezas');
+  assert.match(await page.locator('label[for="ts-shapes"]').textContent(), /Formas de colores/);
+  assert.match(await page.locator('label[for="ts-music"]').textContent(), /Música/);
+
+  // Erasing also restores the browser default language immediately without reloading.
+  await page.locator('#erase').click();
+  await page.waitForFunction(() => document.documentElement.lang === 'en');
+  assert.match(await page.locator('#import-feedback').textContent(), /Your data was erased from this device\./);
+  assert.equal(await page.locator('#data h2').textContent(), 'Your data');
+  assert.match(await page.locator('label[for="ts-shapes"]').textContent(), /Colored shapes/);
+});
+
+test('erasing data clears Feedback notes and unmounts the hidden puzzle in memory', async ({ page }) => {
+  await page.goto(`/?${settings}&failure=warning`);
+  await page.waitForSelector('[role=grid]');
+  await clueAction(page, page.locator('.clue').first(), 'Hide');
+  assert.equal(await page.locator('.clue[data-used=true]').count(), 1);
+  assert.ok(await page.evaluate(() => localStorage.getItem('zebra.moves')));
+  assert.ok(await page.evaluate(() => localStorage.getItem('zebra.marks')?.includes('1')));
+
+  await page.locator('#feedback-button').click();
+  await page.locator('#feedback-notes').fill('notes that should vanish on erase');
+  await page.keyboard.press('Escape');
+  await page.locator('[role=dialog]').waitFor({ state: 'detached' });
+  assert.equal(
+    await page.evaluate(() => localStorage.getItem('zebra.feedback')),
+    'notes that should vanish on erase',
+  );
+
+  await openDataPage(page);
+  await page.locator('#erase').click();
+  await page.getByText('Your data was erased from this device.').waitFor();
+
+  const keysAfterErase = await page.evaluate(() =>
+    ['zebra.player', 'zebra.moves', 'zebra.marks', 'zebra.time', 'zebra.feedback', 'zebra.setup'].map(
+      (k) => localStorage.getItem(k),
+    ),
+  );
+  assert.deepEqual(keysAfterErase, [null, null, null, null, null, null]);
+
+  // Feedback textarea is cleared immediately in memory without reloading.
+  await page.locator('#feedback-button').click();
+  assert.equal(await page.locator('#feedback-notes').inputValue(), '');
+  await page.keyboard.press('Escape');
+  await page.locator('[role=dialog]').waitFor({ state: 'detached' });
+
+  // Returning from Data shows a clean New puzzle form rather than the erased hidden board.
+  await closeSettings(page);
+  await page.getByRole('heading', { name: 'New puzzle' }).waitFor();
+  assert.equal(await page.locator('[role=grid]').count(), 0);
+  assert.equal(new URL(page.url()).search, '');
+
+  // Navigating back to the same puzzle URL starts fresh with no erased progress persisted.
+  await page.goto(`/?${settings}&failure=warning`);
+  await page.waitForSelector('[role=grid]');
+  assert.equal(await page.locator('.clue[data-used=true]').count(), 0);
+  assert.equal(await page.evaluate(() => localStorage.getItem('zebra.moves')), null);
 });

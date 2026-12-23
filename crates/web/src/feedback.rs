@@ -18,10 +18,11 @@ use crate::ui::ModalDialog;
 pub fn Feedback(
     /// The language in force.
     i18n: I18n,
+    /// The notes text, shared with the shell so erasing local data clears it in place.
+    notes: RwSignal<String>,
 ) -> impl IntoView {
     const FOCUS_CYCLE: &[&str] = &[dom_ids::FEEDBACK_CLOSE, dom_ids::FEEDBACK_NOTES];
     let open = RwSignal::new(false);
-    let notes = RwSignal::new(storage::load_feedback());
     let on_close = Callback::new(move |()| {
         open.set(false);
         focus_soon(dom_ids::FEEDBACK_BUTTON.to_string());
