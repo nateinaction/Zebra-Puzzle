@@ -19,7 +19,7 @@ use crate::i18n::I18n;
 use crate::storage::{commit, Notice};
 use crate::teach::{tip_visible, Topic, ALL, STRIP_POSITIONS, STRIP_ROWS};
 use crate::toolbar::Screen;
-use crate::ui::{BackButton, ModalDialog};
+use crate::ui::{bool_attr, BackButton, ModalDialog};
 
 /// The animals, fruit and food families the examples draw from.
 fn example_families() -> Vec<Family> {
@@ -35,30 +35,52 @@ fn example_families() -> Vec<Family> {
         .collect()
 }
 
+/// A small board with `tiles` on it and its positions numbered.
 fn strip_view(
-    topic: Topic,
+    tiles: &[(Tile, u8)],
     art: impl Fn(Tile) -> AnyView + Copy,
     label: impl Fn() -> String + Send + Sync + 'static,
 ) -> AnyView {
-    let arrangement = topic.arrangement();
-    if arrangement.is_empty() {
-        return ().into_any();
-    }
+    let indices = (1..=STRIP_POSITIONS)
+        .map(|n| view! { <span class="strip-index">{n}</span> })
+        .collect_view();
     let rows = (0..STRIP_ROWS)
         .map(|r| {
             let cells = (0..STRIP_POSITIONS)
                 .map(|c| {
-                    let tile = arrangement
+                    let tile = tiles
                         .iter()
                         .find(|(t, p)| t.category == r && *p == c)
                         .map(|(t, _)| *t);
-                    view! { <span class="strip-cell">{tile.map(art)}</span> }
+                    view! {
+                        <span class="strip-cell" data-filled=bool_attr(tile.is_some())>
+                            {tile.map(art)}
+                        </span>
+                    }
                 })
                 .collect_view();
             view! { <div class="strip-row">{cells}</div> }
         })
         .collect_view();
-    view! { <div class="strip" role="img" aria-label=label>{rows}</div> }.into_any()
+    view! {
+        <div class="strip" role="img" aria-label=label>
+            <div class="strip-row">{indices}</div>
+            {rows}
+        </div>
+    }
+    .into_any()
+}
+
+/// The note saying whether the order the tiles are drawn in matters. A sign
+/// in front of it, drawn by the styles, follows the board's orientation.
+#[must_use]
+pub fn order_note(
+    topic: Topic,
+    say: impl Fn(&str) -> String + Send + Sync + 'static,
+) -> Option<impl IntoView> {
+    topic.order().map(|order| {
+        view! { <span class="order" data-order=order.attr()>{move || say(order.message())}</span> }
+    })
 }
 
 /// A topic's title, sentence and worked example.
@@ -79,9 +101,8 @@ fn body(topic: Topic, i18n: I18n, heading_id: Option<&'static str>) -> AnyView {
         })
     };
     let (title_id, text_id) = topic.messages();
-    let arrangement_text = move || {
-        let lines: Vec<String> = topic
-            .arrangement()
+    let tiles_text = move |tiles: &[(Tile, u8)]| -> String {
+        tiles
             .iter()
             .map(|&(tile, position)| {
                 let tile_name = name(tile).map(|n| n.text).unwrap_or_default();
@@ -93,13 +114,35 @@ fn body(topic: Topic, i18n: I18n, heading_id: Option<&'static str>) -> AnyView {
                     ],
                 )
             })
-            .collect();
-        format!(
-            "{} {}.",
-            i18n.say("help-for-example", &[]),
-            lines.join("; ")
-        )
+            .collect::<Vec<_>>()
+            .join("; ")
     };
+    let scenes = topic.scenes();
+    // The first picture, in words, for the topics that illustrate a clue.
+    let arrangement = topic.clue().and(scenes.first()).map(|scene| {
+        let tiles = scene.tiles.clone();
+        view! {
+            <p class="example-arrangement">
+                {move || format!("{} {}.", i18n.say("help-for-example", &[]), tiles_text(&tiles))}
+            </p>
+        }
+    });
+    let pictures = scenes
+        .into_iter()
+        .map(|scene| {
+            let caption = scene.caption.map(|c| {
+                view! { <figcaption>{move || i18n.say(c.message(), &[])}</figcaption> }
+            });
+            let holds = scene.caption.map(|c| bool_attr(c.holds()));
+            let tiles = scene.tiles.clone();
+            view! {
+                <figure class="scene" data-holds=holds>
+                    {strip_view(&scene.tiles, art, move || tiles_text(&tiles))}
+                    {caption}
+                </figure>
+            }
+        })
+        .collect_view();
     let picture: AnyView = match topic.clue() {
         Some(clue) => clues::picture(&clue, art),
         None if topic == Topic::Failure => {
@@ -118,12 +161,17 @@ fn body(topic: Topic, i18n: I18n, heading_id: Option<&'static str>) -> AnyView {
         <div class="explain-body" data-topic=topic.id()>
             <h3 id=heading_id>{move || i18n.say(&title_id, &[])}</h3>
             <p class="explain-text">{move || i18n.say(&text_id, &[])}</p>
-            <div class="example">
+            <div class="example" data-kind=topic.id()>
                 <p class="example-label">{move || i18n.say("help-example", &[])}</p>
-                {picture}
-                {strip_view(topic, art, arrangement_text)}
-                <p class="example-sentence">{sentence}</p>
-                {topic.clue().map(|_| view! { <p class="example-arrangement">{arrangement_text}</p> })}
+                <div class="example-clue">
+                    {picture}
+                    <div class="example-words">
+                        <p class="example-sentence">{sentence}</p>
+                        {order_note(topic, move |id| i18n.say(id, &[]))}
+                    </div>
+                </div>
+                <div class="scenes">{pictures}</div>
+                {arrangement}
             </div>
         </div>
     }

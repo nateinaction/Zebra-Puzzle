@@ -125,6 +125,39 @@ phoneTest('rotating keeps focus and reading order, and the arrows follow the scr
   await page.locator('.announcer p', { hasText: 'Candidates:' }).first().waitFor();
 });
 
+phoneTest('in landscape the clues stand at the right, full height, and leave the board clear', async ({ page }) => {
+  for (const viewport of [{ width: 667, height: 375 }, { width: 844, height: 390 }, { width: 1280, height: 800 }]) {
+    const name = `${viewport.width}x${viewport.height}`;
+    await page.setViewportSize(viewport);
+    await page.goto('/?c=6&p=6&o=4&seed=7');
+    await page.waitForSelector('.clue[data-cur]');
+    const dock = await box(page, '.clue-dock');
+    assert.equal(dock.y, 0, `${name}: dock starts at the top`);
+    assert.equal(dock.height, viewport.height, `${name}: dock is as tall as the screen`);
+    assert.equal(dock.x + dock.width, viewport.width, `${name}: dock ends at the right edge`);
+    for (const selector of ['.topbar', '.board-wrap']) {
+      const beside = await box(page, selector);
+      assert.ok(beside.x + beside.width <= dock.x, `${name}: ${selector} runs under the dock`);
+    }
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    assert.ok(overflow <= 0, `${name}: page overflows by ${overflow}px`);
+    const small = await page.locator('.dock-turn:not([hidden]), .dock-bar button').evaluateAll((els) =>
+      els.map((e) => e.getBoundingClientRect()).filter((r) => r.width < 44 || r.height < 44 || r.bottom > window.innerHeight).length);
+    assert.equal(small, 0, `${name}: dock buttons are touch-sized and on the screen`);
+    // The first card has nothing above it, so its popup must not open off the screen.
+    await page.locator('.clue[data-cur] .clue-btn').first().click();
+    const popup = await box(page, '.clue .popover');
+    assert.ok(popup.y >= 0 && popup.y + popup.height <= viewport.height, `${name}: popup is on the screen`);
+  }
+  // Behind the settings the page takes the whole width back.
+  await page.keyboard.press('Escape');
+  await page.locator('#menu-button').click();
+  await page.locator('#menu-settings').click();
+  await page.locator('#screen-back').waitFor();
+  const bar = await box(page, '.topbar');
+  assert.equal(bar.x + bar.width, 1280);
+});
+
 phoneTest('clues are worded for the way the board is turned, and follow a rotation', async ({ page }) => {
   await page.goto('/?c=4&p=5&o=0&seed=3&failure=warning');
   await page.waitForSelector('[role=grid]');

@@ -28,13 +28,20 @@ test('the How to play page explains every topic with a sentence, a picture and t
   }
   // A clue example reads as a real clue sentence, and a worked arrangement follows it.
   const near = page.locator('.explain-body[data-topic=near]');
-  assert.equal(await near.locator('.example-sentence').textContent(), 'The dog is next to the cat.');
-  assert.match(await near.locator('.example-arrangement').textContent(), /dog: position 2; cat: position 3/);
+  assert.equal(await near.locator('.example-sentence').textContent(), 'The dog is next to the pizza.');
+  assert.match(await near.locator('.example-arrangement').textContent(), /dog: position 2; pizza: position 3/);
+  // Near and between show both orders and one arrangement that breaks the clue.
+  for (const topic of ['near', 'between']) {
+    const body = page.locator(`.explain-body[data-topic=${topic}]`);
+    assert.equal(await body.locator('.order').textContent(), 'Either order');
+    assert.equal(await body.locator('.scene[data-holds=true]').count(), 2, `${topic} fits both ways round`);
+    assert.equal(await body.locator('.scene[data-holds=false]').count(), 1, `${topic} counterexample`);
+  }
   // In Spanish the same example is in Spanish. The language is a setting.
   await chooseLanguage(page, 'Español');
   await page.locator('#menu-button').click();
   await page.locator('#menu-howto').click();
-  assert.equal(await near.locator('.example-sentence').textContent(), 'El perro está al lado del gato.');
+  assert.equal(await near.locator('.example-sentence').textContent(), 'El perro está al lado de la pizza.');
   await page.getByRole('button', { name: 'Volver al rompecabezas' }).click();
   await page.getByRole('heading', { name: 'Nuevo rompecabezas' }).waitFor();
 });
@@ -149,9 +156,10 @@ test('the title sits beside the menu on every page, and other pages name themsel
 test('a feedback button at the top right opens notes that persist across reloads', async ({ page }) => {
   await page.goto(`/?${settings}&failure=warning`);
   await page.waitForSelector('[role=grid]');
-  const vp = page.viewportSize();
+  // In landscape the clue rail stands to the right of the top bar.
+  const bar = await page.locator('.topbar').boundingBox();
   const b = await page.locator('#feedback-button').boundingBox();
-  assert.ok(b.x + b.width > vp.width - 40 && b.y < 40, `top right, got ${b.x},${b.y}`);
+  assert.ok(b.x + b.width > bar.x + bar.width - 40 && b.y < 40, `top right, got ${b.x},${b.y}`);
   assert.ok(b.height >= 44, 'a touch-sized target');
   await page.locator('#feedback-button').click();
   await page.waitForFunction(() => document.activeElement?.id === 'feedback-notes');

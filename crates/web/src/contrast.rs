@@ -121,6 +121,7 @@ fn check(name: &str, theme: &BTreeMap<String, Rgb>) {
         ("bad", "panel"),
         ("bad", "ok"),
         ("good", "bg"),
+        ("good", "cell"),
         ("good", "ok"),
         ("bg", "acc"),
         ("bg", "undone"),
@@ -196,7 +197,7 @@ fn check(name: &str, theme: &BTreeMap<String, Rgb>) {
 fn check_clue_tints(name: &str, theme: &BTreeMap<String, Rgb>) {
     for kind in CLUE_KINDS {
         let token = format!("tint-{kind}");
-        let expected_rule = format!(".clue[data-kind=\"{kind}\"] {{ --tint: var(--{token}); }}");
+        let expected_rule = format!("\n[data-kind=\"{kind}\"] {{ --tint: var(--{token}); }}");
         assert!(
             CSS.contains(&expected_rule),
             "style.css must wire `{expected_rule}`"

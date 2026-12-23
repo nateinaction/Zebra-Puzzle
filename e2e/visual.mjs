@@ -28,6 +28,7 @@ const MAX_DIFF_SHARE = 0.001;
 const small = 'c=3&p=4&o=1&seed=11';
 const large = 'c=6&p=6&o=4&seed=7';
 const phone = { width: 390, height: 844 };
+const phoneLandscape = { width: 844, height: 390 };
 const desktop = { width: 1280, height: 800 };
 
 // Pads a PNG into a larger transparent canvas so pixelmatch can still produce
@@ -94,6 +95,9 @@ const scenarios = [
   { name: 'phone-small-light', viewport: phone, scheme: 'light', query: small },
   { name: 'phone-small-dark', viewport: phone, scheme: 'dark', query: small },
   { name: 'phone-large-light', viewport: phone, scheme: 'light', query: large },
+  { name: 'phone-landscape-large-light', viewport: phoneLandscape, scheme: 'light', query: large },
+  { name: 'desktop-large-light', viewport: desktop, scheme: 'light', query: large },
+  { name: 'desktop-large-dark', viewport: desktop, scheme: 'dark', query: large },
   { name: 'desktop-small-light', viewport: desktop, scheme: 'light', query: small },
   { name: 'desktop-small-dark', viewport: desktop, scheme: 'dark', query: small },
   {
@@ -123,6 +127,14 @@ const scenarios = [
       await page.waitForSelector('#clue-pop-primary');
     },
   },
+  ...[['phone-small-help', phone], ['desktop-small-help', desktop]].map(([name, viewport]) => ({
+    name, viewport, scheme: 'light', query: small,
+    steps: async (page) => {
+      await page.locator('#menu-button').click();
+      await page.locator('#menu-howto').click();
+      await page.waitForSelector('.explain-body');
+    },
+  })),
   {
     name: 'phone-large-undone', viewport: phone, scheme: 'light', query: large,
     steps: async (page) => {
