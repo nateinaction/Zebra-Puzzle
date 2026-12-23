@@ -1,12 +1,13 @@
 //! The new-puzzle form.
 
 use leptos::prelude::*;
+use leptos::wasm_bindgen::JsValue;
 use zebra_core::play::Failure;
 
 use zebra_data::{default_open, PlayerData};
 
 use crate::i18n::I18n;
-use crate::setup::{open_cap, plan, presets, SetupError};
+use crate::setup::{build, open_cap, presets, Planned, SetupError};
 use crate::storage::{load_setup, save_setup, Notice, SavedSetup};
 use crate::teach::Topic;
 use crate::teach_view::HelpButton;
@@ -46,6 +47,8 @@ pub fn SetupScreen(
     notice: RwSignal<Option<Notice>>,
     /// The open explanation, shared across the page.
     help: RwSignal<Option<Topic>>,
+    /// Starts the generated puzzle in-app without reloading the page.
+    on_start: Callback<Planned>,
 ) -> impl IntoView {
     let say = move |id: &str, args: &[(&str, &str)]| i18n.say(id, args);
     let saved = load_setup();
@@ -97,9 +100,9 @@ pub fn SetupScreen(
 
     let submit = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
-        let outcome: Result<String, String> =
+        let outcome: Result<Planned, String> =
             seed().map_err(|e| format!("[{e}]")).and_then(|seed| {
-                plan(
+                build(
                     &categories.get(),
                     &positions.get(),
                     &open.get(),
@@ -116,16 +119,27 @@ pub fn SetupScreen(
                 })
             });
         match outcome {
-            Ok(query) => {
+            Ok(planned) => {
                 save_setup(&SavedSetup {
                     categories: categories.get_untracked(),
                     positions: positions.get_untracked(),
                     open: open_touched.get_untracked().then(|| open.get_untracked()),
                     failure: failure.get_untracked(),
                 });
-                if let Some(w) = web_sys::window() {
-                    // A failed navigation leaves the form on screen.
-                    if let Err(e) = w.location().set_search(&query) {
+                let pushed = web_sys::window().is_some_and(|w| {
+                    w.history()
+                        .and_then(|h| {
+                            h.push_state_with_url(&JsValue::NULL, "", Some(&planned.query))
+                        })
+                        .map_err(|e| {
+                            tracing::warn!(error = ?e, "could not update the page address");
+                        })
+                        .is_ok()
+                });
+                if pushed {
+                    on_start.run(planned);
+                } else if let Some(w) = web_sys::window() {
+                    if let Err(e) = w.location().set_search(&planned.query) {
                         tracing::warn!(error = ?e, "could not start the puzzle");
                     }
                 }

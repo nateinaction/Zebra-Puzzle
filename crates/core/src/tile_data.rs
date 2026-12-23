@@ -423,6 +423,46 @@ const THEMES: &[(&str, [&str; 8])] = &[
     ("health", ["💊", "💉", "🩺", "🩹", "🌡️", "🦷", "🦴", "❤️"]),
 ];
 
+/// Identifiers of every built-in tile set, in display order: themed emoji sets
+/// followed by the colored shapes set.
+pub(crate) const BUILTIN_IDS: &[&str] = &[
+    "animals",
+    "fruit",
+    "food",
+    "vehicles",
+    "plants",
+    "weather",
+    "objects",
+    "sea",
+    "clothes",
+    "weapons",
+    "birds",
+    "occupations",
+    "flags",
+    "bugs",
+    "farm",
+    "wildlife",
+    "ungulates",
+    "herbivores",
+    "carnivores",
+    "mythical",
+    "halloween",
+    "christmas",
+    "winter",
+    "astronomy",
+    "moon-phases",
+    "vegetables",
+    "drinks",
+    "desserts",
+    "breakfast",
+    "handheld",
+    "sports",
+    "music",
+    "technology",
+    "health",
+    "shapes",
+];
+
 fn emoji_tile(glyph: &str) -> Option<TileDef> {
     EMOJI
         .iter()

@@ -97,9 +97,9 @@ pub struct TileSets {
 /// The identifiers of every built-in tile set: what a new player has enabled.
 #[must_use]
 pub fn all_tile_sets() -> Vec<String> {
-    zebra_core::tiles::builtin()
-        .into_iter()
-        .map(|s| s.id)
+    zebra_core::tiles::builtin_ids()
+        .iter()
+        .map(|&id| id.to_string())
         .collect()
 }
 
@@ -110,9 +110,9 @@ fn migrate_tile_sets(enabled: Vec<String>) -> Vec<String> {
         return enabled;
     }
     let mut next: Vec<String> = enabled.into_iter().filter(|id| id != "emoji").collect();
-    for id in all_tile_sets() {
-        if id != "shapes" && !next.contains(&id) {
-            next.push(id);
+    for &id in zebra_core::tiles::builtin_ids() {
+        if id != "shapes" && !next.iter().any(|e| e == id) {
+            next.push(id.to_string());
         }
     }
     next

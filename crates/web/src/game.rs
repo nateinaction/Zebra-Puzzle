@@ -145,6 +145,19 @@ pub fn reach(hovered: Option<(usize, usize)>, r: usize, c: usize) -> u8 {
     u8::try_from(5usize.saturating_sub(distance.min(4))).unwrap_or(1)
 }
 
+/// The `data-glow` attribute value for a hover reach level (`0..=5`).
+#[must_use]
+pub const fn reach_attr(level: u8) -> &'static str {
+    match level {
+        1 => "1",
+        2 => "2",
+        3 => "3",
+        4 => "4",
+        5 => "5",
+        _ => "0",
+    }
+}
+
 /// Which of the hovered cell's lines a cell lies on, and on which side of the
 /// hovered cell it lies along that line: `row` or `col` when it comes after the
 /// hovered cell, `row-rev` or `col-rev` when it comes before, `both` for the
@@ -370,6 +383,9 @@ mod tests {
         assert_eq!(reach(at, 0, 7), 0);
         assert_eq!(reach(Some((0, 0)), 0, 9), 1);
         assert_eq!(reach(at, 0, 0), 0);
+        assert_eq!(super::reach_attr(0), "0");
+        assert_eq!(super::reach_attr(5), "5");
+        assert_eq!(super::reach_attr(99), "0");
     }
 
     #[test]

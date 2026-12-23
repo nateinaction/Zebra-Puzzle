@@ -4,6 +4,8 @@
 //! tile set is a list of tile families; each category on a board is drawn
 //! from one family, and no two categories share a family.
 
+use std::sync::OnceLock;
+
 use crate::language::Language;
 use crate::tile_data;
 
@@ -388,12 +390,29 @@ fn splitmix(state: &mut u64) -> u64 {
     z ^ (z >> 31)
 }
 
+/// The identifiers of every built-in tile set, in display order, without
+/// building the full tile definitions.
+#[must_use]
+pub const fn builtin_ids() -> &'static [&'static str] {
+    tile_data::BUILTIN_IDS
+}
+
+/// The built-in tile sets, built once and cached for the lifetime of the
+/// process.
+#[must_use]
+pub fn builtin_sets() -> &'static [TileSet] {
+    static BUILTIN: OnceLock<Vec<TileSet>> = OnceLock::new();
+    BUILTIN.get_or_init(|| {
+        let mut sets = tile_data::emoji_sets();
+        sets.push(tile_data::shape_set());
+        sets
+    })
+}
+
 /// The built-in tile sets.
 #[must_use]
 pub fn builtin() -> Vec<TileSet> {
-    let mut sets = tile_data::emoji_sets();
-    sets.push(tile_data::shape_set());
-    sets
+    builtin_sets().to_vec()
 }
 
 #[cfg(test)]
@@ -414,6 +433,14 @@ mod tests {
 
     fn shape_family() -> Family {
         shapes().families[0].clone()
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn built_in_ids_match_built_in_sets() {
+        let sets = super::builtin_sets();
+        let ids: Vec<&str> = sets.iter().map(|s| s.id.as_str()).collect();
+        assert_eq!(super::builtin_ids(), ids.as_slice());
     }
 
     #[test]
