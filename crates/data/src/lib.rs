@@ -10,6 +10,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+pub mod browser;
+
 use serde::{Deserialize, Serialize};
 use zebra_core::grid::MAX_DIMENSION;
 use zebra_core::language::Language;

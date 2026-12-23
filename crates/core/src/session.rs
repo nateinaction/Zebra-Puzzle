@@ -179,6 +179,7 @@ impl Session {
         let before = self.play.clone();
         let mut forced = Vec::new();
         if outcome == Outcome::Applied
+            && self.play.failure() != Failure::Quiet
             && !matches!(action, Action::Clear { .. } | Action::Restore { .. })
         {
             let board = next.board();
@@ -552,5 +553,99 @@ mod tests {
             undone_count += 1;
         }
         assert_eq!(undone_count, MAX_HISTORY);
+    }
+}
+
+/// Bounded model checks, run by Kani in the nightly job and before release.
+#[cfg(kani)]
+mod proofs {
+    use super::Session;
+    use crate::clue::Clue;
+    use crate::grid::{Board, Grid, Tile};
+    use crate::play::{Action, CellId, Failure, Play, Status};
+    use crate::puzzle::Puzzle;
+
+    fn tiny_session() -> Session {
+        let Ok(board) = Board::new(2, 2) else {
+            unreachable!()
+        };
+        let clues = vec![
+            Clue::Open {
+                tile: Tile {
+                    category: 0,
+                    index: 0,
+                },
+                position: 0,
+            },
+            Clue::Vertical(
+                Tile {
+                    category: 0,
+                    index: 0,
+                },
+                Tile {
+                    category: 1,
+                    index: 1,
+                },
+            ),
+        ];
+        let solution = Grid::from_rows_for_kani(vec![vec![0, 1], vec![1, 0]]);
+        let puzzle = Puzzle::from_verified_for_kani(board, clues, solution);
+        Session::new(Play::new(puzzle, Failure::Quiet))
+    }
+
+    fn any_action() -> Action {
+        let cell = CellId {
+            category: kani::any(),
+            position: kani::any(),
+        };
+        let tile: u8 = kani::any();
+        match kani::any::<u8>() % 4 {
+            0 => Action::Choose { cell, tile },
+            1 => Action::Hide { cell, tile },
+            2 => Action::Restore { cell, tile },
+            _ => Action::Clear { cell },
+        }
+    }
+
+    /// `Session::new` on a finished `Play` blocks `undo`/`redo`, refuses every
+    /// arbitrary `Action` without panicking, and never mutates history.
+    #[kani::proof]
+    #[kani::unwind(6)]
+    fn session_finished_refuses_without_mutating_history() {
+        let mut session = tiny_session();
+        let _ = session.apply(Action::Choose {
+            cell: CellId {
+                category: 0,
+                position: 1,
+            },
+            tile: 1,
+        });
+        let _ = session.apply(Action::Choose {
+            cell: CellId {
+                category: 1,
+                position: 0,
+            },
+            tile: 1,
+        });
+        let _ = session.apply(Action::Choose {
+            cell: CellId {
+                category: 1,
+                position: 1,
+            },
+            tile: 0,
+        });
+        assert_eq!(session.status(), Status::Won);
+        assert!(!session.can_undo());
+        assert!(session.undo().is_none());
+        assert!(!session.can_redo());
+        assert!(session.redo().is_none());
+
+        let moves_before = session.player_moves().len();
+        let action = any_action();
+        let step = session.apply(action);
+        assert!(!step.applied());
+        assert!(step.forced.is_empty());
+        assert_eq!(session.status(), Status::Won);
+        assert_eq!(session.player_moves().len(), moves_before);
     }
 }

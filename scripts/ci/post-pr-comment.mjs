@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { enrichSizeReport, hasBaseline, renderSizeSection } from './size-utils.mjs';
 
 const MARKER = '<!-- zebra-ci-report -->';
 const MAX_DIGEST_CHARS = 8000;
@@ -464,13 +465,8 @@ function renderComment(unified, urls) {
   renderFuzzFailureSection(lines, fuzz);
   renderWrappedFailureSection(lines, 'Reproducible build failed', reproducible);
 
-  // Size budget section
-  if (size?.files?.length) {
-    lines.push('', '### Site size', '', '| File | Raw (B) | Gzip (B) | Budget (B) | Status |', '|---|---:|---:|---:|---|');
-    for (const f of size.files) {
-      lines.push(`| \`${f.file}\` | ${f.raw} | ${f.gzip} | ${f.budget} | ${f.over ? '**OVER BUDGET**' : 'ok'} |`);
-    }
-  }
+  // Size budget section (with optional master delta and twiggy attribution)
+  lines.push(...renderSizeSection(size, { boldOverBudget: true }));
 
   // Mutation testing advisory (non-blocking)
   renderMutantsAdvisory(lines, mutants);
@@ -535,7 +531,11 @@ const prBody = process.env.PR_BODY ?? '';
 const check = readJson(process.env.CHECK_REPORT_PATH ?? 'artifacts/check-report/check-report.json');
 const e2e = readJson(process.env.E2E_SUMMARY_PATH ?? 'artifacts/site-report/e2e-summary.json');
 const visual = readJson(process.env.VISUAL_REPORT_PATH ?? 'artifacts/visual-linux/report.json');
-const size = readJson(process.env.SIZE_REPORT_PATH ?? 'artifacts/site-report/size-report.json');
+const rawSize = readJson(process.env.SIZE_REPORT_PATH ?? 'artifacts/site-report/size-report.json');
+const baselineSize = readJson(process.env.BASELINE_SIZE_JSON ?? '');
+const size = rawSize && !hasBaseline(rawSize) && baselineSize
+  ? enrichSizeReport(rawSize, baselineSize)
+  : rawSize;
 const hooks = readJson(process.env.HOOKS_REPORT_PATH ?? 'artifacts/hooks-report/hooks-report.json');
 const deny = readJson(process.env.DENY_REPORT_PATH ?? 'artifacts/deny-report/deny-report.json');
 const fuzz = readJson(process.env.FUZZ_REPORT_PATH ?? 'artifacts/fuzz-report/fuzz-report.json');

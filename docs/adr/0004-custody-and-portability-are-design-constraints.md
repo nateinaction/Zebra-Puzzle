@@ -33,9 +33,8 @@ Methods: **Test**, **Lint**, **Checklist**, **Player test**, **Intent** (see ADR
 - **Works with no service:** `e2e/tests/security-offline-a11y.spec.mjs` loads the built site, switches the network off, and plays and exports.
 - **Export round trip and import after a wipe:** `e2e/tests/setup-and-data.spec.mjs` (export, erase, import) and `crates/data` unit tests.
 - **Old data stays readable:** `crates/data/tests/golden.rs` imports every file in `crates/data/tests/golden/`. Add a file for each released format version and never edit one.
-- **Open, documented format:** `docs/data-format.md`. The importer is its executable form and its tests cover each rule.
+- **Open, documented format:** `docs/data-format.md` and `docs/data-format.schema.json` (JSON Schema Draft 2020-12). `crates/data/tests/golden.rs` validates every golden file and fresh export against the schema during `cargo test`, and the strict importer tests cover each cross-field rule.
 
 ### Not automated yet
 
-- A machine-readable schema validated against the golden files; the prose and the strict importer stand in for it.
 - Sync, servers and identity: not applicable in the first release.

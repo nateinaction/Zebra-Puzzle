@@ -17,7 +17,9 @@ use crate::grid::{Board, Grid, Tile, MAX_DIMENSION};
 
 // Position masks are one bit per position in a `u8`.
 const MAX_DIM: usize = 8;
-const _: () = assert!(MAX_DIMENSION <= 8);
+const _: () = {
+    assert!(MAX_DIMENSION <= 8);
+};
 
 /// Upper bound on sweeps: every sweep that changes anything clears at least
 /// one of at most `categories * positions * positions` candidate bits.
@@ -127,19 +129,29 @@ impl Candidates {
         }
     }
 
+    /// Assumes `tile` sits at `position`, updating in place.
+    pub(crate) fn set_tile_at(&mut self, tile: Tile, position: u8) {
+        let bit = self.position_bit(position);
+        let _ = self.restrict(tile, bit);
+    }
+
+    /// Assumes `tile` does not sit at `position`, updating in place.
+    pub(crate) fn clear_tile_at(&mut self, tile: Tile, position: u8) {
+        let keep = !self.position_bit(position);
+        let _ = self.restrict(tile, keep);
+    }
+
     /// Assumes `tile` sits at `position`.
     #[must_use]
     pub fn with_tile_at(mut self, tile: Tile, position: u8) -> Self {
-        let bit = self.position_bit(position);
-        self.restrict(tile, bit);
+        self.set_tile_at(tile, position);
         self
     }
 
     /// Assumes `tile` does not sit at `position`.
     #[must_use]
     pub fn without_tile_at(mut self, tile: Tile, position: u8) -> Self {
-        let keep = !self.position_bit(position);
-        self.restrict(tile, keep);
+        self.clear_tile_at(tile, position);
         self
     }
 
@@ -162,22 +174,212 @@ impl Candidates {
     }
 }
 
+/// Pure, deterministic counters collected during a [`deduce_with_stats`] or
+/// [`narrow_with_stats`] run.
+///
+/// Every counter uses saturating arithmetic so overflow cannot panic. Together
+/// with [`GenerateStats`](crate::generate::GenerateStats), these counters
+/// support deterministic profiling and honest difficulty calibration
+/// (ADR 0006) without any wall-clock measurement.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DeduceStats {
+    /// Total propagation sweeps executed until reaching a fixed point,
+    /// including the final confirmation sweep that clears no candidates.
+    /// Always at least `1`.
+    pub sweeps: u32,
+    /// Total number of individual `filter_clue` evaluations across all sweeps.
+    pub clue_applications: u32,
+    /// Number of `filter_clue` evaluations that eliminated at least one
+    /// candidate bit.
+    pub clue_narrowings: u32,
+    /// Number of naked-single eliminations applied across all sweeps (distinct
+    /// category-position singletons that cleared at least one candidate bit
+    /// from another tile in the same category).
+    pub naked_singles: u32,
+    /// Number of hidden-single placements applied across all sweeps (tiles
+    /// pinned because only they could still occupy a position in their
+    /// category).
+    pub hidden_singles: u32,
+    /// Number of sweeps in which at least one relational (non-`Open`) clue
+    /// eliminated a candidate bit.
+    ///
+    /// Initial `Open` clues and the singles that follow directly from them do
+    /// not increment this counter, so a board solved purely from initial
+    /// singletons has depth `0`, while puzzles requiring multi-round chains of
+    /// relational clues and singles produce higher depths. This makes it a
+    /// pure, deterministic proxy for deduction chain depth when calibrating
+    /// honest difficulty labels (ADR 0006).
+    pub clue_interaction_depth: u32,
+}
+
+/// Internal hook for collecting deduction diagnostics with zero overhead when
+/// monomorphized over [`NoStats`].
+pub(crate) trait DeduceSink {
+    /// Whether this sink tracks per-clue and per-single details beyond sweeps.
+    const TRACK_DETAILS: bool;
+
+    fn on_sweep(&mut self);
+    fn on_clue_application(&mut self, narrowed: bool);
+    fn on_naked_singles(&mut self, count: u32);
+    fn on_hidden_single(&mut self);
+    fn on_relational_sweep(&mut self);
+}
+
+/// Zero-sized sink used on the hot [`deduce`] and [`narrow`] path so all
+/// counter updates compile away completely.
+#[derive(Default)]
+pub(crate) struct NoStats;
+
+impl DeduceSink for NoStats {
+    const TRACK_DETAILS: bool = false;
+
+    #[inline]
+    fn on_sweep(&mut self) {}
+
+    #[inline]
+    fn on_clue_application(&mut self, _narrowed: bool) {}
+
+    #[inline]
+    fn on_naked_singles(&mut self, _count: u32) {}
+
+    #[inline]
+    fn on_hidden_single(&mut self) {}
+
+    #[inline]
+    fn on_relational_sweep(&mut self) {}
+}
+
+/// Lightweight sink used inside `generate_with_stats` to count only sweeps.
+#[derive(Default)]
+pub(crate) struct SweepCounter(u32);
+
+impl SweepCounter {
+    /// Total sweeps observed.
+    pub(crate) const fn sweeps(&self) -> u32 {
+        self.0
+    }
+}
+
+impl DeduceSink for SweepCounter {
+    const TRACK_DETAILS: bool = false;
+
+    #[inline]
+    fn on_sweep(&mut self) {
+        self.0 = self.0.saturating_add(1);
+    }
+
+    #[inline]
+    fn on_clue_application(&mut self, _narrowed: bool) {}
+
+    #[inline]
+    fn on_naked_singles(&mut self, _count: u32) {}
+
+    #[inline]
+    fn on_hidden_single(&mut self) {}
+
+    #[inline]
+    fn on_relational_sweep(&mut self) {}
+}
+
+impl DeduceSink for DeduceStats {
+    const TRACK_DETAILS: bool = true;
+
+    #[inline]
+    fn on_sweep(&mut self) {
+        self.sweeps = self.sweeps.saturating_add(1);
+    }
+
+    #[inline]
+    fn on_clue_application(&mut self, narrowed: bool) {
+        self.clue_applications = self.clue_applications.saturating_add(1);
+        if narrowed {
+            self.clue_narrowings = self.clue_narrowings.saturating_add(1);
+        }
+    }
+
+    #[inline]
+    fn on_naked_singles(&mut self, count: u32) {
+        self.naked_singles = self.naked_singles.saturating_add(count);
+    }
+
+    #[inline]
+    fn on_hidden_single(&mut self) {
+        self.hidden_singles = self.hidden_singles.saturating_add(1);
+    }
+
+    #[inline]
+    fn on_relational_sweep(&mut self) {
+        self.clue_interaction_depth = self.clue_interaction_depth.saturating_add(1);
+    }
+}
+
 /// Applies the rules to a fresh board until nothing changes.
 #[must_use]
 pub fn deduce(board: Board, clues: &[Clue]) -> Candidates {
-    narrow(Candidates::new(board), clues)
+    deduce_with_sink(board, clues, &mut NoStats)
+}
+
+/// Applies the rules to a fresh board until nothing changes, returning both
+/// the resulting [`Candidates`] and deterministic [`DeduceStats`].
+#[must_use]
+pub fn deduce_with_stats(board: Board, clues: &[Clue]) -> (Candidates, DeduceStats) {
+    narrow_with_stats(Candidates::new(board), clues)
 }
 
 /// Applies the rules to `state` until nothing changes.
 #[must_use]
 pub fn narrow(state: Candidates, clues: &[Clue]) -> Candidates {
-    let mut state = state;
-    for _ in 0..MAX_SWEEPS {
+    narrow_with_sink(state, clues, &mut NoStats)
+}
+
+/// Applies the rules to `state` until nothing changes, returning both the
+/// resulting [`Candidates`] and deterministic [`DeduceStats`].
+#[must_use]
+pub fn narrow_with_stats(state: Candidates, clues: &[Clue]) -> (Candidates, DeduceStats) {
+    let mut metrics = DeduceStats::default();
+    let out = narrow_with_sink(state, clues, &mut metrics);
+    (out, metrics)
+}
+
+/// Applies the rules to a fresh board with an internal diagnostic `sink`.
+pub(crate) fn deduce_with_sink<S: DeduceSink>(
+    board: Board,
+    clues: &[Clue],
+    sink: &mut S,
+) -> Candidates {
+    narrow_with_sink(Candidates::new(board), clues, sink)
+}
+
+/// Applies the rules to `state` with an internal diagnostic `sink`.
+pub(crate) fn narrow_with_sink<S: DeduceSink>(
+    mut state: Candidates,
+    clues: &[Clue],
+    sink: &mut S,
+) -> Candidates {
+    let board = state.board;
+    let max_sweeps = (usize::from(board.categories())
+        * usize::from(board.positions())
+        * usize::from(board.positions())
+        + 1)
+    .min(MAX_SWEEPS);
+    for _ in 0..max_sweeps {
+        sink.on_sweep();
         let mut changed = false;
-        for clue in clues {
-            changed |= filter_clue(&mut state, *clue);
+        let mut relational_changed = false;
+        for &clue in clues {
+            let narrowed = filter_clue(&mut state, clue);
+            if S::TRACK_DETAILS {
+                sink.on_clue_application(narrowed);
+                if narrowed && !matches!(clue, Clue::Open { .. }) {
+                    relational_changed = true;
+                }
+            }
+            changed |= narrowed;
         }
-        changed |= apply_singles(&mut state);
+        changed |= apply_singles(&mut state, sink);
+        if S::TRACK_DETAILS && relational_changed {
+            sink.on_relational_sweep();
+        }
         if !changed {
             break;
         }
@@ -244,39 +446,61 @@ pub(crate) fn filter_clue(state: &mut Candidates, clue: Clue) -> bool {
     }
 }
 
-fn apply_singles(state: &mut Candidates) -> bool {
-    let cats = usize::from(state.board.categories());
-    let positions = state.board.positions();
+fn apply_singles<S: DeduceSink>(state: &mut Candidates, sink: &mut S) -> bool {
+    let board = state.board;
+    let masks = &mut state.masks;
+    let cats = usize::from(board.categories());
+    let positions = board.positions();
     let pos = usize::from(positions);
     let mut changed = false;
-    for row in state.masks.iter_mut().take(cats) {
+    for c in 0..cats {
+        let Some(row) = masks.get_mut(c) else {
+            break;
+        };
         // Naked single: collect every single-bit mask before mutating so two
         // tiles pinned to the same position both clear to 0 (contradiction).
         let mut single_once = 0u8;
         let mut single_twice = 0u8;
-        for &m in row.iter().take(pos) {
+        for i in 0..pos {
+            let Some(&m) = row.get(i) else {
+                break;
+            };
             if m.is_power_of_two() {
                 single_twice |= single_once & m;
                 single_once |= m;
             }
         }
         if single_once != 0 {
-            for mask in row.iter_mut().take(pos) {
+            let mut cleared_union = 0u8;
+            for i in 0..pos {
+                let Some(mask) = row.get_mut(i) else {
+                    break;
+                };
                 let clear = if mask.is_power_of_two() && (*mask & single_twice == 0) {
                     single_once & !*mask
                 } else {
                     single_once
                 };
-                if *mask & clear != 0 {
+                let removed = *mask & clear;
+                if removed != 0 {
                     *mask &= !clear;
+                    if S::TRACK_DETAILS {
+                        cleared_union |= removed;
+                    }
                     changed = true;
                 }
+            }
+            if S::TRACK_DETAILS && cleared_union != 0 {
+                sink.on_naked_singles(cleared_union.count_ones());
             }
         }
         // Hidden single: skip the per-position scan when no bit appears once.
         let mut seen_once = 0u8;
         let mut seen_twice = 0u8;
-        for &m in row.iter().take(pos) {
+        for i in 0..pos {
+            let Some(&m) = row.get(i) else {
+                break;
+            };
             seen_twice |= seen_once & m;
             seen_once |= m;
         }
@@ -285,7 +509,10 @@ fn apply_singles(state: &mut Candidates) -> bool {
                 let bit = 1u8 << p;
                 let mut only: Option<usize> = None;
                 let mut multiple = false;
-                for (i, &m) in row.iter().take(pos).enumerate() {
+                for i in 0..pos {
+                    let Some(&m) = row.get(i) else {
+                        break;
+                    };
                     if m & bit != 0 {
                         if only.is_some() {
                             multiple = true;
@@ -299,6 +526,9 @@ fn apply_singles(state: &mut Candidates) -> bool {
                         if let Some(mask) = row.get_mut(i) {
                             if *mask != bit {
                                 *mask = bit;
+                                if S::TRACK_DETAILS {
+                                    sink.on_hidden_single();
+                                }
                                 changed = true;
                             }
                         }
@@ -312,7 +542,7 @@ fn apply_singles(state: &mut Candidates) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{deduce, Candidates};
+    use super::{deduce, deduce_with_stats, narrow, narrow_with_stats, Candidates, DeduceStats};
     use crate::clue::Clue;
     use crate::testing::{board, tile};
 
@@ -486,6 +716,104 @@ mod tests {
         assert_eq!(without_far, c);
         let with_max = c.with_tile_at(tile(0, 0), u8::MAX);
         assert_eq!(with_max.mask(tile(0, 0)), 0);
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn deduce_with_stats_empty_clues_runs_one_confirmation_sweep() {
+        let b = board(3, 4);
+        let (c, stats) = deduce_with_stats(b, &[]);
+        assert_eq!(c, deduce(b, &[]));
+        assert_eq!(
+            stats,
+            DeduceStats {
+                sweeps: 1,
+                clue_applications: 0,
+                clue_narrowings: 0,
+                naked_singles: 0,
+                hidden_singles: 0,
+                clue_interaction_depth: 0,
+            }
+        );
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn deduce_with_stats_counts_open_and_naked_singles_with_zero_relational_depth() {
+        let b = board(3, 4);
+        let clues = [Clue::Open {
+            tile: tile(0, 0),
+            position: 1,
+        }];
+        let (c, stats) = deduce_with_stats(b, &clues);
+        assert_eq!(c, deduce(b, &clues));
+        assert_eq!(
+            stats,
+            DeduceStats {
+                sweeps: 2,
+                clue_applications: 2,
+                clue_narrowings: 1,
+                naked_singles: 1,
+                hidden_singles: 0,
+                clue_interaction_depth: 0,
+            }
+        );
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn deduce_with_stats_counts_hidden_singles() {
+        let b = board(3, 4);
+        let clues = [1, 2, 3].map(|i| Clue::Directional {
+            left: tile(1, 0),
+            right: tile(0, i),
+        });
+        let (c, stats) = deduce_with_stats(b, &clues);
+        assert_eq!(c, deduce(b, &clues));
+        assert_eq!(
+            stats,
+            DeduceStats {
+                sweeps: 2,
+                clue_applications: 6,
+                clue_narrowings: 3,
+                naked_singles: 0,
+                hidden_singles: 1,
+                clue_interaction_depth: 1,
+            }
+        );
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn deduce_with_stats_measures_multi_round_clue_interaction_depth() {
+        let b = board(3, 4);
+        // Ordered reverse of causal dependency so each relational clue fires
+        // on a subsequent sweep after the previous step narrows its neighbour.
+        let clues = [
+            Clue::Vertical(tile(1, 0), tile(2, 1)),
+            Clue::Near(tile(0, 0), tile(1, 0)),
+            Clue::Open {
+                tile: tile(0, 0),
+                position: 0,
+            },
+        ];
+        let (c, stats) = deduce_with_stats(b, &clues);
+        assert_eq!(c, deduce(b, &clues));
+        assert_eq!(
+            stats,
+            DeduceStats {
+                sweeps: 4,
+                clue_applications: 12,
+                clue_narrowings: 3,
+                naked_singles: 3,
+                hidden_singles: 0,
+                clue_interaction_depth: 2,
+            }
+        );
+        // Deterministic across repeated calls and matches `narrow_with_stats`.
+        let (c2, stats2) = narrow_with_stats(Candidates::new(b), &clues);
+        assert_eq!(c2, narrow(Candidates::new(b), &clues));
+        assert_eq!((c2, stats2), (c, stats));
     }
 
     /// Reference implementation of `filter_clue` via `Clue::eval` over the
@@ -691,13 +1019,33 @@ mod proofs {
     use crate::clue::Clue;
     use crate::grid::{Board, Tile};
 
-    fn distinct_within_category(tiles: &[Tile], positions: &[u8]) -> bool {
-        for (i, (&ti, &pi)) in tiles.iter().zip(positions).enumerate() {
-            for (&tj, &pj) in tiles.iter().zip(positions).skip(i + 1) {
-                if ti.category == tj.category && ti.index != tj.index && pi == pj {
-                    return false;
-                }
+    fn clue_tiles(clue: Clue) -> ([Tile; 3], usize) {
+        let zero = Tile {
+            category: 0,
+            index: 0,
+        };
+        match clue {
+            Clue::Open { tile, .. } => ([tile, zero, zero], 1),
+            Clue::Near(a, b) | Clue::Vertical(a, b) | Clue::Directional { left: a, right: b } => {
+                ([a, b, zero], 2)
             }
+            Clue::Between { middle, a, b } => ([middle, a, b], 3),
+        }
+    }
+
+    fn distinct_within_category(
+        [t0, t1, t2]: [Tile; 3],
+        [p0, p1, p2]: [u8; 3],
+        len: usize,
+    ) -> bool {
+        let same_cat_clash = |a: Tile, pa: u8, b: Tile, pb: u8| {
+            a.category == b.category && a.index != b.index && pa == pb
+        };
+        if len >= 2 && same_cat_clash(t0, p0, t1, p1) {
+            return false;
+        }
+        if len >= 3 && (same_cat_clash(t0, p0, t2, p2) || same_cat_clash(t1, p1, t2, p2)) {
+            return false;
         }
         true
     }
@@ -759,7 +1107,7 @@ mod proofs {
     /// satisfies `Clue::eval` and is present in the candidate masks, then
     /// `filter_clue` never clears any bit of that assignment.
     #[kani::proof]
-    #[kani::unwind(32)]
+    #[kani::unwind(6)]
     fn filter_clue_never_clears_a_valid_assignment() {
         let Ok(board) = Board::new(3, 3) else {
             return;
@@ -767,32 +1115,53 @@ mod proofs {
         let clue = any_clue();
         kani::assume(clue.is_well_formed(board));
 
-        let tiles = clue.tiles();
+        let ([t0, t1, t2], len) = clue_tiles(clue);
         let mut state = Candidates::new(board);
-        let mut assigned = Vec::with_capacity(tiles.len());
-        for &tile in &tiles {
+
+        let mut pick_pos = |tile: Tile| -> u8 {
             let keep = kani::any::<u8>() & 0b111;
             state.restrict(tile, keep);
             let pos: u8 = kani::any();
             kani::assume(pos < board.positions());
             kani::assume((state.mask(tile) >> pos) & 1 == 1);
-            assigned.push(pos);
-        }
-        kani::assume(distinct_within_category(&tiles, &assigned));
+            pos
+        };
+        let p0 = pick_pos(t0);
+        let p1 = if len >= 2 { pick_pos(t1) } else { 0 };
+        let p2 = if len >= 3 { pick_pos(t2) } else { 0 };
+
+        kani::assume(distinct_within_category([t0, t1, t2], [p0, p1, p2], len));
 
         let place = |t: Tile| {
-            let i = tiles.iter().position(|&x| x == t)?;
-            assigned.get(i).copied()
+            if t == t0 {
+                Some(p0)
+            } else if len >= 2 && t == t1 {
+                Some(p1)
+            } else if len >= 3 && t == t2 {
+                Some(p2)
+            } else {
+                None
+            }
         };
         kani::assume(clue.eval(place) == Some(true));
 
-        let before: Vec<u8> = tiles.iter().map(|&t| state.mask(t)).collect();
+        let b0 = state.mask(t0);
+        let b1 = if len >= 2 { state.mask(t1) } else { 0 };
+        let b2 = if len >= 3 { state.mask(t2) } else { 0 };
+
         let _ = filter_clue(&mut state, clue);
 
-        for ((&tile, &pos), &prev) in tiles.iter().zip(&assigned).zip(&before) {
+        let check = |tile: Tile, pos: u8, prev: u8| {
             let after = state.mask(tile);
             assert!((after >> pos) & 1 == 1);
             assert_eq!(after & !prev, 0);
+        };
+        check(t0, p0, b0);
+        if len >= 2 {
+            check(t1, p1, b1);
+        }
+        if len >= 3 {
+            check(t2, p2, b2);
         }
     }
 
@@ -800,7 +1169,7 @@ mod proofs {
     /// mentioned by a well-formed clue is pinned to a single valid position,
     /// `filter_clue` avoids contradiction if and only if `Clue::eval` holds.
     #[kani::proof]
-    #[kani::unwind(16)]
+    #[kani::unwind(6)]
     fn filter_clue_agrees_with_clue_eval() {
         let Ok(board) = Board::new(3, 4) else {
             return;
@@ -808,20 +1177,31 @@ mod proofs {
         let clue = any_clue();
         kani::assume(clue.is_well_formed(board));
 
-        let tiles = clue.tiles();
+        let ([t0, t1, t2], len) = clue_tiles(clue);
         let mut state = Candidates::new(board);
-        let mut assigned = Vec::with_capacity(tiles.len());
-        for &tile in &tiles {
+
+        let mut pin = |tile: Tile| -> u8 {
             let pos: u8 = kani::any();
             kani::assume(pos < board.positions());
             state = state.with_tile_at(tile, pos);
-            assigned.push(pos);
-        }
-        kani::assume(distinct_within_category(&tiles, &assigned));
+            pos
+        };
+        let p0 = pin(t0);
+        let p1 = if len >= 2 { pin(t1) } else { 0 };
+        let p2 = if len >= 3 { pin(t2) } else { 0 };
+
+        kani::assume(distinct_within_category([t0, t1, t2], [p0, p1, p2], len));
 
         let place = |t: Tile| {
-            let i = tiles.iter().position(|&x| x == t)?;
-            assigned.get(i).copied()
+            if t == t0 {
+                Some(p0)
+            } else if len >= 2 && t == t1 {
+                Some(p1)
+            } else if len >= 3 && t == t2 {
+                Some(p2)
+            } else {
+                None
+            }
         };
         let eval_holds = clue.eval(place);
 

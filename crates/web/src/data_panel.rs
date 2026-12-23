@@ -7,7 +7,7 @@ use zebra_data::{all_tile_sets, from_json, preview, to_json, DataError, PlayerDa
 use zebra_text::Arg;
 
 use crate::i18n::I18n;
-use crate::storage::{commit, erase, Notice};
+use crate::storage::{commit, erase, reason, Notice};
 use crate::timer::clock;
 use crate::toolbar::Screen;
 use crate::ui::BackButton;
@@ -219,7 +219,7 @@ pub fn DataPanel(
     // logged so an empty export is not a mystery.
     let export = move || {
         to_json(&data.get()).unwrap_or_else(|e| {
-            tracing::error!(error = ?e, "player data could not be exported");
+            tracing::error!(reason = reason(&e), "player data could not be exported");
             String::new()
         })
     };

@@ -8,7 +8,9 @@ use rand_chacha::rand_core::{RngCore, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 
 use crate::clue::Clue;
-use crate::deduce::{deduce, filter_clue, narrow, solves};
+use crate::deduce::{
+    deduce_with_sink, filter_clue, narrow_with_sink, DeduceSink, NoStats, SweepCounter,
+};
 use crate::grid::{Board, Grid, Tile, MAX_DIMENSION};
 use crate::params::Params;
 use crate::puzzle::Puzzle;
@@ -37,6 +39,169 @@ pub enum GenerateError {
     Unverified(VerifyError),
 }
 
+/// Per-kind clue histogram for a puzzle or clue slice.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ClueCounts {
+    /// Number of [`Clue::Open`] clues.
+    pub open: u32,
+    /// Number of [`Clue::Vertical`] clues.
+    pub vertical: u32,
+    /// Number of [`Clue::Near`] clues.
+    pub near: u32,
+    /// Number of [`Clue::Directional`] clues.
+    pub directional: u32,
+    /// Number of [`Clue::Between`] clues.
+    pub between: u32,
+}
+
+impl ClueCounts {
+    /// Counts each clue kind present in `clues`.
+    #[must_use]
+    pub fn from_clues(clues: &[Clue]) -> Self {
+        let mut counts = Self::default();
+        for clue in clues {
+            match clue {
+                Clue::Open { .. } => counts.open = counts.open.saturating_add(1),
+                Clue::Vertical(..) => counts.vertical = counts.vertical.saturating_add(1),
+                Clue::Near(..) => counts.near = counts.near.saturating_add(1),
+                Clue::Directional { .. } => {
+                    counts.directional = counts.directional.saturating_add(1);
+                }
+                Clue::Between { .. } => counts.between = counts.between.saturating_add(1),
+            }
+        }
+        counts
+    }
+
+    /// Total number of clues across all five kinds.
+    #[must_use]
+    pub const fn total(self) -> u32 {
+        self.open
+            .saturating_add(self.vertical)
+            .saturating_add(self.near)
+            .saturating_add(self.directional)
+            .saturating_add(self.between)
+    }
+
+    /// Number of relational (non-`Open`) clues.
+    #[must_use]
+    pub const fn relational(self) -> u32 {
+        self.vertical
+            .saturating_add(self.near)
+            .saturating_add(self.directional)
+            .saturating_add(self.between)
+    }
+}
+
+/// Pure, deterministic counters collected during [`generate_with_stats`].
+///
+/// Work totals (`attempts`, `rounds`, `deduce_calls`, `deduce_sweeps`)
+/// accumulate across all attempts in the call; shape metrics (`pool_len`,
+/// `grown_len`, `final_len`, `clue_counts`) describe the winning attempt's
+/// puzzle. Every counter uses saturating arithmetic so overflow cannot panic.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct GenerateStats {
+    /// Random-solution attempts executed before returning a verified puzzle
+    /// (`1..=4`).
+    pub attempts: u32,
+    /// Total prune and open-clue top-up rounds executed across all attempts.
+    pub rounds: u32,
+    /// Number of candidate non-`Open` clues in the balanced pool on the
+    /// winning attempt.
+    pub pool_len: u32,
+    /// Number of clues produced by the growth pass on the winning attempt,
+    /// before pruning.
+    pub grown_len: u32,
+    /// Number of clues in the returned puzzle (`puzzle.clues().len()`).
+    pub final_len: u32,
+    /// Total `deduce` and `narrow` calls executed across growth, pruning, and
+    /// final verification.
+    pub deduce_calls: u32,
+    /// Total propagation sweeps executed across all `deduce` and `narrow`
+    /// calls during generation.
+    pub deduce_sweeps: u32,
+    /// Per-kind histogram of clues in the returned puzzle.
+    pub clue_counts: ClueCounts,
+}
+
+/// Saturating `usize` to `u32` conversion without truncation or panics.
+fn sat_u32(n: usize) -> u32 {
+    u32::try_from(n).unwrap_or(u32::MAX)
+}
+
+/// Internal hook for collecting [`GenerateStats`] with zero overhead on the
+/// hot [`generate`] path when monomorphized over [`NoGenerateStats`].
+trait GenerateSink {
+    type Deduce: DeduceSink + Default;
+
+    fn on_attempt(&mut self);
+    fn on_pool(&mut self, len: usize);
+    fn on_grown(&mut self, len: usize);
+    fn on_round(&mut self);
+    fn on_deduce(&mut self, stats: Self::Deduce);
+    fn on_finish(&mut self, clues: &[Clue]);
+}
+
+struct NoGenerateStats;
+
+impl GenerateSink for NoGenerateStats {
+    type Deduce = NoStats;
+
+    #[inline]
+    fn on_attempt(&mut self) {}
+
+    #[inline]
+    fn on_pool(&mut self, _len: usize) {}
+
+    #[inline]
+    fn on_grown(&mut self, _len: usize) {}
+
+    #[inline]
+    fn on_round(&mut self) {}
+
+    #[inline]
+    fn on_deduce(&mut self, _stats: Self::Deduce) {}
+
+    #[inline]
+    fn on_finish(&mut self, _clues: &[Clue]) {}
+}
+
+impl GenerateSink for GenerateStats {
+    type Deduce = SweepCounter;
+
+    #[inline]
+    fn on_attempt(&mut self) {
+        self.attempts = self.attempts.saturating_add(1);
+    }
+
+    #[inline]
+    fn on_pool(&mut self, len: usize) {
+        self.pool_len = sat_u32(len);
+    }
+
+    #[inline]
+    fn on_grown(&mut self, len: usize) {
+        self.grown_len = sat_u32(len);
+    }
+
+    #[inline]
+    fn on_round(&mut self) {
+        self.rounds = self.rounds.saturating_add(1);
+    }
+
+    #[inline]
+    fn on_deduce(&mut self, stats: Self::Deduce) {
+        self.deduce_calls = self.deduce_calls.saturating_add(1);
+        self.deduce_sweeps = self.deduce_sweeps.saturating_add(stats.sweeps());
+    }
+
+    #[inline]
+    fn on_finish(&mut self, clues: &[Clue]) {
+        self.final_len = sat_u32(clues.len());
+        self.clue_counts = ClueCounts::from_clues(clues);
+    }
+}
+
 /// Makes the puzzle for `params`: exactly one solution, solvable by the
 /// deduction rules alone, with no clue that can be dropped.
 ///
@@ -44,20 +209,51 @@ pub enum GenerateError {
 /// Returns [`GenerateError::NoPuzzleFound`] when no puzzle fits the settings.
 /// An unverified puzzle is never returned.
 pub fn generate(params: &Params) -> Result<Puzzle, GenerateError> {
+    generate_with_sink(params, &mut NoGenerateStats)
+}
+
+/// Makes the puzzle for `params` alongside deterministic [`GenerateStats`].
+///
+/// Produces the exact same [`Puzzle`] (or [`GenerateError`]) as [`generate`]
+/// for every input.
+///
+/// # Errors
+/// Returns [`GenerateError::NoPuzzleFound`] when no puzzle fits the settings.
+/// An unverified puzzle is never returned.
+pub fn generate_with_stats(params: &Params) -> Result<(Puzzle, GenerateStats), GenerateError> {
+    let mut stats = GenerateStats::default();
+    let puzzle = generate_with_sink(params, &mut stats)?;
+    Ok((puzzle, stats))
+}
+
+fn generate_with_sink<S: GenerateSink>(
+    params: &Params,
+    sink: &mut S,
+) -> Result<Puzzle, GenerateError> {
     let board = params.board();
     let mut rng = Rng::seeded(*params.seed());
     for _ in 0..MAX_ATTEMPTS {
+        sink.on_attempt();
         let Some(solution) = random_solution(board, &mut rng) else {
             continue;
         };
-        let Some(clues) = build_clues(board, &solution, usize::from(params.open_clues()), &mut rng)
-        else {
+        let Some(clues) = build_clues_with_sink(
+            board,
+            &solution,
+            usize::from(params.open_clues()),
+            &mut rng,
+            sink,
+        ) else {
             continue;
         };
         let puzzle =
             Puzzle::new(board, clues, solution.cells()).map_err(GenerateError::Unverified)?;
         // The deduction rules alone must reach the solution.
-        if solves(board, puzzle.clues()).as_ref() == Some(puzzle.solution()) {
+        let mut deduce_sink = S::Deduce::default();
+        let solved = deduce_with_sink(board, puzzle.clues(), &mut deduce_sink).to_grid();
+        sink.on_deduce(deduce_sink);
+        if solved.as_ref() == Some(puzzle.solution()) {
+            sink.on_finish(puzzle.clues());
             return Ok(puzzle);
         }
     }
@@ -357,11 +553,22 @@ fn open_count(clues: &[Clue]) -> usize {
 
 /// A clue set that the deduction rules solve, has exactly `open` Open clues,
 /// and cannot lose any clue.
+#[cfg(test)]
 pub(crate) fn build_clues(
     board: Board,
     solution: &Grid,
     open: usize,
     rng: &mut Rng,
+) -> Option<Vec<Clue>> {
+    build_clues_with_sink(board, solution, open, rng, &mut NoGenerateStats)
+}
+
+fn build_clues_with_sink<S: GenerateSink>(
+    board: Board,
+    solution: &Grid,
+    open: usize,
+    rng: &mut Rng,
+    sink: &mut S,
 ) -> Option<Vec<Clue>> {
     // At most `positions - 1` Open clues can be necessary in any category.
     let max_open =
@@ -375,17 +582,20 @@ pub(crate) fn build_clues(
         return None;
     }
     let pool = balanced_pool(board, solution, rng);
-    clues = grow(board, clues, &pool)?;
+    sink.on_pool(pool.len());
+    clues = grow(board, clues, &pool, sink)?;
+    sink.on_grown(clues.len());
 
     let mut excluded = TileSet::default();
     for _ in 0..MAX_ROUNDS {
+        sink.on_round();
         let mut before_opens = Vec::with_capacity(open);
         for clue in &clues {
             if let Clue::Open { tile, .. } = *clue {
                 before_opens.push(tile);
             }
         }
-        clues = prune(board, clues, rng);
+        clues = prune(board, clues, rng, sink);
         let have = open_count(&clues);
         if have == open {
             for clue in &mut clues {
@@ -415,9 +625,16 @@ pub(crate) fn build_clues(
 }
 
 /// Adds clues from `pool` that teach the rules something, until solved.
-fn grow(board: Board, start: Vec<Clue>, pool: &[Clue]) -> Option<Vec<Clue>> {
+fn grow<S: GenerateSink>(
+    board: Board,
+    start: Vec<Clue>,
+    pool: &[Clue],
+    sink: &mut S,
+) -> Option<Vec<Clue>> {
     let mut clues = start;
-    let mut state = deduce(board, &clues);
+    let mut init_sink = S::Deduce::default();
+    let mut state = deduce_with_sink(board, &clues, &mut init_sink);
+    sink.on_deduce(init_sink);
     for clue in pool {
         if state.is_solved() {
             break;
@@ -427,7 +644,9 @@ fn grow(board: Board, start: Vec<Clue>, pool: &[Clue]) -> Option<Vec<Clue>> {
             continue;
         }
         clues.push(*clue);
-        state = narrow(next, &clues);
+        let mut step_sink = S::Deduce::default();
+        state = narrow_with_sink(next, &clues, &mut step_sink);
+        sink.on_deduce(step_sink);
     }
     state.is_solved().then_some(clues)
 }
@@ -435,7 +654,12 @@ fn grow(board: Board, start: Vec<Clue>, pool: &[Clue]) -> Option<Vec<Clue>> {
 /// One greedy removal pass in seeded order: a clue goes if the rest still
 /// solve. Open clues are visited last. A clue kept was needed when visited,
 /// and later removals only make that truer, so the result is irredundant.
-fn prune(board: Board, clues: Vec<Clue>, rng: &mut Rng) -> Vec<Clue> {
+fn prune<S: GenerateSink>(
+    board: Board,
+    clues: Vec<Clue>,
+    rng: &mut Rng,
+    sink: &mut S,
+) -> Vec<Clue> {
     let (mut opens, mut others): (Vec<Clue>, Vec<Clue>) = clues
         .into_iter()
         .partition(|c| matches!(c, Clue::Open { .. }));
@@ -445,7 +669,10 @@ fn prune(board: Board, clues: Vec<Clue>, rng: &mut Rng) -> Vec<Clue> {
     let mut kept = order.clone();
     for clue in &order {
         let without: Vec<Clue> = kept.iter().copied().filter(|c| c != clue).collect();
-        if deduce(board, &without).is_solved() {
+        let mut step_sink = S::Deduce::default();
+        let solved = deduce_with_sink(board, &without, &mut step_sink).is_solved();
+        sink.on_deduce(step_sink);
+        if solved {
             kept = without;
         }
     }
@@ -454,9 +681,9 @@ fn prune(board: Board, clues: Vec<Clue>, rng: &mut Rng) -> Vec<Clue> {
 
 #[cfg(test)]
 mod tests {
-    use super::{generate, GenerateError};
+    use super::{generate, generate_with_stats, ClueCounts, GenerateError};
     use crate::clue::Clue;
-    use crate::deduce::solves;
+    use crate::deduce::{deduce, deduce_with_stats, solves};
     use crate::params::Params;
     use crate::puzzle::Puzzle;
     use crate::solver::count_solutions;
@@ -697,14 +924,68 @@ mod tests {
         // Every cell open leaves nothing to deduce, so no Open clue is needed.
         let all = params(3, 4, 12, 1);
         assert_eq!(generate(&all), Err(GenerateError::NoPuzzleFound));
+        assert_eq!(generate_with_stats(&all), Err(GenerateError::NoPuzzleFound));
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn generate_with_stats_matches_generate_and_preserves_invariants() {
+        let cases: [(u8, u8, u8, u8); 6] = [
+            (3, 4, 0, 1),
+            (3, 4, 2, 2),
+            (4, 4, 1, 3),
+            (5, 5, 3, 4),
+            (6, 6, 4, 5),
+            (4, 5, 0, 17),
+        ];
+        for (c, p, o, n) in cases {
+            let p_in = params(c, p, o, n);
+            let plain = generate(&p_in).expect("a puzzle");
+            let (puz, stats) = generate_with_stats(&p_in).expect("a puzzle with stats");
+            let (puz2, stats2) = generate_with_stats(&p_in).expect("deterministic repeat");
+
+            assert_eq!(puz, plain, "{c}x{p} {o} {n}");
+            assert_eq!((&puz2, stats2), (&puz, stats), "{c}x{p} {o} {n}");
+
+            let clue_len = u32::try_from(puz.clues().len()).expect("small");
+            assert!(stats.attempts >= 1, "{c}x{p} {o} {n}");
+            assert!(stats.rounds >= 1, "{c}x{p} {o} {n}");
+            assert!(stats.pool_len > 0, "{c}x{p} {o} {n}");
+            assert!(stats.grown_len >= stats.final_len, "{c}x{p} {o} {n}");
+            assert_eq!(stats.final_len, clue_len, "{c}x{p} {o} {n}");
+            assert_eq!(stats.clue_counts, ClueCounts::from_clues(puz.clues()));
+            assert_eq!(stats.clue_counts.total(), stats.final_len);
+            assert_eq!(stats.clue_counts.open, u32::from(o));
+            assert_eq!(
+                stats.clue_counts.relational() + stats.clue_counts.open,
+                stats.final_len
+            );
+            assert!(stats.deduce_calls >= 1, "{c}x{p} {o} {n}");
+            assert!(stats.deduce_sweeps >= stats.deduce_calls, "{c}x{p} {o} {n}");
+
+            // Deduce stats on the finished puzzle match `deduce` and obey invariants.
+            let (cand, dstats) = deduce_with_stats(puz.board(), puz.clues());
+            assert_eq!(cand, deduce(puz.board(), puz.clues()));
+            assert_eq!(cand.to_grid().as_ref(), Some(puz.solution()));
+            assert!(dstats.sweeps >= 1);
+            assert_eq!(
+                dstats.clue_applications,
+                dstats.sweeps.saturating_mul(clue_len)
+            );
+            assert!(dstats.clue_narrowings <= dstats.clue_applications);
+            assert!(dstats.clue_interaction_depth <= dstats.sweeps);
+            if stats.clue_counts.relational() > 0 {
+                assert!(dstats.clue_interaction_depth >= 1);
+            }
+        }
     }
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod properties {
-    use super::generate;
+    use super::{generate, generate_with_stats};
     use crate::clue::Clue;
-    use crate::deduce::solves;
+    use crate::deduce::{deduce_with_stats, solves};
     use crate::params::{recommended_open_cap, Params};
     use crate::solver::count_solutions;
     use proptest::prelude::*;
@@ -851,34 +1132,147 @@ mod properties {
             }
         }
     }
+
+    #[test]
+    fn difficulty_stats_scale_with_board_size_and_open_clues() {
+        // Sample average deduction work across board sizes and open-clue levels
+        // to confirm that `DeduceStats` and `GenerateStats` separate easier
+        // configurations from harder ones (ADR 0006 calibration check).
+        let sample = |categories: u8, positions: u8, open: u8| -> (u32, u32, u32, u32) {
+            let mut total_sweeps = 0u32;
+            let mut total_depth = 0u32;
+            let mut total_apps = 0u32;
+            let mut total_rel = 0u32;
+            for n in 1..=8u8 {
+                let seed: [u8; 32] = std::array::from_fn(|i| {
+                    n.wrapping_mul(29)
+                        .wrapping_add(u8::try_from(i).expect("small"))
+                });
+                let params = Params::new(categories, positions, open, seed).expect("valid params");
+                let (puz, gstats) = generate_with_stats(&params).expect("valid puzzle");
+                let (_, dstats) = deduce_with_stats(puz.board(), puz.clues());
+                total_sweeps = total_sweeps.saturating_add(dstats.sweeps);
+                total_depth = total_depth.saturating_add(dstats.clue_interaction_depth);
+                total_apps = total_apps.saturating_add(dstats.clue_applications);
+                total_rel = total_rel.saturating_add(gstats.clue_counts.relational());
+            }
+            (total_sweeps, total_depth, total_apps, total_rel)
+        };
+
+        let small_zero = sample(3, 4, 0);
+        let medium_zero = sample(5, 5, 0);
+        let medium_cap = sample(5, 5, recommended_open_cap(5, 5));
+        let large_zero = sample(6, 6, 0);
+        let large_cap = sample(6, 6, recommended_open_cap(6, 6));
+
+        // Larger boards require strictly more clue applications and relational
+        // clues than smaller boards at zero open clues.
+        assert!(large_zero.2 > medium_zero.2 && medium_zero.2 > small_zero.2);
+        assert!(large_zero.3 > medium_zero.3 && medium_zero.3 > small_zero.3);
+        // Adding open clues reduces relational clues and deduction work on the
+        // same board size.
+        assert!(medium_cap.3 < medium_zero.3);
+        assert!(large_cap.3 < large_zero.3);
+        assert!(large_cap.2 < large_zero.2);
+        // Multi-round relational chains occur on every zero-open configuration.
+        assert!(small_zero.1 > 0 && medium_zero.1 > 0 && large_zero.1 > 0);
+    }
+
+    #[test]
+    #[ignore = "calibration report: run with --ignored --nocapture"]
+    fn report_difficulty_stats_calibration() {
+        for (categories, positions) in [(3u8, 4u8), (4, 4), (4, 5), (5, 5), (6, 6), (6, 8)] {
+            let cap = recommended_open_cap(categories, positions);
+            let mid = cap / 2;
+            for open in [0, mid, cap] {
+                let mut sweeps = 0u32;
+                let mut depth = 0u32;
+                let mut apps = 0u32;
+                let mut narrowings = 0u32;
+                let mut naked = 0u32;
+                let mut hidden = 0u32;
+                let mut final_clues = 0u32;
+                let mut rel_clues = 0u32;
+                let mut gen_calls = 0u32;
+                let mut gen_sweeps = 0u32;
+                let mut gen_rounds = 0u32;
+                let seeds = 10u32;
+                for n in 1..=10u8 {
+                    let seed: [u8; 32] = std::array::from_fn(|i| {
+                        n.wrapping_mul(37)
+                            .wrapping_add(u8::try_from(i).expect("small"))
+                    });
+                    let params =
+                        Params::new(categories, positions, open, seed).expect("valid params");
+                    let (puz, gstats) = generate_with_stats(&params).expect("puzzle");
+                    let (_, dstats) = deduce_with_stats(puz.board(), puz.clues());
+                    sweeps += dstats.sweeps;
+                    depth += dstats.clue_interaction_depth;
+                    apps += dstats.clue_applications;
+                    narrowings += dstats.clue_narrowings;
+                    naked += dstats.naked_singles;
+                    hidden += dstats.hidden_singles;
+                    final_clues += gstats.final_len;
+                    rel_clues += gstats.clue_counts.relational();
+                    gen_calls += gstats.deduce_calls;
+                    gen_sweeps += gstats.deduce_sweeps;
+                    gen_rounds += gstats.rounds;
+                }
+                std::println!(
+                    "CAL {categories}x{positions} open={open:2}: clues={:2} rel={:2} sweeps={:2} depth={:2} apps={:3} nar={:2} naked={:2} hidden={:2} | gen_rounds={:2} gen_calls={:4} gen_sweeps={:5}",
+                    final_clues / seeds,
+                    rel_clues / seeds,
+                    sweeps / seeds,
+                    depth / seeds,
+                    apps / seeds,
+                    narrowings / seeds,
+                    naked / seeds,
+                    hidden / seeds,
+                    gen_rounds / seeds,
+                    gen_calls / seeds,
+                    gen_sweeps / seeds,
+                );
+            }
+        }
+    }
 }
 
 /// Bounded model checks, run by Kani in the nightly job and before release.
 #[cfg(kani)]
 mod proofs {
-    use super::{sample_below, Rng};
+    use super::{sample_below, MAX_DRAWS};
 
     /// For every non-zero bound and arbitrary `u64` draws (including draws
-    /// that exhaust `MAX_DRAWS`), `sample_below` never panics and always
-    /// returns a value strictly below `n`.
+    /// that exhaust `MAX_DRAWS`), `sample_below` (the implementation of
+    /// `Rng::below`) never panics, terminates within `MAX_DRAWS + 1` draws,
+    /// and always returns a value strictly below `n`.
     #[kani::proof]
     #[kani::unwind(66)]
     fn sample_below_is_in_bounds_and_never_panics() {
         let n: usize = kani::any();
         kani::assume(n > 0);
-        let result = sample_below(n, || kani::any());
+        let mut draws = 0usize;
+        let result = sample_below(n, || {
+            draws += 1;
+            kani::any()
+        });
         assert!(result < n);
+        assert!((1..=MAX_DRAWS + 1).contains(&draws));
     }
 
-    /// `Rng::below` returns a value strictly below `n` without panicking for
-    /// every board-shuffle bound (`1..=64`).
+    /// Even under worst-case rejection (`u64::MAX` on every draw), `sample_below`
+    /// terminates at `MAX_DRAWS + 1` draws and returns a valid index in `0..n`.
     #[kani::proof]
-    #[kani::unwind(70)]
-    fn rng_below_is_in_bounds_for_board_sizes() {
+    #[kani::unwind(66)]
+    fn sample_below_terminates_on_worst_case_rejections() {
         let n: usize = kani::any();
-        kani::assume((1..=64).contains(&n));
-        let mut rng = Rng::seeded([7; 32]);
-        let result = rng.below(n);
+        kani::assume(n > 0);
+        let mut draws = 0usize;
+        let result = sample_below(n, || {
+            draws += 1;
+            u64::MAX
+        });
         assert!(result < n);
+        assert!(draws <= MAX_DRAWS + 1);
     }
 }

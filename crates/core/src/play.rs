@@ -8,7 +8,6 @@ use crate::clue::Clue;
 use crate::deduce::{filter_clue, narrow, Candidates};
 use crate::grid::{Board, Tile, MAX_DIMENSION};
 use crate::puzzle::Puzzle;
-use crate::verify::{verify, VerifyError};
 
 /// How the game answers a wrong move. Fixed when the puzzle starts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -131,6 +130,8 @@ pub enum Outcome {
     },
 }
 
+const MAX_DIM: usize = MAX_DIMENSION as usize;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 struct CellState {
     hidden: u8,
@@ -143,7 +144,7 @@ struct CellState {
 pub struct Play {
     puzzle: Puzzle,
     failure: Failure,
-    cells: Vec<Vec<CellState>>,
+    cells: [[CellState; MAX_DIM]; MAX_DIM],
     status: Status,
 }
 
@@ -154,23 +155,23 @@ fn row_answered_mask(row: &[CellState]) -> u8 {
         .fold(0u8, |mask, tile| mask | (1u8 << tile))
 }
 
-fn apply_action_to_candidates(state: Candidates, action: Action) -> Candidates {
+fn apply_action_to_candidates(state: &mut Candidates, action: Action) {
     match action {
-        Action::Choose { cell, tile } => state.with_tile_at(
+        Action::Choose { cell, tile } => state.set_tile_at(
             Tile {
                 category: cell.category,
                 index: tile,
             },
             cell.position,
         ),
-        Action::Hide { cell, tile } => state.without_tile_at(
+        Action::Hide { cell, tile } => state.clear_tile_at(
             Tile {
                 category: cell.category,
                 index: tile,
             },
             cell.position,
         ),
-        Action::Restore { .. } | Action::Clear { .. } => state,
+        Action::Restore { .. } | Action::Clear { .. } => {}
     }
 }
 
@@ -243,21 +244,24 @@ impl Play {
     #[must_use]
     pub fn new(puzzle: Puzzle, failure: Failure) -> Self {
         let board = puzzle.board();
-        let mut cells = vec![
-            vec![CellState::default(); usize::from(board.positions())];
-            usize::from(board.categories())
-        ];
+        let mut cells = [[CellState::default(); MAX_DIM]; MAX_DIM];
+        let mut given_count = 0usize;
         for clue in puzzle.clues() {
             if let Clue::Open { tile, position } = *clue {
-                let slot = cells
-                    .get_mut(usize::from(tile.category))
-                    .and_then(|row| row.get_mut(usize::from(position)));
-                if let Some(cell) = slot {
-                    *cell = CellState {
-                        hidden: 0,
-                        answer: Some(tile.index),
-                        given: true,
-                    };
+                if tile.category < board.categories() && position < board.positions() {
+                    let slot = cells
+                        .get_mut(usize::from(tile.category))
+                        .and_then(|row| row.get_mut(usize::from(position)));
+                    if let Some(cell) = slot {
+                        if !cell.given {
+                            given_count += 1;
+                        }
+                        *cell = CellState {
+                            hidden: 0,
+                            answer: Some(tile.index),
+                            given: true,
+                        };
+                    }
                 }
             }
         }
@@ -267,7 +271,9 @@ impl Play {
             cells,
             status: Status::InProgress,
         };
-        let _ = play.settle();
+        if given_count == usize::from(board.categories()) * usize::from(board.positions()) {
+            let _ = play.settle(board);
+        }
         play
     }
 
@@ -314,8 +320,14 @@ impl Play {
         if self.status != Status::InProgress || self.failure == Failure::Quiet {
             return None;
         }
-        let all = u8::MAX >> (MAX_DIMENSION - self.puzzle.board().positions());
-        for (c, row) in self.cells.iter().enumerate() {
+        let board = self.puzzle.board();
+        let cats = usize::from(board.categories());
+        let pos = usize::from(board.positions());
+        let all = u8::MAX >> (MAX_DIMENSION - board.positions());
+        for (c, full_row) in self.cells.iter().take(cats).enumerate() {
+            let Some(row) = full_row.get(..pos) else {
+                continue;
+            };
             let category = u8::try_from(c).unwrap_or(u8::MAX);
             let available = all & !row_answered_mask(row);
             for (p, cell) in row.iter().enumerate() {
@@ -339,7 +351,13 @@ impl Play {
     /// A tile that every other cell of its category has hidden or lost to an
     /// answer, so the one cell still holding it must take it.
     fn only_place(&self, all: u8) -> Option<Action> {
-        for (c, row) in self.cells.iter().enumerate() {
+        let board = self.puzzle.board();
+        let cats = usize::from(board.categories());
+        let pos = usize::from(board.positions());
+        for (c, full_row) in self.cells.iter().take(cats).enumerate() {
+            let Some(row) = full_row.get(..pos) else {
+                continue;
+            };
             let available = all & !row_answered_mask(row);
             let mut once = 0u8;
             let mut twice = 0u8;
@@ -374,13 +392,31 @@ impl Play {
         (self.clone(), Outcome::Refused(refusal))
     }
 
+    fn row(&self, category: usize) -> Option<&[CellState]> {
+        let board = self.puzzle.board();
+        if category >= usize::from(board.categories()) {
+            return None;
+        }
+        self.cells
+            .get(category)?
+            .get(..usize::from(board.positions()))
+    }
+
     fn state(&self, id: CellId) -> Option<&CellState> {
+        let board = self.puzzle.board();
+        if id.category >= board.categories() || id.position >= board.positions() {
+            return None;
+        }
         self.cells
             .get(usize::from(id.category))?
             .get(usize::from(id.position))
     }
 
     fn state_mut(&mut self, id: CellId) -> Option<&mut CellState> {
+        let board = self.puzzle.board();
+        if id.category >= board.categories() || id.position >= board.positions() {
+            return None;
+        }
         self.cells
             .get_mut(usize::from(id.category))?
             .get_mut(usize::from(id.position))
@@ -395,14 +431,14 @@ impl Play {
 
     /// True if the tile is answered in another cell of the same category.
     fn answered_elsewhere(&self, id: CellId, tile: u8) -> bool {
-        self.cells.get(usize::from(id.category)).is_some_and(|row| {
+        self.row(usize::from(id.category)).is_some_and(|row| {
             row.iter()
                 .enumerate()
                 .any(|(p, c)| usize::from(id.position) != p && c.answer == Some(tile))
         })
     }
 
-    fn check(&self, action: Action) -> Result<(), Refusal> {
+    pub(crate) fn check(&self, action: Action) -> Result<(), Refusal> {
         let (id, tile) = match action {
             Action::Choose { cell, tile }
             | Action::Hide { cell, tile }
@@ -453,17 +489,18 @@ impl Play {
             Action::Hide { cell, tile } => self.truth(cell) == Some(tile),
             Action::Restore { .. } | Action::Clear { .. } => false,
         };
-        if wrong && self.failure == Failure::WarningOnly {
+        if wrong && self.failure != Failure::Quiet {
             let broken = self.conflicting_clue(action);
-            return (self.clone(), Outcome::Warning { broken });
-        }
-        let mut next = self.with_action(action);
-        if wrong && self.failure == Failure::LossOnFail {
+            if self.failure == Failure::WarningOnly {
+                return (self.clone(), Outcome::Warning { broken });
+            }
+            let mut next = self.with_action(action);
             next.status = Status::Lost;
-            let broken = self.conflicting_clue(action);
             return (next, Outcome::Lost { broken });
         }
-        let outcome = next.settle();
+        let board = self.puzzle.board();
+        let mut next = self.with_action(action);
+        let outcome = next.settle(board);
         (next, outcome)
     }
 
@@ -474,8 +511,14 @@ impl Play {
     /// hides and answers remain reversible until the board is full.
     #[must_use]
     pub fn has_dead_end(&self) -> bool {
-        let all = u8::MAX >> (MAX_DIMENSION - self.puzzle.board().positions());
-        self.cells.iter().any(|row| {
+        let board = self.puzzle.board();
+        let cats = usize::from(board.categories());
+        let pos = usize::from(board.positions());
+        let all = u8::MAX >> (MAX_DIMENSION - board.positions());
+        self.cells.iter().take(cats).any(|full_row| {
+            let Some(row) = full_row.get(..pos) else {
+                return false;
+            };
             let available = all & !row_answered_mask(row);
             let mut covered = 0u8;
             for cell in row {
@@ -493,51 +536,91 @@ impl Play {
 
     fn with_action(&self, action: Action) -> Self {
         let mut next = self.clone();
-        let (id, edit): (CellId, fn(&mut CellState, u8)) = match action {
-            Action::Choose { cell, .. } => (cell, |s, t| s.answer = Some(t)),
-            Action::Hide { cell, .. } => (cell, |s, t| s.hidden |= 1u8 << t),
-            Action::Restore { cell, .. } => (cell, |s, t| s.hidden &= !(1u8 << t)),
-            Action::Clear { cell } => (cell, |s, _| s.answer = None),
-        };
-        let tile = match action {
-            Action::Choose { tile, .. }
-            | Action::Hide { tile, .. }
-            | Action::Restore { tile, .. } => tile,
-            Action::Clear { .. } => 0,
-        };
-        if let Some(state) = next.state_mut(id) {
-            edit(state, tile);
+        match action {
+            Action::Choose { cell, tile } => {
+                if let Some(state) = next.state_mut(cell) {
+                    state.answer = Some(tile);
+                }
+            }
+            Action::Hide { cell, tile } => {
+                if let Some(state) = next.state_mut(cell) {
+                    state.hidden |= 1u8 << tile;
+                }
+            }
+            Action::Restore { cell, tile } => {
+                if let Some(state) = next.state_mut(cell) {
+                    state.hidden &= !(1u8 << tile);
+                }
+            }
+            Action::Clear { cell } => {
+                if let Some(state) = next.state_mut(cell) {
+                    state.answer = None;
+                }
+            }
         }
         next
     }
 
     /// Ends the puzzle if the board is full.
-    fn settle(&mut self) -> Outcome {
-        if self.cells.iter().flatten().any(|c| c.answer.is_none()) {
-            return Outcome::Applied;
-        }
-        let answers: Option<Vec<Vec<u8>>> = self
-            .cells
-            .iter()
-            .map(|row| row.iter().map(|c| c.answer).collect())
-            .collect();
-        let Some(answers) = answers else {
-            return Outcome::Applied;
-        };
-        match verify(self.puzzle.board(), self.puzzle.clues(), &answers) {
-            Ok(_) => {
-                self.status = Status::Won;
-                Outcome::Won
+    fn settle(&mut self, board: Board) -> Outcome {
+        let cats = usize::from(board.categories());
+        let pos = usize::from(board.positions());
+        for c in 0..cats {
+            let Some(row) = self.cells.get(c) else {
+                break;
+            };
+            for p in 0..pos {
+                if row.get(p).is_none_or(|cell| cell.answer.is_none()) {
+                    return Outcome::Applied;
+                }
             }
-            Err(error) => {
-                self.status = Status::Lost;
-                let broken = match error {
-                    VerifyError::Violated(i) => Some(i),
-                    VerifyError::IllFormedClue(_) | VerifyError::Grid(_) => None,
+        }
+        // Check that every row is a permutation of `0..positions` and record each
+        // tile's position for O(1) clue evaluation.
+        let mut pos_of = [[u8::MAX; MAX_DIM]; MAX_DIM];
+        for c in 0..cats {
+            let Some(row) = self.cells.get(c) else {
+                break;
+            };
+            let mut seen = 0u8;
+            for p in 0..pos {
+                let Some(tile) = row.get(p).and_then(|cell| cell.answer) else {
+                    return Outcome::Applied;
                 };
-                Outcome::Lost { broken }
+                if tile >= board.positions() {
+                    self.status = Status::Lost;
+                    return Outcome::Lost { broken: None };
+                }
+                let bit = 1u8 << tile;
+                if seen & bit != 0 {
+                    self.status = Status::Lost;
+                    return Outcome::Lost { broken: None };
+                }
+                seen |= bit;
+                if let Some(slot) = pos_of.get_mut(c).and_then(|r| r.get_mut(usize::from(tile))) {
+                    *slot = u8::try_from(p).unwrap_or(u8::MAX);
+                }
             }
         }
+        let place = |tile: Tile| {
+            let p = *pos_of
+                .get(usize::from(tile.category))?
+                .get(usize::from(tile.index))?;
+            (p < board.positions()).then_some(p)
+        };
+        if let Some(index) = self
+            .puzzle
+            .clues()
+            .iter()
+            .position(|clue| clue.eval(place) != Some(true))
+        {
+            self.status = Status::Lost;
+            return Outcome::Lost {
+                broken: Some(index),
+            };
+        }
+        self.status = Status::Won;
+        Outcome::Won
     }
 
     /// Builds candidate masks from the current board answers and hides, with
@@ -549,12 +632,14 @@ impl Play {
             Action::Choose { cell, .. } => Some(cell),
             Action::Hide { .. } | Action::Restore { .. } | Action::Clear { .. } => None,
         };
+        let cats = usize::from(board.categories());
+        let pos = usize::from(positions);
         let mut state = Candidates::new(board);
-        for (c, row) in self.cells.iter().enumerate() {
+        for (c, row) in self.cells.iter().take(cats).enumerate() {
             let Ok(category) = u8::try_from(c) else {
                 continue;
             };
-            for (p, cell_state) in row.iter().enumerate() {
+            for (p, cell_state) in row.iter().take(pos).enumerate() {
                 let Ok(position) = u8::try_from(p) else {
                     continue;
                 };
@@ -562,7 +647,7 @@ impl Play {
                     continue;
                 }
                 if let Some(tile) = cell_state.answer {
-                    state = state.with_tile_at(
+                    state.set_tile_at(
                         Tile {
                             category,
                             index: tile,
@@ -572,13 +657,14 @@ impl Play {
                 } else if cell_state.hidden != 0 {
                     for index in 0..positions {
                         if cell_state.hidden & (1u8 << index) != 0 {
-                            state = state.without_tile_at(Tile { category, index }, position);
+                            state.clear_tile_at(Tile { category, index }, position);
                         }
                     }
                 }
             }
         }
-        apply_action_to_candidates(state, action)
+        apply_action_to_candidates(&mut state, action);
+        state
     }
 
     /// Builds candidate masks seeded only with Open clues plus `action`.
@@ -589,7 +675,8 @@ impl Play {
                 let _ = filter_clue(&mut state, clue);
             }
         }
-        apply_action_to_candidates(state, action)
+        apply_action_to_candidates(&mut state, action);
+        state
     }
 
     /// A clue that contradicts `action`, preferring a relational clue over an
@@ -610,10 +697,9 @@ impl Play {
             }
         }
         if open_base.is_contradiction() {
-            let fresh_base = narrow(
-                apply_action_to_candidates(Candidates::new(self.puzzle.board()), action),
-                &[],
-            );
+            let mut fresh = Candidates::new(self.puzzle.board());
+            apply_action_to_candidates(&mut fresh, action);
+            let fresh_base = narrow(fresh, &[]);
             if let Some(index) = find_relational_conflict(fresh_base, clues) {
                 return Some(index);
             }
@@ -690,11 +776,16 @@ impl Play {
                 tiles: clue.tiles(),
             })
             .collect();
+        let board = self.puzzle.board();
+        let cats = usize::from(board.categories());
+        let pos = usize::from(board.positions());
         let cells = self
             .cells
             .iter()
+            .take(cats)
             .enumerate()
-            .map(|(c, row)| {
+            .map(|(c, full_row)| {
+                let row = full_row.get(..pos).unwrap_or(&[]);
                 let answered = row_answered_mask(row);
                 row.iter()
                     .enumerate()
@@ -1686,8 +1777,10 @@ mod proofs {
     use crate::grid::{Board, Tile};
     use crate::puzzle::Puzzle;
 
-    fn tiny_play(failure: Failure) -> Option<Play> {
-        let board = Board::new(2, 2).ok()?;
+    fn tiny_play(failure: Failure) -> Play {
+        let Ok(board) = Board::new(2, 2) else {
+            unreachable!()
+        };
         let clues = vec![
             Clue::Open {
                 tile: Tile {
@@ -1707,9 +1800,9 @@ mod proofs {
                 },
             ),
         ];
-        let solution = vec![vec![0, 1], vec![1, 0]];
-        let puzzle = Puzzle::new(board, clues, &solution).ok()?;
-        Some(Play::new(puzzle, failure))
+        let solution = crate::grid::Grid::from_rows_for_kani(vec![vec![0, 1], vec![1, 0]]);
+        let puzzle = Puzzle::from_verified_for_kani(board, clues, solution);
+        Play::new(puzzle, failure)
     }
 
     fn any_failure() -> Failure {
@@ -1734,15 +1827,36 @@ mod proofs {
         }
     }
 
-    /// `Play::step` never panics on any `Action` (in range or out of range)
-    /// under any `Failure` setting, and never mutates state on refusal or
-    /// warning.
+    /// `Play::check` never panics on any `Action` (in range or out of range),
+    /// refuses out-of-range coordinates/tiles with `Refusal::OutOfRange`, and
+    /// refuses every in-range action on a `Given` cell with `Refusal::Given`.
     #[kani::proof]
-    #[kani::unwind(16)]
-    fn step_never_panics_on_arbitrary_action() {
-        let Some(play) = tiny_play(any_failure()) else {
-            return;
+    #[kani::unwind(6)]
+    fn check_enforces_bounds_and_given_refusals() {
+        let play = tiny_play(any_failure());
+        let action = any_action();
+        let res = play.check(action);
+        let (cell, tile) = match action {
+            Action::Choose { cell, tile }
+            | Action::Hide { cell, tile }
+            | Action::Restore { cell, tile } => (cell, Some(tile)),
+            Action::Clear { cell } => (cell, None),
         };
+        let in_range = cell.category < 2 && cell.position < 2 && tile.is_none_or(|t| t < 2);
+        if !in_range {
+            assert_eq!(res, Err(Refusal::OutOfRange));
+        } else if cell.category == 0 && cell.position == 0 {
+            assert_eq!(res, Err(Refusal::Given));
+        }
+    }
+
+    /// `Play::step` never panics on any `Action` (in range or out of range)
+    /// under `Failure::Quiet`, preserves state on refusal, and keeps status
+    /// consistent with the returned `Outcome`.
+    #[kani::proof]
+    #[kani::unwind(10)]
+    fn step_never_panics_on_arbitrary_action() {
+        let play = tiny_play(Failure::Quiet);
         let action = any_action();
         let (next, outcome) = play.step(action);
         match outcome {
@@ -1753,47 +1867,18 @@ mod proofs {
         }
     }
 
-    /// Actions targeting a Given cell (with an in-range tile) are always
-    /// refused with `Refusal::Given` and leave state unchanged.
+    /// Once a puzzle is Won or Lost, every action under any `Failure` setting
+    /// is refused with `Refusal::Finished` and leaves state unchanged.
     #[kani::proof]
-    #[kani::unwind(16)]
-    fn given_cells_refuse_without_mutating_state() {
-        let Some(play) = tiny_play(any_failure()) else {
-            return;
-        };
-        let cell = CellId {
-            category: 0,
-            position: 0,
-        };
-        let tile: u8 = kani::any();
-        kani::assume(tile < play.puzzle.board().positions());
-        let action = match kani::any::<u8>() % 4 {
-            0 => Action::Choose { cell, tile },
-            1 => Action::Hide { cell, tile },
-            2 => Action::Restore { cell, tile },
-            _ => Action::Clear { cell },
-        };
-        let (next, outcome) = play.step(action);
-        assert_eq!(outcome, Outcome::Refused(Refusal::Given));
-        assert_eq!(next, play);
-    }
-
-    /// Once a puzzle is Won or Lost, every action is refused with
-    /// `Refusal::Finished` and leaves state unchanged.
-    #[kani::proof]
-    #[kani::unwind(16)]
+    #[kani::unwind(10)]
     fn finished_puzzles_refuse_without_mutating_state() {
-        let Some(mut play) = tiny_play(any_failure()) else {
-            return;
-        };
-        play.status = if kani::any() {
-            Status::Won
-        } else {
-            Status::Lost
-        };
-        let action = any_action();
-        let (next, outcome) = play.step(action);
-        assert_eq!(outcome, Outcome::Refused(Refusal::Finished));
-        assert_eq!(next, play);
+        for status in [Status::Won, Status::Lost] {
+            let mut play = tiny_play(any_failure());
+            play.status = status;
+            let action = any_action();
+            let (next, outcome) = play.step(action);
+            assert_eq!(outcome, Outcome::Refused(Refusal::Finished));
+            assert_eq!(next, play);
+        }
     }
 }

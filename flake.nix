@@ -190,10 +190,16 @@
           };
         hooks = hooksFor { withRepo = true; };
         # The static site: built from the locked sources with no network, so
-        # building twice gives the same bytes.
+        # building twice gives the same bytes. Exposes a secondary `profile`
+        # output holding the pre-wasm-opt binary (with Rust function names) for
+        # twiggy size attribution without affecting shipped `$out` bytes.
         site = rustPlatform.buildRustPackage {
           pname = "zebra-site";
           version = "0.0.0";
+          outputs = [
+            "out"
+            "profile"
+          ];
           src = pkgs.lib.fileset.toSource {
             root = ./.;
             fileset = pkgs.lib.fileset.unions [
@@ -257,6 +263,8 @@
             cp out/zebra-web.js out/zebra-web_bg.wasm $out/
             version=$(cat $out/index.html $out/start.js $out/manifest.webmanifest $out/favicon.svg $out/style.css $out/zebra-web.js $out/zebra-web_bg.wasm | sha256sum | cut -c1-16)
             sed "s/__VERSION__/$version/" site/sw.js > $out/sw.js
+            mkdir -p $profile
+            cp target/wasm32-unknown-unknown/release/zebra-web.wasm $profile/zebra-web.wasm
             runHook postInstall
           '';
         };
@@ -276,6 +284,7 @@
             pkgs.cargo-nextest
             pkgs.cargo-fuzz
             pkgs.binaryen
+            pkgs.twiggy
             pkgs.nodejs
             pkgs.gh
           ];
@@ -296,10 +305,12 @@
             pkgs.taplo
             pkgs.trunk
             pkgs.binaryen
+            pkgs.twiggy
             pkgs.nodejs
             pkgs.gh
           ]
           ++ pkgs.lib.optional (kani != null) kani
+          ++ pkgs.lib.optional pkgs.stdenv.hostPlatform.isLinux pkgs.valgrind
           ++ hooks.enabledPackages;
           # Installs the hooks on entry; a no-op outside a checkout. CI runs
           # the checks itself, so it skips the install.
