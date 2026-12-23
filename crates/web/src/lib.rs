@@ -20,6 +20,7 @@ pub mod sound;
 pub mod storage;
 pub mod teach;
 pub mod teach_view;
+pub mod timer;
 pub mod toast;
 pub mod toolbar;
 

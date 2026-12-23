@@ -80,6 +80,20 @@ const scenarios = [
     },
   },
   {
+    name: 'phone-large-undone', viewport: phone, scheme: 'light', query: large,
+    steps: async (page) => {
+      // Hide a clue and take it back, on the second page so both arrows show.
+      await page.locator('#dock-next').click();
+      await page.locator('#dock-previous').waitFor();
+      await page.locator('.clue[data-cur] .clue-btn').first().click();
+      await page.locator('#clue-pop-primary').click();
+      await page.locator('.dock-undo').click();
+      await page.locator('.clue[data-undone=true]').waitFor();
+      // The notification goes by itself.
+      await page.locator('.toast').waitFor({ state: 'detached' });
+    },
+  },
+  {
     name: 'phone-small-menu', viewport: phone, scheme: 'light', query: small,
     steps: async (page) => { await page.locator('#menu-button').click(); await page.waitForSelector('#menu'); },
   },

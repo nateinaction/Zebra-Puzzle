@@ -14,6 +14,9 @@ const KEY: &str = "zebra.player";
 /// Only the latest puzzle is kept, so neither grows.
 const MARKS: &str = "zebra.marks";
 const MOVES: &str = "zebra.moves";
+/// Seconds spent on the puzzle being played, kept the same way and only while
+/// the timer is on.
+const TIME: &str = "zebra.time";
 /// The notes typed into the feedback form, kept as plain text.
 const FEEDBACK: &str = "zebra.feedback";
 /// The last new-puzzle form values, as `categories|positions|open|failure`,
@@ -117,7 +120,7 @@ pub fn save_marks(puzzle: &str, marks: &[bool]) {
     keep(MARKS, puzzle, &bits);
 }
 
-/// The moves saved for `puzzle`, as text written by `game::encode_move`.
+/// The moves saved for `puzzle`, as text written by `game::encode_step`.
 #[must_use]
 pub fn load_moves(puzzle: &str) -> Option<String> {
     saved(MOVES, puzzle)
@@ -126,6 +129,28 @@ pub fn load_moves(puzzle: &str) -> Option<String> {
 /// Saves the moves for `puzzle`.
 pub fn save_moves(puzzle: &str, text: &str) {
     keep(MOVES, puzzle, text);
+}
+
+/// The seconds saved for `puzzle`, if it was being timed.
+#[must_use]
+pub fn load_time(puzzle: &str) -> Option<u32> {
+    saved(TIME, puzzle)?.parse().ok()
+}
+
+/// Saves the seconds spent on `puzzle`.
+pub fn save_time(puzzle: &str, seconds: u32) {
+    keep(TIME, puzzle, &seconds.to_string());
+}
+
+/// Removes the saved seconds, as when the timer is turned off. A refusal leaves
+/// one small number behind that the next timed puzzle replaces, so it is only
+/// logged.
+pub fn forget_time() {
+    if let Some(store) = storage() {
+        if let Err(e) = store.remove_item(TIME) {
+            tracing::warn!(error = ?e, "could not remove the saved time");
+        }
+    }
 }
 
 /// The saved feedback notes, or empty when there are none or storage is blocked.
@@ -239,7 +264,7 @@ pub fn save(data: &PlayerData) -> Result<(), Notice> {
 /// Returns the [`Notice`] to show when storage refused.
 pub fn erase() -> Result<(), Notice> {
     let store = storage().ok_or(Notice::Unavailable)?;
-    for key in [MARKS, MOVES, FEEDBACK, SETUP, KEY] {
+    for key in [MARKS, MOVES, TIME, FEEDBACK, SETUP, KEY] {
         store
             .remove_item(key)
             .map_err(|e| refused("remove", &e, Notice::SaveFailed))?;

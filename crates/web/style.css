@@ -2,21 +2,21 @@
   --bg: #fafafa; --fg: #1a1a1a; --muted: #5c5c5c; --line: #8a8a8a;
   --cell: #ffffff; --answer: #e3f2fd; --given: #ececec; --focus: #0b57d0;
   --bad: #b3261e; --good: #1b6e20;
-  --cellbg: #d9dfe9; --ok: #dff3df; --box: #f6f6f6; --panel: #f1edf8; --acc: #2b59c3; --hi: #ffe27a; --glow: 43 130 255; --tilebg: #ffffffcc; --lit: #b58900;
+  --cellbg: #d9dfe9; --ok: #dff3df; --box: #f6f6f6; --panel: #f1edf8; --acc: #2b59c3; --hi: #ffe27a; --glow: 43 130 255; --tilebg: #ffffffcc; --lit: #b58900; --undone: #8e24aa;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --bg: #14161a; --fg: #ececec; --muted: #a8a8a8; --line: #6e6e6e;
     --cell: #1d2026; --answer: #1c3350; --given: #2a2d33; --focus: #8ab4f8;
     --bad: #f2b8b5; --good: #8fd694;
-    --cellbg: #303644; --ok: #183018; --box: #20232a; --panel: #201b27; --acc: #8aa8ff; --hi: #7a6200; --glow: 140 200 255; --tilebg: #ffffff22; --lit: #ffd54f;
+    --cellbg: #303644; --ok: #183018; --box: #20232a; --panel: #201b27; --acc: #8aa8ff; --hi: #7a6200; --glow: 140 200 255; --tilebg: #ffffff22; --lit: #ffd54f; --undone: #e0a6ff;
   }
 }
 :root[data-theme="dark"] {
     --bg: #14161a; --fg: #ececec; --muted: #a8a8a8; --line: #6e6e6e;
     --cell: #1d2026; --answer: #1c3350; --given: #2a2d33; --focus: #8ab4f8;
     --bad: #f2b8b5; --good: #8fd694;
-    --cellbg: #303644; --ok: #183018; --box: #20232a; --panel: #201b27; --acc: #8aa8ff; --hi: #7a6200; --glow: 140 200 255; --tilebg: #ffffff22; --lit: #ffd54f;
+    --cellbg: #303644; --ok: #183018; --box: #20232a; --panel: #201b27; --acc: #8aa8ff; --hi: #7a6200; --glow: 140 200 255; --tilebg: #ffffff22; --lit: #ffd54f; --undone: #e0a6ff;
 }
 * { box-sizing: border-box; }
 body { margin: 0; padding: 16px; background: var(--bg); color: var(--fg); font: 16px/1.4 system-ui, sans-serif; }
@@ -71,7 +71,6 @@ h1, h2 { margin: 0 0 8px; }
 .clue .picture, .example .picture { display: inline-flex; align-items: center; gap: 4px; }
 .clue .picture.stack, .example .picture.stack { flex-direction: column; }
 .clue .tile, .example .tile { display: inline-flex; width: 2rem; height: 2rem; align-items: center; justify-content: center; background: var(--cell); border: 1px solid var(--line); }
-.clue .tile.mid, .example .tile.mid { border: 3px solid var(--fg); }
 .clue .arrow, .example .arrow { width: 2.25rem; height: 1rem; stroke: var(--fg); fill: var(--fg); stroke-width: 2; }
 .clue .tag { font-size: 0.75rem; color: var(--muted); }
 .clue[data-used="true"] .words { text-decoration: line-through; }
@@ -202,27 +201,36 @@ form button.primary { background: var(--acc); color: var(--bg); border-color: va
 .shape { stroke-width: 1.2; }
 .cell:focus, .cand:focus { outline: 3px solid var(--focus); outline-offset: -3px; }
 
-/* The clue dock: the clues on the current page above a bar with the filters, the
-   page arrows, the fold button and undo. It stays at the bottom of the screen
-   while the board scrolls, and ends the page. The headings are for screen readers. */
+/* The clue dock: the clues on the current page with an arrow at each side, above
+   a bar with the filters and undo. It stays at the bottom of the screen while the
+   board scrolls, and ends the page. The headings are for screen readers. */
 .clue-dock { position: sticky; bottom: 0; z-index: 50; margin: 8px calc(50% - 50vw) 0; background: var(--panel); border-top: 2px solid var(--acc); }
 .clue-dock button { font: inherit; min-width: 2.75rem; min-height: 2.75rem; border-radius: 0; }
 .clue-dock button:disabled { opacity: 0.3; cursor: default; }
-.clue-dock[data-folded="true"] :is(.clue-panel, .dock-filters, .dock-note) { display: none; }
-.clue-panel { max-height: 38vh; margin: 0; padding: 4px; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 6px; }
+/* The arrows keep their space when they are not there, so the clues never move
+   under the player's finger. A swipe sideways on the clues also turns the page. */
+.clue-area { display: grid; grid-template-columns: 2.75rem minmax(0, 1fr) 2.75rem; }
+.clue-panel { grid-column: 2; grid-row: 1; max-height: 38vh; margin: 0; padding: 4px 0; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 6px; touch-action: pan-y pinch-zoom; }
+.dock-turn { grid-row: 1; padding: 0; font-size: 1.5rem; font-weight: 700; line-height: 1; background: var(--box); color: var(--fg); border: 1px solid var(--line); cursor: pointer; }
+#dock-previous { grid-column: 1; }
+#dock-next { grid-column: 3; }
 .clue-panel h2, .clue-group h3 { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip: rect(0 0 0 0); }
 .clue-group, .clue-group ul { display: contents; }
 .clue:not([data-cur]), .clue[data-hide] { display: none; }
 .dock-note { margin: 0; padding: 10px 12px 0; font-weight: 600; }
 .dock-note:empty { display: none; }
-.dock-filters { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 10px 0; font-size: 0.8rem; }
-.dock-filters button { padding: 4px 14px; background: var(--box); color: var(--fg); border: 1px solid var(--line); }
-.dock-filters button[aria-pressed="true"] { background: var(--acc); color: var(--bg); border-color: var(--acc); font-weight: 700; }
-.dock-bar { display: flex; align-items: center; gap: 8px; padding: 6px 12px; font-weight: 700; }
-.dock-bar button { padding: 4px 20px; font-size: 1.3rem; line-height: 1; background: var(--acc); color: var(--bg); border: 0; }
-.dock-bar .dock-undo, .dock-bar .dock-fold { background: var(--box); color: var(--fg); border: 1px solid var(--line); font-size: 0.95rem; }
-.dock-bar .dock-undo { padding: 4px 14px; }
-.dock-bar .dock-fold { flex: 1; }
+/* The filters read as filters: a funnel and the word, then a checkbox for each.
+   They share their lines with undo, which keeps to the right end of the last. */
+.dock-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 6px 8px; font-size: 0.8rem; }
+.dock-filters { display: contents; }
+.dock-filters-label { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; }
+.dock-filters-label svg { width: 1rem; height: 1rem; fill: currentColor; }
+.dock-bar button { padding: 4px 6px; background: var(--box); color: var(--fg); border: 1px solid var(--line); cursor: pointer; }
+.dock-filters button { display: inline-flex; align-items: center; gap: 4px; }
+.dock-filters button::before { content: "" / ""; width: 1rem; height: 1rem; border: 2px solid currentColor; font-size: 0.8rem; font-weight: 700; line-height: 0.8rem; text-align: center; }
+.dock-filters button[aria-pressed="true"] { border-color: var(--acc); }
+.dock-filters button[aria-pressed="true"]::before { content: "\2713" / ""; background: var(--acc); color: var(--bg); border-color: var(--acc); }
+.dock-bar .dock-undo { margin-left: auto; font-weight: 700; }
 /* A clue's popup opens above the card, over the dock. */
 .clue-panel .popover { position: absolute; left: 0; right: auto; top: auto; bottom: calc(100% + 4px); z-index: 70; width: max-content; }
 .clue-panel .popover .explain { flex: 0 0 auto; min-width: 2.75rem; font-weight: 700; }
@@ -231,7 +239,6 @@ form button.primary { background: var(--acc); color: var(--bg); border-color: va
 .clue { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 4px; border: 2px solid transparent; border-radius: 0; background: var(--tint, var(--cell)); }
 .clue .picture-wrap { position: relative; display: flex; flex-direction: column; align-items: center; }
 .clue .tile, .example .tile { width: 2.9rem; height: 2.9rem; border: 0; border-radius: 0; background: var(--tilebg); font-size: 1.9rem; line-height: 1; }
-.clue .tile.mid, .example .tile.mid { border: 0; box-shadow: inset 0 0 0 3px var(--acc); }
 .clue .arrow, .example .arrow { width: 2.25rem; height: 1.4rem; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 .clue .words { font-size: 0.9rem; padding: 2px 4px; max-width: 18rem; }
 .clue[data-used="true"] .clue-btn { opacity: 0.55; }
@@ -477,3 +484,12 @@ form button.help { width: 2.5rem; height: 2.5rem; min-width: 2.5rem; min-height:
   .clue-panel .stretch-arrow[data-start="true"]::before { left: 0; clip-path: polygon(0 50%, 100% 0, 100% 100%); }
   .clue-panel .stretch-arrow[data-end="true"]::after { right: 0; clip-path: polygon(100% 50%, 0 0, 0 100%); }
 }
+
+/* What the latest undo changed: a dashed ring and an undo arrow in the corner,
+   so it never relies on colour alone. It stays until the next step. */
+.cand[data-undone="true"] { position: relative; outline: 3px dashed var(--undone); outline-offset: -3px; }
+.board .row .cell[data-undone="true"]:not(:focus) { outline: 4px dashed var(--undone); outline-offset: -4px; }
+.clue[data-undone="true"] { outline: 3px dashed var(--undone); outline-offset: -1px; }
+.cand[data-undone="true"]::before, .cell[data-undone="true"]::after, .clue[data-undone="true"]::before { content: "\21B6" / ""; position: absolute; top: 0; left: 0; z-index: 2; padding: 0 2px; background: var(--undone); color: var(--bg); font-size: 1rem; font-weight: 700; line-height: 1.1; pointer-events: none; }
+
+.timer { margin: 0; font-variant-numeric: tabular-nums; }

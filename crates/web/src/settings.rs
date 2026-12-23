@@ -1,4 +1,4 @@
-//! The settings page: language, theme, sound and how clues are shown.
+//! The settings page: language, theme, sound, how clues are shown and the timer.
 
 use leptos::prelude::*;
 use zebra_core::language::Language;
@@ -66,6 +66,11 @@ pub fn SettingsScreen(
             .parse()
             .unwrap_or(next.settings.volume)
             .min(100);
+        commit(data, notice, next);
+    };
+    let toggle_timer = move |ev| {
+        let mut next = data.get_untracked();
+        next.times.enabled = event_target_checked(&ev);
         commit(data, notice, next);
     };
     let choose_clue_view = move |view: ClueView| {
@@ -137,6 +142,16 @@ pub fn SettingsScreen(
                 <button type="button" id="clue-view-words"
                     aria-pressed=move || pressed(clue_view() == ClueView::Words)
                     on:click=move |_| choose_clue_view(ClueView::Words)>{move || i18n.say("clue-view-words", &[])}</button>
+            </fieldset>
+            <fieldset>
+                <legend>{move || i18n.say("timer-label", &[])}</legend>
+                <p>
+                    <input type="checkbox" id="timer-toggle" role="switch" aria-describedby="timer-help"
+                        prop:checked=move || data.with(|d| d.times.enabled)
+                        on:change=toggle_timer />
+                    <label for="timer-toggle">{move || i18n.say("timer-toggle", &[])}</label>
+                </p>
+                <p class="help" id="timer-help">{move || i18n.say("timer-help", &[])}</p>
             </fieldset>
         </main>
     }

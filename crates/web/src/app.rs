@@ -16,7 +16,7 @@ use zebra_core::params::Params;
 use zebra_core::play::{Action, CellContent, CellId, Failure, Outcome, Play, Status};
 use zebra_core::tiles::{builtin, draw_families, Family, Name};
 
-use zebra_data::{record, ClueView, GameResult, PlayerData};
+use zebra_data::{record, record_time, time_key, ClueView, GameResult, PlayerData};
 
 use crate::art::art_view;
 use crate::clue_dock::ClueDock;
@@ -27,16 +27,16 @@ use crate::dom::{focus_id, focus_soon, is_portrait};
 use crate::feedback::Feedback;
 use crate::game;
 use crate::game::{
-    candidate_id, cell_id, cell_state, parse_id, step_cell, tile_status, Focused, TileStatus,
+    candidate_id, cell_id, cell_state, parse_id, step_cell, tile_status, Focused, Step, TileStatus,
 };
 use crate::i18n::{initial_language, I18n, Texts};
-use crate::pager::Pager;
 use crate::settings::SettingsScreen;
 use crate::setup_screen::SetupScreen;
 use crate::sound::{self, Cue};
 use crate::storage::{self, commit, Notice};
 use crate::teach::{Topic, NOTE_BOARD, NOTE_WARNING};
 use crate::teach_view::{Explainer, HelpPage, Note};
+use crate::timer::{self, clock};
 use crate::toast::{Toaster, Toasts};
 use crate::toolbar::{apply_to_document, Screen, TopBar};
 
@@ -183,7 +183,7 @@ pub fn App() -> impl IntoView {
         view! { <SetupScreen i18n data notice help=open /> }.into_any()
     } else {
         match setup(&enabled) {
-            Ok(setup) => view! { <Game setup i18n data notice open /> }.into_any(),
+            Ok(setup) => view! { <Game setup i18n data notice open screen /> }.into_any(),
             Err(e) => view! { <p role="alert">{e}</p> }.into_any(),
         }
     };
@@ -234,13 +234,14 @@ fn Game(
     data: RwSignal<PlayerData>,
     notice: RwSignal<Option<Notice>>,
     open: RwSignal<Option<Topic>>,
+    screen: RwSignal<Screen>,
 ) -> impl IntoView {
     let Setup {
         config,
         play,
         families,
     } = setup;
-    // Progress is saved per puzzle: marks as used, and the moves made.
+    // Progress is saved per puzzle: clues hidden, and the steps taken.
     let puzzle_id = StoredValue::new(format!(
         "{}x{}/{}/v{}/{}",
         config.categories,
@@ -249,28 +250,35 @@ fn Game(
         zebra_core::params::GENERATOR_VERSION,
         seed_hex(&config.seed)
     ));
-    // The moves made so far are saved, and replayed on a reload of the same
+    // The steps taken so far (moves, and clues hidden or shown) are saved, and replayed on a reload of the same
     // puzzle. Saved text is untrusted: anything the core refuses starts fresh.
     let start = StoredValue::new(play.clone());
-    let (play, moves, restored) = {
+    let (play, steps, restored) = {
         let saved = puzzle_id
             .with_value(|id| storage::load_moves(id))
-            .and_then(|text| game::decode_moves(&text))
-            .and_then(|moves| game::replay(&play, &moves).map(|(p, last)| (p, moves, last)));
+            .and_then(|text| game::decode_steps(&text))
+            .and_then(|steps| game::replay(&play, &steps).map(|(p, last)| (p, steps, last)));
         match saved {
-            Some((p, moves, last)) => (p, moves, last),
+            Some((p, steps, last)) => (p, steps, last),
             None => (play, Vec::new(), None),
         }
     };
     let finished_on_load = play.status() != Status::InProgress;
-    let moves = StoredValue::new(moves);
+    let steps = StoredValue::new(steps);
+    let save_steps = move || {
+        let text: String = steps.with_value(|s| s.iter().map(|&s| game::encode_step(s)).collect());
+        puzzle_id.with_value(|id| storage::save_moves(id, &text));
+    };
     let play = RwSignal::new(play);
-    // Whether there is a move to take back: some move made, and the puzzle still open.
+    // Whether there is a step to take back: some step taken, and the puzzle still open.
     let can_undo = RwSignal::new(
         play.with_untracked(|p| p.status() == Status::InProgress)
-            && moves.with_value(|m| !m.is_empty()),
+            && steps.with_value(|s| !s.is_empty()),
     );
-    let pager = RwSignal::new(Pager::default());
+    // What the latest undo took back, marked on the page until the next step.
+    let undone = RwSignal::new(Vec::<Step>::new());
+    // A clue to bring onto the page of the clue area.
+    let reveal = RwSignal::new(None::<usize>);
     let families = StoredValue::new(families);
     let view = Memo::new(move |_| play.get().view());
     let cursor = RwSignal::new((0usize, 0usize));
@@ -291,6 +299,20 @@ fn Game(
             sound::play(which, volume);
         }
     };
+    let on_screen = Memo::new(move |_| screen.get() == Screen::Play);
+    let elapsed = timer::track(
+        puzzle_id.get_value(),
+        Memo::new(move |_| data.with(|d| d.times.enabled)),
+        move || steps.with_value(|s| !s.is_empty()),
+        Memo::new(move |_| on_screen.get() && view.with(|v| v.status == Status::InProgress)),
+    );
+    // The kind of puzzle its time is averaged with.
+    let kind_of_puzzle = StoredValue::new(time_key(
+        config.categories,
+        config.positions,
+        config.open,
+        config.failure,
+    ));
     // A finished puzzle is recorded once. Abandoning records nothing.
     // A puzzle restored as finished was recorded when it finished.
     let recorded = StoredValue::new(finished_on_load);
@@ -314,6 +336,13 @@ fn Game(
             config.failure,
             result,
         );
+        // Only a solved puzzle has a time worth averaging: a loss can come at once.
+        let next = match (status, elapsed.get_untracked()) {
+            (Status::Won, Some(seconds)) => {
+                kind_of_puzzle.with_value(|key| record_time(&next, key, seconds))
+            }
+            _ => next,
+        };
         commit(data, notice, next);
     });
     let clues_used = RwSignal::new(storage::load_marks(
@@ -325,8 +354,14 @@ fn Game(
     });
     // Only a warning marks a clue. A lost puzzle marks the failing cell instead.
     let broken = RwSignal::new(None::<usize>);
+    let last_move = steps.with_value(|s| {
+        s.iter().rev().find_map(|&step| match step {
+            Step::Move(action) => Some(action),
+            Step::Clue { .. } => None,
+        })
+    });
     // The move that lost the puzzle: its cell, and the tile for a hide.
-    let failed = RwSignal::new(match (restored, moves.with_value(|m| m.last().copied())) {
+    let failed = RwSignal::new(match (restored, last_move) {
         (Some(Outcome::Lost { .. }), Some(action)) => lost_at(action),
         _ => None,
     });
@@ -440,32 +475,98 @@ fn Game(
         }
     };
 
-    // Takes back the player's latest move, and the moves the game made for them
-    // because of it, by replaying the rest from the start. Repeating it goes
-    // back to the beginning. A finished puzzle has been recorded, so it stays.
+    // Marks a clue as hidden or not. A hidden clue is out of play, so it stops
+    // lighting the board.
+    let mark_clue = move |index: usize, hidden: bool| {
+        if hidden && highlight.get_untracked() == Some(index) {
+            highlight.set(None);
+        }
+        clues_used.update(|marks| {
+            if let Some(mark) = marks.get_mut(index) {
+                *mark = hidden;
+            }
+        });
+    };
+    let toggle_clue = move |index: usize| {
+        let Ok(step_index) = u8::try_from(index) else {
+            tracing::error!(index, "more clues than a step can name");
+            return;
+        };
+        let hidden = !clues_used.with_untracked(|m| m.get(index).copied().unwrap_or(false));
+        mark_clue(index, hidden);
+        steps.update_value(|s| {
+            s.push(Step::Clue {
+                index: step_index,
+                hidden,
+            });
+        });
+        save_steps();
+        undone.set(Vec::new());
+        can_undo.set(play.with_untracked(|p| p.status() == Status::InProgress));
+    };
+    let describe_step = move |step: Step| -> String {
+        match step {
+            Step::Move(action) => describe(action),
+            Step::Clue { index, hidden } => {
+                let sentence = clue_table.with_value(|t| {
+                    t.iter()
+                        .find(|(n, _)| *n == usize::from(index))
+                        .map(|(_, clue)| clue_sentence(clue))
+                        .unwrap_or_default()
+                });
+                let id = if hidden {
+                    "announce-clue-hidden"
+                } else {
+                    "announce-clue-shown"
+                };
+                say(id, &[("clue", &sentence)])
+            }
+        }
+    };
+
+    // Takes back the player's latest step: a clue hidden or shown, or a move
+    // together with the moves the game made because of it. The board is rebuilt
+    // by replaying the rest from the start. Repeating it goes back to the
+    // beginning. A finished puzzle has been recorded, so it stays.
     let undo = move || {
         if play.with_untracked(Play::status) != Status::InProgress {
             return;
         }
-        let Some(kept) = moves.with_value(|m| start.with_value(|s| game::without_last_move(s, m)))
+        let Some((kept, dropped)) =
+            steps.with_value(|s| start.with_value(|p| game::split_last_step(p, s)))
         else {
             return;
         };
-        let Some((back, _)) = start.with_value(|s| game::replay(s, &kept)) else {
-            tracing::warn!("could not replay the moves left after an undo");
+        let Some(&own) = dropped.first() else {
             return;
         };
-        let text: String = kept.iter().map(|&a| game::encode_move(a)).collect();
-        puzzle_id.with_value(|id| storage::save_moves(id, &text));
+        match own {
+            Step::Clue { index, hidden } => {
+                mark_clue(usize::from(index), !hidden);
+                reveal.set(Some(usize::from(index)));
+            }
+            Step::Move(_) => {
+                let Some((back, _)) = start.with_value(|p| game::replay(p, &kept)) else {
+                    tracing::warn!("could not replay the moves left after an undo");
+                    return;
+                };
+                play.set(back);
+                broken.set(None);
+                failed.set(None);
+                highlight.set(None);
+            }
+        }
         can_undo.set(!kept.is_empty());
-        moves.set_value(kept);
-        play.set(back);
-        broken.set(None);
-        failed.set(None);
-        highlight.set(None);
+        steps.set_value(kept);
+        save_steps();
+        undone.set(dropped);
         popover.set(None);
         clue_pop.set(None);
-        announce(say("announce-undone", &[]));
+        // Shown as well as announced: what changed can be anywhere on the page.
+        show(
+            say("announce-undone", &[("what", &describe_step(own))]),
+            false,
+        );
     };
 
     let apply_one = move |action: Action, auto: bool| -> Outcome {
@@ -475,10 +576,8 @@ fn Game(
             outcome,
             Outcome::Applied | Outcome::Won | Outcome::Lost { .. }
         ) {
-            moves.update_value(|m| m.push(action));
-            let text: String =
-                moves.with_value(|m| m.iter().map(|&a| game::encode_move(a)).collect());
-            puzzle_id.with_value(|id| storage::save_moves(id, &text));
+            steps.update_value(|s| s.push(Step::Move(action)));
+            save_steps();
             can_undo.set(play.with_untracked(|p| p.status() == Status::InProgress));
         }
         match outcome {
@@ -534,6 +633,7 @@ fn Game(
     // a cell: resetting a cell or restoring a tile is the player backing out,
     // and answering the cell again at once would undo the reset.
     let apply = move |action: Action| {
+        undone.set(Vec::new());
         let mut outcome = apply_one(action, false);
         if matches!(action, Action::Clear { .. } | Action::Restore { .. }) {
             return;
@@ -712,6 +812,12 @@ fn Game(
         .collect();
     let dock_clues: Vec<(usize, clues::Kind)> =
         clue_items.iter().map(|i| (i.index, i.kind)).collect();
+    let undone_clue = Signal::derive(move || {
+        undone.with(|dropped| match dropped.first() {
+            Some(Step::Clue { index, .. }) => Some(usize::from(*index)),
+            _ => None,
+        })
+    });
     let say_plain = move |id: &str| say(id, &[]);
 
     let cell = move |r: usize, c: usize| {
@@ -774,6 +880,7 @@ fn Game(
                         data-status=move || status().attr()
                         data-lit=move || bool_attr(lit(&|c| clues::mentions(c, small(r), small(t))))
                         data-failed=move || bool_attr(failed.get() == Some((r, c, Some(t))))
+                        data-undone=move || bool_attr(undone.with(|u| game::undone_at(u, r, c, Some(t))))
                         aria-label=label
                         aria-disabled=move || if status() == TileStatus::RuledOut { "true" } else { "false" }
                         on:click=move |_| {
@@ -810,6 +917,7 @@ fn Game(
                 data-state=move || cell_at(r, c).map_or("open", |cv| cell_state(&cv))
                 data-lit=move || bool_attr(lit(&|cl| clues::open_cell(cl) == Some((small(r), small(c)))))
                 data-failed=move || bool_attr(failed.get().is_some_and(|(fr, fc, _)| fr == r && fc == c))
+                data-undone=move || bool_attr(undone.with(|u| game::undone_at(u, r, c, None)))
                 data-glow=move || game::reach(hover.get(), r, c).to_string()
                 data-band=move || game::band(hover.get(), r, c)
                 on:focusin=move |_| cursor.set((r, c))
@@ -898,6 +1006,18 @@ fn Game(
         Status::Won => say("won", &[]),
         Status::Lost => say("lost", &[]),
     };
+    let time_text = move || {
+        let time = clock(u64::from(elapsed.get().unwrap_or(0)));
+        say("timer-value", &[("time", &time)])
+    };
+    // The average waits for the win, so it is never something to race against.
+    let average_text = move || {
+        let won = view.with(|v| v.status == Status::Won);
+        data.with(|d| kind_of_puzzle.with_value(|key| d.times.by_kind.get(key).copied()))
+            .filter(|_| won)
+            .and_then(|tally| tally.average())
+            .map(|average| say("timer-average", &[("time", &clock(average))]))
+    };
     let status_class = move || match view.with(|v| v.status) {
         Status::InProgress => "",
         Status::Won => "status-won",
@@ -919,6 +1039,9 @@ fn Game(
                 {move || notice.get().map(|n| say(n.message(), &[]))}
             </p>
             <p class=status_class>{status_text}</p>
+            <Show when=move || elapsed.with(Option::is_some)>
+                <p class="timer"><span role="timer">{time_text}</span>" "{average_text}</p>
+            </Show>
             <Note id=NOTE_BOARD message="note-first-board" show=Signal::derive(|| true) data notice i18n />
             <Note id=NOTE_WARNING message="note-first-warning" show=warned.into() data notice i18n />
             <div class="board-wrap">
@@ -931,13 +1054,9 @@ fn Game(
             <div class="announcer" role="log" aria-live="polite" aria-relevant="additions">
                 <For each=move || log.get() key=|(i, _)| *i children=|(_, m)| view! { <p>{m}</p> } />
             </div>
-            <div class="clue-dock" data-folded=move || pager.with(Pager::folded).to_string()>
-                <section class="clue-panel">
-                <h2>{move || say("clues-heading", &[])}</h2>
-                <clues::Panel items=clue_items mode=clue_mode used=clues_used broken highlight popup=clue_pop say=say_plain open />
-                </section>
-                <ClueDock clues=dock_clues pager used=clues_used mode=clue_mode can_undo=can_undo.into() on_undo=Callback::new(move |()| undo()) i18n />
-            </div>
+            <ClueDock clues=dock_clues used=clues_used mode=clue_mode on_screen popup=clue_pop reveal can_undo=can_undo.into() on_undo=Callback::new(move |()| undo()) i18n>
+                <clues::Panel items=clue_items mode=clue_mode used=clues_used broken highlight popup=clue_pop undone=undone_clue on_toggle=Callback::new(toggle_clue) say=say_plain open />
+            </ClueDock>
         </main>
     }
 }

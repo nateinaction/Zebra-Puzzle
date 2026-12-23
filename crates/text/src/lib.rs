@@ -689,6 +689,11 @@ mod tests {
             "needed",
             "available",
             "topic",
+            "what",
+            "time",
+            "average",
+            "total",
+            "timed",
         ];
         let args: Vec<(&str, &str)> = names.iter().map(|&n| (n, "x")).collect();
         let ids: Vec<&str> = super::ENGLISH

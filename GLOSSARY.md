@@ -90,5 +90,12 @@ _Avoid_: Error, penalty
 The failure setting that checks nothing during play, so wrong tiles can be fixed until the board is full.
 _Avoid_: Silent, no-feedback mode
 
+**Timer**:
+An optional count of the time a puzzle has been in play. It is off until the player turns it on.
+_Avoid_: Clock, stopwatch
+
+**Play time**:
+How long the player spent on a solved puzzle, averaged over puzzles with the same board size, open clue count and failure setting.
+
 **Zen mode**:
-The first release's way of playing: no timer and no score, only a win or a loss, with running totals of each.
+The default way of playing: no timer and no score, only a win or a loss, with running totals of each.

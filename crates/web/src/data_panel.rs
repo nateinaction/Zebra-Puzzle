@@ -8,6 +8,7 @@ use zebra_data::{all_tile_sets, from_json, preview, to_json, DataError, PlayerDa
 use crate::dom::focus_soon;
 use crate::i18n::I18n;
 use crate::storage::{commit, erase, Notice};
+use crate::timer::clock;
 use crate::toolbar::Screen;
 
 /// A `data:` address that downloads `json`, percent-encoded.
@@ -95,6 +96,35 @@ pub fn DataPanel(
         view! { <ul id="totals">{items}</ul> }.into_any()
     };
 
+    // One line per kind of puzzle. Shown only while the timer is on: a feature
+    // that is off is not shown at all (ADR 0003).
+    let times = move || {
+        let rows = data.with(|d| d.times.by_kind.clone());
+        if rows.is_empty() {
+            return view! { <p>{say("data-times-empty", &[])}</p> }.into_any();
+        }
+        let items = rows
+            .iter()
+            .map(|(kind, t)| {
+                let line = say(
+                    "data-times-row",
+                    &[
+                        ("kind", kind),
+                        ("average", &clock(t.average().unwrap_or(0))),
+                        ("count", &t.solved.to_string()),
+                        ("total", &clock(t.seconds)),
+                    ],
+                );
+                view! { <li>{line}</li> }
+            })
+            .collect_view();
+        view! {
+            <p class="help">{say("data-times-note", &[])}</p>
+            <ul id="times">{items}</ul>
+        }
+        .into_any()
+    };
+
     let tile_set_boxes = builtin()
         .into_iter()
         .map(|set| {
@@ -140,6 +170,7 @@ pub fn DataPanel(
                         ("sizes", &p.sizes.to_string()),
                         ("sets", &p.tile_sets.to_string()),
                         ("tips", &p.tips.to_string()),
+                        ("timed", &p.timed.to_string()),
                     ],
                 ));
                 pending.set(Some(parsed));
@@ -192,6 +223,10 @@ pub fn DataPanel(
             <p>{move || say("data-local-only", &[])}</p>
             <h3>{move || say("data-totals", &[])}</h3>
             {totals}
+            <Show when=move || data.with(|d| d.times.enabled)>
+                <h3>{move || say("data-times", &[])}</h3>
+                {times}
+            </Show>
             <h3>{move || say("data-difficulty", &[])}</h3>
             <p>
                 <input type="checkbox" id="frozen"

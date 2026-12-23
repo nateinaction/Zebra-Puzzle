@@ -33,6 +33,7 @@ style, a marker or a mark, not a color), **Color** or tone (never the only one),
 | Crossed out | Text (the word "used"; the clue popup button reads "Uncross"), Shape (a line through), Color (dimmed) |
 | Highlighted | Text (the clue popup button reads "Remove highlight"), Shape (a ring on the card and a ring and fill on its tiles on the board), Color (yellow fill) |
 | Popup open | Text (the popup is a dialog named by the clue's sentence), `aria-expanded` on the card |
+| Changed by the latest undo (also a candidate or an answered cell) | Text (a notification says what was undone), Announcement (the same words), Shape (a dashed ring and a ↶ mark in the corner), Color (purple) |
 | Named by a warning or a loss | Text (the word "broken"), Shape (thick dashed border), Announcement (the warning names the clue), Color (red outline) |
 
 ## Outcomes and feedback
@@ -52,6 +53,8 @@ style, a marker or a mark, not a color), **Color** or tone (never the only one),
 |---|---|
 | Focus | Shape (a 3 px outline), the browser's own focus order, Announcement where the page moves focus |
 | Pressed toggle (language, clue view, sound) | Text (the label), `aria-pressed` or `aria-checked`, Shape/Color (filled when on) |
+| Clue filter | Text (the label, beside the word "Filters"), `aria-pressed`, Shape (a checkbox, ticked when on) |
+| Page arrow of the clues | Text (accessible name), Shape (an arrow; it is there only when there is a page that way) |
 | Disabled | `disabled` or `aria-disabled`, Shape (dimmed with the same label) |
 
 ## Sound cues

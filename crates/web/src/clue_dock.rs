@@ -1,4 +1,5 @@
-//! The bar under the clues: filters by kind, paging, a fold button and undo.
+//! The clue area and the bar under it: the clues a page at a time, with arrows
+//! at its sides and swipes to turn the page, then the filters and undo.
 //!
 //! The clue area shows as many clues as fit, a page at a time. Which clues
 //! pass the filters and where the page starts is the [`Pager`]; how many fit
@@ -8,8 +9,13 @@ use leptos::ev;
 use leptos::prelude::*;
 
 use crate::clues::{listed, Kind, Mode, ORDER};
+use crate::dom::focus_soon;
 use crate::i18n::I18n;
-use crate::pager::Pager;
+use crate::pager::{swipe, Pager, Turn};
+
+/// The element ids of the arrows.
+const PREVIOUS: &str = "dock-previous";
+const NEXT: &str = "dock-next";
 
 /// Sets or clears a flag attribute on an element. A refused attribute leaves
 /// the clue as it was, so it is only logged.
@@ -63,14 +69,43 @@ fn fit_page(all: &[usize], passing: &[usize], start: usize) -> usize {
     shown
 }
 
-/// The clues that pass the filters, and how many of them are on the page, kept
-/// up to date as the filters, the crossed-out clues and the window change.
+/// What the page on show turned out to hold, once measured.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Page {
+    /// How many clues are on it.
+    shown: usize,
+    /// Whether there is a page before it.
+    before: bool,
+    /// Whether there is a page after it.
+    after: bool,
+}
+
+/// The page that holds the clue at `target` among those passing, found by
+/// laying the pages out from the first. Each page holds at least one clue, so
+/// the number of clues bounds the loop.
+fn page_with(all: &[usize], passing: &[usize], target: usize, from: &Pager) -> Pager {
+    let mut pager = from.at_first_page();
+    for _ in passing {
+        let shown = fit_page(all, passing, pager.start());
+        if target < pager.start() + shown {
+            break;
+        }
+        pager = pager.forward(shown);
+    }
+    pager
+}
+
+/// The clues that pass the filters, and what the page holds, kept up to date as
+/// the filters, the hidden clues and the window change. A clue put in `reveal`
+/// is brought onto the page if it passes the filters.
 fn track_page(
     clues: &[(usize, Kind)],
     pager: RwSignal<Pager>,
     used: RwSignal<Vec<bool>>,
+    reveal: RwSignal<Option<usize>>,
     mode: Signal<Mode>,
-) -> (Memo<Vec<usize>>, RwSignal<usize>) {
+    on_screen: Memo<bool>,
+) -> (Memo<Vec<usize>>, RwSignal<Page>) {
     let all: Vec<usize> = clues.iter().map(|(index, _)| *index).collect();
     let clues = clues.to_vec();
     let passing = Memo::new(move |_| {
@@ -85,7 +120,7 @@ fn track_page(
                 .collect::<Vec<_>>()
         })
     });
-    let shown = RwSignal::new(0usize);
+    let page = RwSignal::new(Page::default());
     // Bumped when the window changes size or turns, which changes how many fit.
     let resized = RwSignal::new(0u32);
     let on_resize = window_event_listener(ev::resize, move |_| {
@@ -95,7 +130,13 @@ fn track_page(
     Effect::new(move |_| {
         let list = passing.get();
         let current = pager.get();
+        let wanted = reveal.get();
         let _ = (mode.get(), resized.get());
+        // Behind the settings the clues have no size, and every one would seem to
+        // fit. This runs again when the puzzle is back.
+        if !on_screen.get() {
+            return;
+        }
         let kept = current.within(list.len());
         if kept != current {
             // The list got shorter than the page; start again, which runs this again.
@@ -105,11 +146,53 @@ fn track_page(
         let all = all.clone();
         // Measured after the page has caught up with the change.
         set_timeout(
-            move || shown.set(fit_page(&all, &list, current.start())),
+            move || {
+                let shown = fit_page(&all, &list, current.start());
+                let next = Page {
+                    shown,
+                    before: current.can_go_back(),
+                    after: current.can_go_forward(shown, list.len()),
+                };
+                // Asked before the arrow goes, since it takes focus with it.
+                let arrow = arrow_to_focus(next);
+                page.set(next);
+                if let Some(id) = arrow {
+                    focus_soon(id.to_string());
+                }
+                let Some(clue) = wanted else { return };
+                reveal.set(None);
+                let on_page = current.start()..current.start() + shown;
+                if let Some(at) = list.iter().position(|&index| index == clue) {
+                    if !on_page.contains(&at) {
+                        pager.set(page_with(&all, &list, at, &current));
+                    }
+                }
+            },
             std::time::Duration::from_millis(0),
         );
     });
-    (passing, shown)
+    (passing, page)
+}
+
+/// Whether the element with this id has focus.
+fn has_focus(id: &str) -> bool {
+    web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.active_element())
+        .is_some_and(|e| e.id() == id)
+}
+
+/// An arrow goes away at the end of the pages. If it has focus now, this is the
+/// other arrow, where focus should go once `next` is on show, so a keyboard
+/// player is not sent back to the top.
+fn arrow_to_focus(next: Page) -> Option<&'static str> {
+    if !next.after && next.before && has_focus(NEXT) {
+        Some(PREVIOUS)
+    } else if !next.before && next.after && has_focus(PREVIOUS) {
+        Some(NEXT)
+    } else {
+        None
+    }
 }
 
 /// A button's disabled state as a plain attribute value.
@@ -121,58 +204,9 @@ const fn off(disabled: bool) -> Option<&'static str> {
     }
 }
 
-/// The filter chips, the page arrows, the fold button and undo.
-///
-/// `clues` is every listed clue: its index and kind.
-#[component]
-#[allow(
-    clippy::needless_pass_by_value,
-    clippy::must_use_candidate,
-    reason = "component props are taken by value, and the macro generates this signature"
-)]
-pub fn ClueDock(
-    /// Every clue in the clue area: its index and kind.
-    clues: Vec<(usize, Kind)>,
-    /// Filters and place, shared with the clue area so it can fold.
-    pager: RwSignal<Pager>,
-    /// Which clues the player has crossed out.
-    used: RwSignal<Vec<bool>>,
-    /// Pictures or words, which change how many clues fit.
-    mode: Signal<Mode>,
-    /// Whether there is a move to take back.
-    can_undo: Signal<bool>,
-    /// Takes back the latest move.
-    on_undo: Callback<()>,
-    /// The language in force.
-    i18n: I18n,
-) -> impl IntoView {
-    // The pages follow the clues as they are shown: only the listed kinds, grouped
-    // by kind. The sort is stable, so each group keeps its own order.
-    let mut clues = clues;
-    clues.retain(|(_, kind)| listed(*kind));
-    clues.sort_by_key(|(_, kind)| ORDER.iter().position(|k| k == kind));
-    let kinds: Vec<Kind> = ORDER
-        .iter()
-        .copied()
-        .filter(|kind| clues.iter().any(|(_, k)| k == kind))
-        .collect();
+/// The filters: a label, a toggle per kind of clue, and one for hidden clues.
+fn filters(kinds: Vec<Kind>, pager: RwSignal<Pager>, i18n: I18n) -> impl IntoView {
     let say = move |id: &str| i18n.say(id, &[]);
-    let (passing, shown) = track_page(&clues, pager, used, mode);
-
-    let note = move || {
-        let none_pass = passing.with(Vec::is_empty);
-        if !none_pass {
-            return String::new();
-        }
-        let every_one_crossed_out = used.with(|marks| marks.iter().all(|m| *m));
-        say(
-            if every_one_crossed_out && !pager.with(Pager::shows_hidden) {
-                "dock-all-hidden"
-            } else {
-                "dock-none-match"
-            },
-        )
-    };
     let chips = kinds
         .into_iter()
         .map(|kind| {
@@ -185,47 +219,155 @@ pub fn ClueDock(
             }
         })
         .collect_view();
-    let can_back = move || pager.with(Pager::can_go_back);
-    let can_forward = move || pager.with(|p| p.can_go_forward(shown.get(), passing.with(Vec::len)));
-
     view! {
-        <p class="dock-note" role="status">{note}</p>
-        <div class="dock-filters" role="group" aria-label=move || say("dock-filters")>
+        <div class="dock-filters" role="group" aria-labelledby="dock-filters-label">
+            <span class="dock-filters-label" id="dock-filters-label">
+                <svg viewBox="0 0 16 16" aria-hidden="true"><polygon points="1,2 15,2 10,8 10,14 6,12 6,8" /></svg>
+                {move || say("dock-filters")}
+            </span>
             {chips}
             <button type="button"
                 aria-pressed=move || pager.with(Pager::shows_hidden).to_string()
                 on:click=move |_| pager.update(|p| *p = p.toggled_hidden())>
-                {move || say("dock-show-hidden")}
+                {move || say("dock-hidden-clues")}
             </button>
         </div>
-        <div class="dock-bar">
-            <button type="button" class="dock-undo"
-                disabled=move || off(!can_undo.get())
-                aria-label=move || say("dock-undo-label")
-                on:click=move |_| on_undo.run(())>
-                {move || format!("\u{21B6} {}", say("dock-undo"))}
-            </button>
-            <button type="button"
-                disabled=move || off(!can_back())
-                aria-label=move || say("dock-previous")
-                on:click=move |_| pager.update(|p| *p = p.back())>
-                "\u{2190}"
-            </button>
-            <button type="button" class="dock-fold"
-                aria-expanded=move || (!pager.with(Pager::folded)).to_string()
-                on:click=move |_| pager.update(|p| *p = p.toggled_fold())>
-                {move || if pager.with(Pager::folded) {
-                    format!("{} \u{25B4}", say("dock-show"))
-                } else {
-                    format!("{} \u{25BE}", say("dock-hide"))
-                }}
-            </button>
-            <button type="button"
-                disabled=move || off(!can_forward())
-                aria-label=move || say("dock-next")
-                on:click=move |_| pager.update(|p| *p = p.forward(shown.get_untracked()))>
-                "\u{2192}"
-            </button>
+    }
+}
+
+/// The clue area with its page arrows, the filters and undo.
+///
+/// `clues` is every listed clue: its index and kind.
+#[component]
+#[allow(
+    clippy::needless_pass_by_value,
+    clippy::must_use_candidate,
+    reason = "component props are taken by value, and the macro generates this signature"
+)]
+pub fn ClueDock(
+    /// Every clue in the clue area: its index and kind.
+    clues: Vec<(usize, Kind)>,
+    /// Which clues the player has crossed out.
+    used: RwSignal<Vec<bool>>,
+    /// Pictures or words, which change how many clues fit.
+    mode: Signal<Mode>,
+    /// Whether the puzzle is showing, rather than the settings or another page.
+    on_screen: Memo<bool>,
+    /// The clue whose popup is open; turning the page closes it.
+    popup: RwSignal<Option<usize>>,
+    /// A clue to bring onto the page; cleared once done.
+    reveal: RwSignal<Option<usize>>,
+    /// Whether there is a move to take back.
+    can_undo: Signal<bool>,
+    /// Takes back the latest move.
+    on_undo: Callback<()>,
+    /// The language in force.
+    i18n: I18n,
+    /// The clue cards.
+    children: Children,
+) -> impl IntoView {
+    // The pages follow the clues as they are shown: only the listed kinds, grouped
+    // by kind. The sort is stable, so each group keeps its own order.
+    let mut clues = clues;
+    clues.retain(|(_, kind)| listed(*kind));
+    clues.sort_by_key(|(_, kind)| ORDER.iter().position(|k| k == kind));
+    let kinds: Vec<Kind> = ORDER
+        .iter()
+        .copied()
+        .filter(|kind| clues.iter().any(|(_, k)| k == kind))
+        .collect();
+    let say = move |id: &str| i18n.say(id, &[]);
+    let pager = RwSignal::new(Pager::default());
+    let (passing, page) = track_page(&clues, pager, used, reveal, mode, on_screen);
+    let listed_clues = StoredValue::new(
+        clues
+            .iter()
+            .map(|(index, _)| *index)
+            .collect::<Vec<usize>>(),
+    );
+    Effect::new(move |_| {
+        pager.track();
+        popup.set(None);
+    });
+    let turn = move |to: Turn| {
+        let now = page.get_untracked();
+        match to {
+            Turn::Previous if now.before => pager.update(|p| *p = p.back()),
+            Turn::Next if now.after => pager.update(|p| *p = p.forward(now.shown)),
+            Turn::Previous | Turn::Next => {}
+        }
+    };
+    // Where a finger went down on the clues, to measure the drag at release. A
+    // mouse has the arrows, and a drag that scrolls the page is cancelled.
+    let touch = StoredValue::new(None::<(i32, i32)>);
+    let on_down = move |ev: web_sys::PointerEvent| {
+        let finger = ev.pointer_type() != "mouse";
+        touch.set_value(finger.then(|| (ev.client_x(), ev.client_y())));
+    };
+    let on_up = move |ev: web_sys::PointerEvent| {
+        let Some((x, y)) = touch.get_value() else {
+            return;
+        };
+        touch.set_value(None);
+        let (dx, dy) = (
+            ev.client_x().saturating_sub(x),
+            ev.client_y().saturating_sub(y),
+        );
+        if let Some(to) = swipe(dx, dy) {
+            turn(to);
+        }
+    };
+
+    let note = move || {
+        let none_pass = passing.with(Vec::is_empty);
+        if !none_pass {
+            return String::new();
+        }
+        let every_one_crossed_out = used.with(|marks| {
+            listed_clues.with_value(|all| all.iter().all(|&i| marks.get(i) == Some(&true)))
+        });
+        say(
+            if every_one_crossed_out && !pager.with(Pager::shows_hidden) {
+                "dock-all-hidden"
+            } else {
+                "dock-none-match"
+            },
+        )
+    };
+
+    view! {
+        <div class="clue-dock">
+            <div class="clue-area">
+                <button type="button" class="dock-turn" id=PREVIOUS
+                    hidden=move || !page.get().before
+                    aria-label=move || say("dock-previous")
+                    on:click=move |_| turn(Turn::Previous)>
+                    "\u{2190}"
+                </button>
+                <section class="clue-panel"
+                    on:pointerdown=on_down
+                    on:pointerup=on_up
+                    on:pointercancel=move |_| touch.set_value(None)>
+                    <h2>{move || say("clues-heading")}</h2>
+                    {children()}
+                </section>
+                <button type="button" class="dock-turn" id=NEXT
+                    hidden=move || !page.get().after
+                    aria-label=move || say("dock-next")
+                    on:click=move |_| turn(Turn::Next)>
+                    "\u{2192}"
+                </button>
+            </div>
+            <p class="dock-note" role="status">{note}</p>
+            <div class="dock-bar">
+                {filters(kinds, pager, i18n)}
+                <button type="button" class="dock-undo"
+                    disabled=move || off(!can_undo.get())
+                    aria-label=move || say("dock-undo-label")
+                    on:click=move |_| on_undo.run(())>
+                    {move || format!("\u{21B6} {}", say("dock-undo"))}
+                </button>
+            </div>
         </div>
     }
 }

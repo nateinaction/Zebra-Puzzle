@@ -190,80 +190,131 @@ pub fn encode_move(action: Action) -> String {
     )
 }
 
-/// Moves written by [`encode_move`], or `None` if the text is not exactly that.
+/// One thing the player can take back: a move on the board, or a clue hidden or
+/// shown. The board itself knows nothing of clue marks, so they are kept beside
+/// its moves, in the order things happened.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step {
+    /// A move on the board.
+    Move(Action),
+    /// The clue with this index was hidden (`true`) or shown again.
+    Clue {
+        /// Index in the puzzle's clue list.
+        index: u8,
+        /// Whether the step hid it.
+        hidden: bool,
+    },
+}
+
+/// A step as four characters: a move as [`encode_move`] writes it, or `K`
+/// (clue hidden) or `S` (clue shown) and the clue's index as three digits.
 #[must_use]
-pub fn decode_moves(text: &str) -> Option<Vec<Action>> {
+pub fn encode_step(step: Step) -> String {
+    match step {
+        Step::Move(action) => encode_move(action),
+        Step::Clue { index, hidden } => {
+            format!("{}{index:03}", if hidden { 'K' } else { 'S' })
+        }
+    }
+}
+
+fn decode_step(word: [char; 4]) -> Option<Step> {
+    let [kind, a, b, c] = word;
+    if matches!(kind, 'K' | 'S') {
+        let index = [a, b, c].iter().collect::<String>().parse().ok()?;
+        return Some(Step::Clue {
+            index,
+            hidden: kind == 'K',
+        });
+    }
+    let digit = |c: char| c.to_digit(36).and_then(|d| u8::try_from(d).ok());
+    let cell = CellId {
+        category: digit(a)?,
+        position: digit(b)?,
+    };
+    let tile = digit(c)?;
+    match kind {
+        'C' => Some(Step::Move(Action::Choose { cell, tile })),
+        'H' => Some(Step::Move(Action::Hide { cell, tile })),
+        'R' => Some(Step::Move(Action::Restore { cell, tile })),
+        'X' => Some(Step::Move(Action::Clear { cell })),
+        _ => None,
+    }
+}
+
+/// Steps written by [`encode_step`], or `None` if the text is not exactly that.
+#[must_use]
+pub fn decode_steps(text: &str) -> Option<Vec<Step>> {
     let chars: Vec<char> = text.chars().collect();
     if !chars.len().is_multiple_of(4) {
         return None;
     }
-    let digit = |c: char| c.to_digit(36).and_then(|d| u8::try_from(d).ok());
     chars
         .chunks(4)
-        .map(|w| {
-            let [kind, category, position, tile] = *w else {
-                return None;
-            };
-            let cell = CellId {
-                category: digit(category)?,
-                position: digit(position)?,
-            };
-            let tile = digit(tile)?;
-            match kind {
-                'C' => Some(Action::Choose { cell, tile }),
-                'H' => Some(Action::Hide { cell, tile }),
-                'R' => Some(Action::Restore { cell, tile }),
-                'X' => Some(Action::Clear { cell }),
-                _ => None,
-            }
-        })
+        .map(|word| decode_step(word.try_into().ok()?))
         .collect()
 }
 
-/// Plays saved moves from the start. Saved text is untrusted: if the core
-/// refuses or warns about any move, the whole record is dropped (`None`) and
-/// the puzzle starts fresh. On success, the last move's outcome comes back too.
+/// Whether the core took a move, so that it belongs in the record.
+const fn taken(outcome: Outcome) -> bool {
+    matches!(
+        outcome,
+        Outcome::Applied | Outcome::Won | Outcome::Lost { .. }
+    )
+}
+
+/// Plays saved steps from the start. Saved text is untrusted: if the core
+/// refuses or warns about any move, or a step names a clue the puzzle does not
+/// have, the whole record is dropped (`None`) and the puzzle starts fresh. On
+/// success, the last move's outcome comes back too.
 #[must_use]
-pub fn replay(start: &Play, moves: &[Action]) -> Option<(Play, Option<Outcome>)> {
+pub fn replay(start: &Play, steps: &[Step]) -> Option<(Play, Option<Outcome>)> {
+    let clues = start.view().clues.len();
     let mut play = start.clone();
     let mut last = None;
-    for &action in moves {
-        let (next, outcome) = play.step(action);
-        if !matches!(
-            outcome,
-            Outcome::Applied | Outcome::Won | Outcome::Lost { .. }
-        ) {
-            return None;
+    for &step in steps {
+        match step {
+            Step::Clue { index, .. } if usize::from(index) >= clues => return None,
+            Step::Clue { .. } => {}
+            Step::Move(action) => {
+                let (next, outcome) = play.step(action);
+                if !taken(outcome) {
+                    return None;
+                }
+                play = next;
+                last = Some(outcome);
+            }
         }
-        play = next;
-        last = Some(outcome);
     }
     Some((play, last))
 }
 
-/// The moves that remain after taking back the player's latest move together
-/// with the moves the game made for them because of it. `None` when there is
-/// no move to take back or the record does not replay.
+/// Splits the record at the player's latest step: what is left after taking it
+/// back, and what is taken back, which is that step and the moves the game made
+/// because of it. `None` when there is nothing to take back or the record does
+/// not replay.
 ///
 /// The game answers a cell at once when a move leaves it one candidate, so a
 /// move the game would have made at that point is not the player's own.
 #[must_use]
-pub fn without_last_move(start: &Play, moves: &[Action]) -> Option<Vec<Action>> {
+pub fn split_last_step(start: &Play, steps: &[Step]) -> Option<(Vec<Step>, Vec<Step>)> {
     let mut play = start.clone();
-    // Where the latest move of the player's own is.
+    // Where the latest step of the player's own is.
     let mut latest = 0;
     // Whether the game would make a move now, because of the one before.
     let mut chained = false;
-    for (i, &action) in moves.iter().enumerate() {
+    for (i, &step) in steps.iter().enumerate() {
+        let Step::Move(action) = step else {
+            latest = i;
+            chained = false;
+            continue;
+        };
         let by_game = chained && play.forced() == Some(action);
         if !by_game {
             latest = i;
         }
         let (next, outcome) = play.step(action);
-        if !matches!(
-            outcome,
-            Outcome::Applied | Outcome::Won | Outcome::Lost { .. }
-        ) {
+        if !taken(outcome) {
             return None;
         }
         // Backing out of a cell is not followed by the game answering it again.
@@ -271,20 +322,40 @@ pub fn without_last_move(start: &Play, moves: &[Action]) -> Option<Vec<Action>> 
             && (by_game || !matches!(action, Action::Clear { .. } | Action::Restore { .. }));
         play = next;
     }
-    if moves.is_empty() {
-        None
-    } else {
-        Some(moves.get(..latest)?.to_vec())
+    if steps.is_empty() {
+        return None;
     }
+    let (kept, dropped) = steps.split_at_checked(latest)?;
+    Some((kept.to_vec(), dropped.to_vec()))
+}
+
+/// Whether taking back `dropped` changed `tile` in the cell at `(r, c)`, or,
+/// for `None`, changed the cell as a whole by giving it back its answer.
+#[must_use]
+pub fn undone_at(dropped: &[Step], r: usize, c: usize, tile: Option<usize>) -> bool {
+    let at = |cell: CellId| usize::from(cell.category) == r && usize::from(cell.position) == c;
+    dropped.iter().any(|&step| match step {
+        Step::Move(
+            Action::Choose { cell, tile: t }
+            | Action::Hide { cell, tile: t }
+            | Action::Restore { cell, tile: t },
+        ) => at(cell) && tile == Some(usize::from(t)),
+        Step::Move(Action::Clear { cell }) => at(cell) && tile.is_none(),
+        Step::Clue { .. } => false,
+    })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{band, decode_moves, encode_move, reach, replay, without_last_move};
+    use super::{band, decode_steps, encode_step, reach, replay, split_last_step, undone_at, Step};
     use zebra_core::play::{Action, CellId, Failure, Outcome, Play};
 
     fn cell(category: u8, position: u8) -> CellId {
         CellId { category, position }
+    }
+
+    fn clue(index: u8, hidden: bool) -> Step {
+        Step::Clue { index, hidden }
     }
 
     #[test]
@@ -315,30 +386,39 @@ mod tests {
 
     #[test]
     fn moves_survive_a_round_trip() {
-        let moves = [
-            Action::Choose {
+        let steps = [
+            Step::Move(Action::Choose {
                 cell: cell(1, 2),
                 tile: 3,
-            },
-            Action::Hide {
+            }),
+            Step::Move(Action::Hide {
                 cell: cell(0, 0),
                 tile: 4,
+            }),
+            Step::Clue {
+                index: 107,
+                hidden: true,
             },
-            Action::Restore {
+            Step::Move(Action::Restore {
                 cell: cell(0, 0),
                 tile: 4,
+            }),
+            Step::Clue {
+                index: 7,
+                hidden: false,
             },
-            Action::Clear { cell: cell(1, 2) },
+            Step::Move(Action::Clear { cell: cell(1, 2) }),
         ];
-        let text: String = moves.iter().map(|&m| encode_move(m)).collect();
-        assert_eq!(decode_moves(&text), Some(moves.to_vec()));
-        assert_eq!(decode_moves(""), Some(vec![]));
+        let text: String = steps.iter().map(|&s| encode_step(s)).collect();
+        assert_eq!(text, "C123H004K107R004S007X120");
+        assert_eq!(decode_steps(&text), Some(steps.to_vec()));
+        assert_eq!(decode_steps(""), Some(vec![]));
     }
 
     #[test]
     fn damaged_text_is_refused() {
-        for bad in ["C01", "Z012", "C0!2", "C012H0"] {
-            assert_eq!(decode_moves(bad), None, "{bad}");
+        for bad in ["C01", "Z012", "C0!2", "C012H0", "K0a1", "K999"] {
+            assert_eq!(decode_steps(bad), None, "{bad}");
         }
     }
 
@@ -359,16 +439,19 @@ mod tests {
                 _ => None,
             })
             .expect("a hideable tile");
-        let (rebuilt, last) = replay(&start, &[hide]).expect("replays");
+        let (rebuilt, last) = replay(&start, &[Step::Move(hide)]).expect("replays");
         assert_eq!(rebuilt.view(), played.view());
         assert_eq!(last, Some(Outcome::Applied));
         // The same hide twice is refused the second time, so the record is bad.
-        assert!(replay(&start, &[hide, hide]).is_none());
+        assert!(replay(&start, &[Step::Move(hide), Step::Move(hide)]).is_none());
+        // So is a step about a clue the puzzle does not have.
+        assert!(replay(&start, &[clue(0, true)]).is_some());
+        assert!(replay(&start, &[clue(255, true)]).is_none());
     }
 
     /// A puzzle, and a record of hides ending on one that makes the game answer
     /// a cell, followed by that answer.
-    fn record_with_a_forced_move() -> (Play, Vec<Action>) {
+    fn record_with_a_forced_move() -> (Play, Vec<Step>) {
         use zebra_core::generate::generate;
         use zebra_core::params::Params;
         let params = Params::new(3, 4, 2, [9; 32]).expect("valid");
@@ -377,7 +460,7 @@ mod tests {
         let mut moves = Vec::new();
         for _ in 0..200 {
             if let Some(forced) = play.forced() {
-                moves.push(forced);
+                moves.push(Step::Move(forced));
                 return (start, moves);
             }
             let hide = (0..3u8)
@@ -389,7 +472,7 @@ mod tests {
                 .find(|&a| play.step(a).1 == Outcome::Applied)
                 .expect("something can still be hidden");
             play = play.step(hide).0;
-            moves.push(hide);
+            moves.push(Step::Move(hide));
         }
         panic!("no hide made the game answer a cell");
     }
@@ -400,27 +483,62 @@ mod tests {
         // Without the game's answer, the record is the player's moves only.
         let own = &record[..record.len() - 1];
         let mut left = own.to_vec();
-        while let Some(next) = without_last_move(&start, &left) {
+        while let Some((next, dropped)) = split_last_step(&start, &left) {
+            assert_eq!(dropped.len(), 1);
             assert_eq!(next.len() + 1, left.len());
             left = next;
         }
         assert!(left.is_empty());
-        assert_eq!(without_last_move(&start, &[]), None);
+        assert_eq!(split_last_step(&start, &[]), None);
     }
 
     #[test]
     fn undo_takes_back_the_answer_the_game_made_with_the_move_that_caused_it() {
         let (start, record) = record_with_a_forced_move();
         // The last two moves are the player's hide and the game's answer to it.
-        let back = without_last_move(&start, &record).expect("something to take back");
+        let (back, dropped) = split_last_step(&start, &record).expect("something to take back");
         assert_eq!(back, record[..record.len() - 2].to_vec());
+        assert_eq!(dropped, record[record.len() - 2..].to_vec());
+    }
+
+    #[test]
+    fn undo_takes_back_a_clue_hidden_after_a_move_on_its_own() {
+        let (start, record) = record_with_a_forced_move();
+        let mixed = [record.as_slice(), &[clue(1, true), clue(1, false)]].concat();
+        let (once, dropped) = split_last_step(&start, &mixed).expect("the clue shown");
+        assert_eq!(dropped, vec![clue(1, false)]);
+        let (twice, dropped) = split_last_step(&start, &once).expect("the clue hidden");
+        assert_eq!(dropped, vec![clue(1, true)]);
+        assert_eq!(twice, record);
+        // A clue hidden before the move stays hidden when the move is taken back.
+        let mixed = [&[clue(1, true)], record.as_slice()].concat();
+        let (kept, dropped) = split_last_step(&start, &mixed).expect("the move");
+        assert_eq!(kept.first(), Some(&clue(1, true)));
+        assert_eq!(dropped, record[record.len() - 2..].to_vec());
+    }
+
+    #[test]
+    fn what_was_taken_back_is_marked_where_it_was() {
+        let dropped = [
+            Step::Move(Action::Hide {
+                cell: cell(1, 2),
+                tile: 3,
+            }),
+            Step::Move(Action::Clear { cell: cell(0, 1) }),
+            clue(0, true),
+        ];
+        assert!(undone_at(&dropped, 1, 2, Some(3)));
+        assert!(!undone_at(&dropped, 1, 2, None));
+        assert!(!undone_at(&dropped, 1, 2, Some(0)));
+        assert!(undone_at(&dropped, 0, 1, None));
+        assert!(!undone_at(&[], 1, 2, Some(3)));
     }
 
     #[test]
     fn undo_refuses_a_record_that_does_not_replay() {
         let (start, record) = record_with_a_forced_move();
         let twice = [record[0], record[0]];
-        assert_eq!(without_last_move(&start, &twice), None);
+        assert_eq!(split_last_step(&start, &twice), None);
     }
 
     use super::{

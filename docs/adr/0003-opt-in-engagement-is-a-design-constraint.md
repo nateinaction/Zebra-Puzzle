@@ -14,16 +14,16 @@ Features like leaderboards (see #5) are built as derived views over facts, never
 
 Methods: **Test**, **Lint**, **Checklist**, **Player test**, **Intent** (see ADR 0001).
 
-- **Everything engagement-related is off by default.** Test. The game layer keeps a registry of engagement features (timer, score, streak, notification and so on), and a test asserts every entry is off in the default settings. A lint fails if a new engagement setting isn't in the registry. The registry is empty in the first release, and the test is built now so the rule holds from the first such feature.
+- **Everything engagement-related is off by default.** Test. The game layer keeps a registry of engagement features (timer, score, streak, notification and so on), and a test asserts every entry is off in the default settings. A lint fails if a new engagement setting isn't in the registry. The timer is the first entry.
 - **Off means not computed.** Test. A play-through with default settings asserts that `View` and the exported player data hold no timer, score or streak.
 - **Features are derived views over facts, not part of puzzle records.** Checklist.
 - **The game feels calm.** Intent.
 
 ### Where these checks live
 
-- **Nothing engagement-related exists yet:** `crates/policy/tests/policy.rs` fails if the core or the player data mention a timer, score, streak, notification, leaderboard, reminder or daily feature. When one is added deliberately, it goes in a registry, defaults to off, and this test is replaced by the registry test the bullet above describes.
+- **The registry:** `ENGAGEMENT` in `crates/data/src/lib.rs`. A test beside it asserts every entry is off in the default data. `crates/policy/tests/policy.rs` fails if the player data mention a timer, score, streak, notification, leaderboard, reminder or daily feature that is not registered, or if the core mentions any at all.
+- **Off means not computed:** the same data test asserts that with the timer off no time is recorded or written out, and `e2e/play.mjs` checks that a default play-through shows and stores none.
 
 ### Not automated yet
 
-- The registry test and the "new engagement setting must be registered" lint: there is nothing to register in the first release.
 - That the game feels calm (Intent).
