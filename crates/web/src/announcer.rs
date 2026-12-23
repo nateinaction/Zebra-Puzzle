@@ -33,7 +33,9 @@ impl Announcer {
         self.log.update(|l| l.push((id, msg)));
         let log = self.log;
         set_timeout(
-            move || log.update(|l| l.retain(|(i, _)| *i != id)),
+            move || {
+                let _ = log.try_update(|l| l.retain(|(i, _)| *i != id));
+            },
             PRUNE_AFTER,
         );
     }

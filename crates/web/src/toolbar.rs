@@ -164,7 +164,9 @@ pub fn TopBar(
                     on:keydown=move |ev: web_sys::KeyboardEvent| {
                         let key = ev.key();
                         if key == "Tab" {
-                            schedule_tab_exit(menu_tabbing, "#menu", move || menu.set(false));
+                            schedule_tab_exit(menu_tabbing, "#menu", move || {
+                                let _ = menu.try_set(false);
+                            });
                             return;
                         }
                         let current = ev
@@ -178,7 +180,9 @@ pub fn TopBar(
                         }
                     }
                     on:focusout=move |ev: web_sys::FocusEvent| {
-                        close_on_tab_focusout(menu_tabbing, &ev, || menu.set(false));
+                        close_on_tab_focusout(menu_tabbing, &ev, || {
+                            let _ = menu.try_set(false);
+                        });
                     }
                 >
                     <button type="button" id=dom_ids::MENU_NEW on:click=move |_| new_puzzle()>

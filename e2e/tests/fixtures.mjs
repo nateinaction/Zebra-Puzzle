@@ -217,7 +217,7 @@ export async function clueAction(page, clue, name) {
 
 // Opens the explanation of a clue's kind from the ? in the clue's popup.
 export async function openClueExplanation(page, how = 'click') {
-  await page.locator('.clue .clue-btn').first()[how]();
+  await page.locator('.clue[data-cur]:not([data-hide]) .clue-btn').first()[how]();
   await page.locator('.clue .popover .explain')[how]();
 }
 

@@ -98,7 +98,7 @@ pub fn track(
         .and_then(|w| w.document())
         .and_then(|doc| {
             let cb = Closure::<dyn FnMut(web_sys::Event)>::new(move |_: web_sys::Event| {
-                hidden.set(tab_hidden());
+                let _ = hidden.try_set(tab_hidden());
             });
             match doc
                 .add_event_listener_with_callback("visibilitychange", cb.as_ref().unchecked_ref())
@@ -125,15 +125,16 @@ pub fn track(
     let running =
         Memo::new(move |_| in_play.get() && !hidden.get() && elapsed.with(Option::is_some));
     let tick = move || {
-        if !running.get_untracked() {
+        if running.try_get_untracked() != Some(true) {
             return;
         }
-        elapsed.update(|count| *count = count.map(|n| n.saturating_add(1)));
+        let _ = elapsed.try_update(|count| *count = count.map(|n| n.saturating_add(1)));
         if let Some(seconds) = elapsed
-            .get_untracked()
+            .try_get_untracked()
+            .flatten()
             .filter(|&s| should_persist_time(s, begun()))
         {
-            puzzle.with_value(|id| storage::save_time(id, seconds));
+            let _ = puzzle.try_with_value(|id| storage::save_time(id, seconds));
         }
     };
     let stop = move |handle: Option<IntervalHandle>| {
@@ -142,18 +143,34 @@ pub fn track(
         }
     };
     let interval = StoredValue::new(None::<IntervalHandle>);
+    // Generation guard ensures stale intervals can never double-count if a
+    // browser or fake timer clock returns a handle id outside `i32`.
+    let interval_gen = StoredValue::new(0u32);
     Effect::new(move |_| {
-        stop(interval.get_value());
-        interval.set_value(if running.get() {
+        stop(interval.try_get_value().flatten());
+        let gen = interval_gen.try_get_value().unwrap_or(0).wrapping_add(1);
+        let _ = interval_gen.try_set_value(gen);
+        let next = if running.get() {
             // Without an interval the count stands still; play is not affected.
-            set_interval_with_handle(tick, Duration::from_secs(1))
-                .map_err(|e| tracing::warn!(error = ?e, "could not start the timer"))
-                .ok()
+            set_interval_with_handle(
+                move || {
+                    if interval_gen.try_get_value() == Some(gen) {
+                        tick();
+                    }
+                },
+                Duration::from_secs(1),
+            )
+            .map_err(|e| tracing::warn!(error = ?e, "could not start the timer"))
+            .ok()
         } else {
             None
-        });
+        };
+        let _ = interval.try_set_value(next);
     });
-    on_cleanup(move || stop(interval.try_get_value().flatten()));
+    on_cleanup(move || {
+        let _ = interval_gen.try_update_value(|g| *g = g.wrapping_add(1));
+        stop(interval.try_get_value().flatten());
+    });
     elapsed
 }
 

@@ -250,8 +250,8 @@ where
     S: Fn(&str) -> String + Copy + Send + Sync + 'static,
 {
     let on_doc_click = window_event_listener(ev::click, move |_| {
-        if popup.get_untracked().is_some() {
-            popup.set(None);
+        if popup.try_get_untracked().flatten().is_some() {
+            let _ = popup.try_set(None);
         }
     });
     on_cleanup(move || on_doc_click.remove());
@@ -423,12 +423,14 @@ where
             on:keydown=move |ev: web_sys::KeyboardEvent| {
                 if ev.key() == "Tab" {
                     schedule_tab_exit(pop_tabbing, dom_ids::SEL_CLUE_POPOVER, move || {
-                        popup.set(None);
+                        let _ = popup.try_set(None);
                     });
                 }
             }
             on:focusout=move |ev: web_sys::FocusEvent| {
-                close_on_tab_focusout(pop_tabbing, &ev, || popup.set(None));
+                close_on_tab_focusout(pop_tabbing, &ev, || {
+                    let _ = popup.try_set(None);
+                });
             }
         >
             <button type="button" id=dom_ids::CLUE_POP_PRIMARY on:click=cross_out>

@@ -9,7 +9,11 @@
 # zebra-web_bg.wasm 305000 -> 435000, style.css 6500 -> 12000: re-baselined to
 # master after the clue dock, dock feedback, tracing, and visual refresh PRs
 # (measured 394,280 B and 10,054 B gzip) when CI began enforcing exit codes.
+# zebra-web_bg.wasm 435000 -> 490000: #117 epic additions (33 new 6-language
+# emoji specs, CLDR pluralization, generator v2, core Session, setup presets,
+# 2D keyboard navigation, ClueDock counts/reveal, and timer lifecycle; measured
+# 445,364 B gzip, +10% rounded up to the next 5 KB).
 
-zebra-web_bg.wasm 435000
+zebra-web_bg.wasm 490000
 zebra-web.js 10000
 style.css 12000

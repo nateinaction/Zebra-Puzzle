@@ -138,11 +138,17 @@ pub fn Board(
     let wrap_ref = NodeRef::<leptos::html::Div>::new();
     let scroll_cue = RwSignal::new((false, false));
     let update_scroll_cue = move || {
-        let next = wrap_ref.get_untracked().map_or((false, false), |el| {
-            scroll_edges(el.scroll_left(), el.client_width(), el.scroll_width())
-        });
-        if scroll_cue.get_untracked() != next {
-            scroll_cue.set(next);
+        let next = wrap_ref
+            .try_get_untracked()
+            .flatten()
+            .map_or((false, false), |el| {
+                scroll_edges(el.scroll_left(), el.client_width(), el.scroll_width())
+            });
+        if scroll_cue
+            .try_get_untracked()
+            .is_some_and(|cur| cur != next)
+        {
+            let _ = scroll_cue.try_set(next);
         }
     };
     set_timeout(update_scroll_cue, Duration::ZERO);
@@ -150,9 +156,9 @@ pub fn Board(
     on_cleanup(move || on_resize.remove());
     // Dismiss an open board popover when clicking or tapping outside it.
     let on_doc_click = window_event_listener(ev::click, move |_| {
-        if popover.get_untracked().is_some() {
-            popover.set(None);
-            popover_open.set(false);
+        if popover.try_get_untracked().flatten().is_some() {
+            let _ = popover.try_set(None);
+            let _ = popover_open.try_set(false);
         }
     });
     on_cleanup(move || on_doc_click.remove());
@@ -572,8 +578,8 @@ pub fn Board(
                                         pop_tabbing,
                                         dom_ids::SEL_CELL_POPOVER,
                                         move || {
-                                            popover.set(None);
-                                            popover_open.set(false);
+                                            let _ = popover.try_set(None);
+                                            let _ = popover_open.try_set(false);
                                         },
                                     );
                                 }
@@ -582,8 +588,8 @@ pub fn Board(
                         }
                         on:focusout=move |ev: web_sys::FocusEvent| {
                             close_on_tab_focusout(pop_tabbing, &ev, || {
-                                popover.set(None);
-                                popover_open.set(false);
+                                let _ = popover.try_set(None);
+                                let _ = popover_open.try_set(false);
                             });
                         }
                     >

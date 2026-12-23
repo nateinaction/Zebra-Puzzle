@@ -54,7 +54,7 @@ button { border-radius: 8px; }
 .visually-hidden, .announcer { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .announcer { white-space: nowrap; }
 /* The category name is for screen readers only; the tiles show the category. */
-.rowhead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.rowhead { position: absolute; top: 0; left: 0; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 a:focus, input:focus, form button:focus, button.help:focus, .dialog-close:focus, .note button:focus, .popover button:focus, .settings button:focus, .settings select:focus, #screen-back:focus, #feedback-button:focus, #feedback-notes:focus, .toast-new:focus, .status-actions button:focus, .dock-show-all:focus, .dock-clear-highlight:focus { outline: 3px solid var(--focus); outline-offset: 1px; }
 .cell:focus, .cand:focus, #menu-button:focus, .menu button:focus { outline: 3px solid var(--focus); outline-offset: -3px; }
@@ -91,7 +91,7 @@ a:focus, input:focus, form button:focus, button.help:focus, .dialog-close:focus,
 .board-scroll::before { left: 0; background: linear-gradient(to right, var(--bg), transparent); }
 .board-scroll::after { right: 0; background: linear-gradient(to left, var(--bg), transparent); }
 .board-scroll[data-scroll-left="true"]::before, .board-scroll[data-scroll-right="true"]::after { display: block; }
-.board-wrap { max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; }
+.board-wrap { position: relative; max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; }
 .board-stage { display: flex; width: 100%; margin: 8px 0; }
 .board-indices { display: flex; color: var(--muted); font-size: 0.75rem; font-weight: 600; font-variant-numeric: tabular-nums; user-select: none; }
 .pos-index { display: flex; align-items: center; justify-content: center; }

@@ -182,11 +182,11 @@ pub fn schedule_tab_exit(
     selector: &'static str,
     close: impl FnOnce() + 'static,
 ) {
-    tabbing.set_value(true);
+    let _ = tabbing.try_set_value(true);
     set_timeout(
         move || {
-            if tabbing.get_value() {
-                tabbing.set_value(false);
+            if tabbing.try_get_value() == Some(true) {
+                let _ = tabbing.try_set_value(false);
                 if !active_inside(selector) {
                     close();
                 }
@@ -203,8 +203,8 @@ pub fn close_on_tab_focusout(
     ev: &web_sys::FocusEvent,
     close: impl FnOnce(),
 ) {
-    if tabbing.get_value() {
-        tabbing.set_value(false);
+    if tabbing.try_get_value() == Some(true) {
+        let _ = tabbing.try_set_value(false);
         if !target_inside(ev.current_target(), ev.related_target()) {
             close();
         }

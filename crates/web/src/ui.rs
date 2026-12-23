@@ -1,5 +1,6 @@
 //! Shared UI primitives used across screens and dialogs.
 
+use leptos::ev;
 use leptos::prelude::*;
 
 use crate::dom::{focus_id, focus_soon};
@@ -96,6 +97,13 @@ pub fn ModalDialog(
     /// Dialog body content.
     children: ChildrenFn,
 ) -> impl IntoView {
+    let on_escape = window_event_listener(ev::keydown, move |ev: web_sys::KeyboardEvent| {
+        if ev.key() == "Escape" && open.try_get_untracked() == Some(true) {
+            ev.stop_propagation();
+            on_close.run(());
+        }
+    });
+    on_cleanup(move || on_escape.remove());
     view! {
         <Show when=move || open.get()>
             // The backdrop closes the dialog when tapped; taps inside it do not.
