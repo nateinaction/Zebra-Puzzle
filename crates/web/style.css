@@ -514,3 +514,7 @@ form button.help { width: 2.5rem; height: 2.5rem; min-width: 2.5rem; min-height:
 @media (hover: hover) {
   .settings button:hover, form button:hover, .note button:hover, .menu button:hover, .dock-bar button:hover:not(:disabled), .dock-turn:hover, #menu-button:hover, #feedback-button:hover, #screen-back:hover { box-shadow: inset 0 0 0 99px color-mix(in srgb, var(--fg) 8%, transparent); }
 }
+
+/* Boot status (initial loading indicator and noscript fallback). */
+.boot-status { max-width: 40rem; margin: 2rem auto; text-align: center; color: var(--muted); }
+:root:not([data-js]) #boot-loading { display: none; }
