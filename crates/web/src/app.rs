@@ -424,13 +424,6 @@ fn Game(
         move || steps.with_value(|s| !s.is_empty()),
         Memo::new(move |_| on_screen.get() && view.with(|v| v.status == Status::InProgress)),
     );
-    // The kind of puzzle its time is averaged with.
-    let kind_of_puzzle = StoredValue::new(time_key(
-        config.categories,
-        config.positions,
-        config.open,
-        config.failure,
-    ));
     // A finished puzzle is recorded once. Abandoning records nothing.
     // A puzzle restored as finished was recorded when it finished.
     let recorded = StoredValue::new(finished_on_load);
@@ -447,18 +440,35 @@ fn Game(
         } else {
             GameResult::Loss
         };
-        let next = record(
+        let next = match record(
             &data.get_untracked(),
             config.categories,
             config.positions,
             config.failure,
             result,
-        );
+        ) {
+            Ok(next) => next,
+            Err(e) => {
+                tracing::error!(error = ?e, "finished puzzle could not be recorded");
+                return;
+            }
+        };
         // Only a solved puzzle has a time worth averaging: a loss can come at once.
         let next = match (status, elapsed.get_untracked()) {
-            (Status::Won, Some(seconds)) => {
-                kind_of_puzzle.with_value(|key| record_time(&next, key, seconds))
-            }
+            (Status::Won, Some(seconds)) => match record_time(
+                &next,
+                config.categories,
+                config.positions,
+                config.open,
+                config.failure,
+                seconds,
+            ) {
+                Ok(timed) => timed,
+                Err(e) => {
+                    tracing::error!(error = ?e, "play time could not be recorded");
+                    next
+                }
+            },
             _ => next,
         };
         commit(data, notice, next);
@@ -1174,6 +1184,12 @@ fn Game(
         say("timer-value", &[("time", &time)])
     };
     // The average waits for the win, so it is never something to race against.
+    let kind_of_puzzle = StoredValue::new(time_key(
+        config.categories,
+        config.positions,
+        config.open,
+        config.failure,
+    ));
     let average_text = move || {
         let won = view.with(|v| v.status == Status::Won);
         data.with(|d| kind_of_puzzle.with_value(|key| d.times.by_kind.get(key).copied()))
