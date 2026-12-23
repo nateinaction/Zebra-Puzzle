@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import AxeBuilder from '@axe-core/playwright';
 import { settings, test } from './fixtures.mjs';
 
+// Seeds a corrupt zebra.setup entry on purpose to verify sanitized warning capture.
+test.use({ allowConsoleWarnings: true });
+
 test('diagnostic summary previews board settings without the seed by default, supports opt-in seed, records sanitized warnings, and makes zero foreign requests', async ({ page, baseURL }) => {
   const foreign = [];
   const csp = [];
