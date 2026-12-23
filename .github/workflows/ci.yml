@@ -309,7 +309,9 @@ jobs:
         with:
           node-version: 22
       - name: Build the site
-        run: nix build .#site -L
+        run: |
+          nix build .#site -L
+          nix build .#site.profile -o result-profile
       - name: Building again gives identical output
         run: |
           node scripts/ci/wrap-job-report.mjs \
@@ -386,7 +388,9 @@ jobs:
       - uses: DeterminateSystems/nix-installer-action@e50d5f73bfe71c2dd0aa4218de8f4afa59f8f81d # v16
       - uses: DeterminateSystems/magic-nix-cache-action@87b14cf437d03d37989d87f0fa5ce4f5dc1a330b # v8
       - name: Build the site
-        run: nix build .#site -L
+        run: |
+          nix build .#site -L
+          nix build .#site.profile -o result-profile
       - name: Pack site archive and Pages bundle
         if: github.event_name == 'push' && github.ref == 'refs/heads/master'
         run: |
@@ -405,24 +409,85 @@ jobs:
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: _site
-      - name: Size report and budget
-        id: size
-        continue-on-error: true
-        run: |
-          set +e
-          SIZE_JSON_OUT=ci-out/size-report.json SIZE_MD_OUT=ci-out/size-report.md \
-            ./scripts/size-report.sh result size-budget.txt
-          status=$?
-          set -e
-          cat ci-out/size-report.md >> "$GITHUB_STEP_SUMMARY"
-          exit "$status"
       # The browser steps use the runner's own Node, outside the Nix shell,
-      # so the browser finds the system libraries it needs.
+      # so the browser finds the system libraries it needs. Placing setup-node
+      # here also provides Node 22 for bundle delta and twiggy reporting.
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: e2e/package-lock.json
+      - name: Fetch master size baseline
+        id: fetch_baseline
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          mkdir -p ci-baseline
+          if gh release download ci-assets \
+            --repo "$REPO" \
+            --pattern 'baseline-size-report.json' \
+            --dir ci-baseline \
+            --clobber; then
+            echo "Downloaded baseline-size-report.json from ci-assets."
+          else
+            echo "No master size baseline found in ci-assets; skipping deltas."
+          fi
+          if gh release download ci-assets \
+            --repo "$REPO" \
+            --pattern 'baseline-zebra-web-pre-opt.wasm.gz' \
+            --dir ci-baseline \
+            --clobber; then
+            gzip -d -f ci-baseline/baseline-zebra-web-pre-opt.wasm.gz
+            echo "Downloaded baseline-zebra-web-pre-opt.wasm from ci-assets."
+          fi
+      - name: Size report and budget
+        id: size
+        continue-on-error: true
+        env:
+          SIZE_COMMIT_SHA: ${{ github.sha }}
+          BASELINE_SIZE_JSON: ci-baseline/baseline-size-report.json
+          TWIGGY_WASM_PATH: result-profile/zebra-web.wasm
+          BASELINE_WASM_PATH: ci-baseline/baseline-zebra-web-pre-opt.wasm
+          TWIGGY_DELTA_THRESHOLD: '2048'
+        run: |
+          set +e
+          SIZE_JSON_OUT=ci-out/size-report.json SIZE_MD_OUT=ci-out/size-report.md \
+            nix shell --inputs-from . nixpkgs#twiggy -c ./scripts/size-report.sh result size-budget.txt
+          status=$?
+          set -e
+          if [ -f ci-out/size-report.md ]; then
+            cat ci-out/size-report.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$status"
+      - name: Stage size baseline for master
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        env:
+          SIZE_COMMIT_SHA: ${{ github.sha }}
+        run: |
+          mkdir -p ci-baseline-out
+          node -e '
+            const fs = require("node:fs");
+            const report = JSON.parse(fs.readFileSync("ci-out/size-report.json", "utf8"));
+            const baseline = {
+              ok: report.ok,
+              sha: report.sha ?? process.env.SIZE_COMMIT_SHA ?? null,
+              files: (report.files ?? []).map(({ file, raw, gzip, budget, over }) => ({
+                file, raw, gzip, budget, over,
+              })),
+            };
+            fs.writeFileSync("ci-baseline-out/baseline-size-report.json", JSON.stringify(baseline, null, 2) + "\n");
+          '
+          gzip -9 -c result-profile/zebra-web.wasm > ci-baseline-out/baseline-zebra-web-pre-opt.wasm.gz
+      - name: Upload size baseline input
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: size-baseline-input
+          path: ci-baseline-out
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Cache Playwright browser
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
@@ -557,6 +622,47 @@ jobs:
           path: ci-out/ci-report.json
           if-no-files-found: ignore
           retention-days: 14
+
+  # Publishes the latest master size-report.json and pre-wasm-opt binary to the
+  # rolling ci-assets prerelease so PRs can report size deltas and twiggy diffs.
+  publish-size-baseline:
+    needs: [check, hooks, deny, fuzz, site, reproducible]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    concurrency:
+      group: size-baseline
+      cancel-in-progress: false
+    steps:
+      - name: Download size baseline input
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: size-baseline-input
+          path: ci-baseline-out
+      - name: Upload baseline assets to ci-assets prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ ! -f ci-baseline-out/baseline-size-report.json ]; then
+            echo "No baseline-size-report.json found; skipping upload."
+            exit 0
+          fi
+          if ! gh release view ci-assets --repo "$REPO" --json tagName >/dev/null 2>&1; then
+            gh release create ci-assets \
+              --repo "$REPO" \
+              --prerelease \
+              --target master \
+              --title "CI Visual Assets" \
+              --notes "Temporary PR visual regression diffs, E2E failure screenshots, and master size baselines. Managed automatically by CI."
+          fi
+          assets=(ci-baseline-out/baseline-size-report.json)
+          if [ -f ci-baseline-out/baseline-zebra-web-pre-opt.wasm.gz ]; then
+            assets+=(ci-baseline-out/baseline-zebra-web-pre-opt.wasm.gz)
+          fi
+          gh release upload ci-assets --repo "$REPO" --clobber "${assets[@]}"
 
   # Tags and releases every conventional commit that lands on master, attaching
   # the reproducible site archive. Runs only once every check above passes.
