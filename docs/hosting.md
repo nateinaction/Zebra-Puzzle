@@ -21,7 +21,7 @@ The game is a static site: `nix build .#site` produces a directory of files
 ## Host: GitHub Pages
 
 The `deploy` job in `.github/workflows/ci.yml` publishes the verified site
-archive to GitHub Pages after every CI check passes on `master` (and
+archive to GitHub Pages after every CI check passes on `main` (and
 `.github/workflows/deploy.yml` lets you trigger a manual build and deploy by
 hand). Pages must be set to the "GitHub Actions" source for the repository. The
 site lives under the repository's sub-path, so every URL in it is relative

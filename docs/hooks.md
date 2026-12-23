@@ -23,7 +23,7 @@ The generated `.pre-commit-config.yaml` is ignored; edit `flake.nix` instead.
 | `shellcheck`, `actionlint`, `zizmor` | shell scripts, workflow syntax, and workflow security |
 | `nixfmt`, `statix`, `deadnix` | the flake |
 | `typos` | spelling (`_typos.toml` lists what to skip) |
-| `no-commit-to-branch`, `gitleaks`, `conventional-commit` | commit time only: no commits on `master`, no secrets in the staged diff, and conventional commit subjects via `cocogitto` (CI also runs `gitleaks` over PR/push commit ranges and `pr-title.yml` checks PR titles) |
+| `no-commit-to-branch`, `gitleaks`, `conventional-commit` | commit time only: no commits on `main`, no secrets in the staged diff, and conventional commit subjects via `cocogitto` (CI also runs `gitleaks` over PR/push commit ranges and `pr-title.yml` checks PR titles) |
 
 Clippy and the tests stay in CI (`ci.yml`): they take too long for a commit.
 

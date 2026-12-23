@@ -1,6 +1,6 @@
 name: pr-title
 
-# `master` takes squash merges, so the PR title becomes the commit subject that
+# `main` takes squash merges, so the PR title becomes the commit subject that
 # the release job reads. A title that is not a conventional commit would merge
 # without ever being released.
 on:

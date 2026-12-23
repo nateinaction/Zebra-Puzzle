@@ -1,5 +1,5 @@
 # Publishes the built site to GitHub Pages on manual request. Automatic deploys
-# after CI passes on master live in the `deploy` job of ci.yml.
+# after CI passes on main live in the `deploy` job of ci.yml.
 # Pages must be enabled for the repository (Settings > Pages > Source: GitHub
 # Actions). Every path in the site is relative, so it works under the
 # repository's sub-path (https://<owner>.github.io/<repository>/).

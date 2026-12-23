@@ -211,7 +211,7 @@ test('renderSizeSection and renderTwiggyDetails render baseline delta column and
   }).join('\n');
 
   assert.match(withBaseAndTwiggy, /\| File \| Raw \(B\) \| Gzip \(B\) \| Delta \| Budget \(B\) \| Status \|/);
-  assert.match(withBaseAndTwiggy, /`master` \(`7f52307`\)/);
+  assert.match(withBaseAndTwiggy, /`main` \(`7f52307`\)/);
   assert.match(withBaseAndTwiggy, /\+2636 B \(\+0\.6%\)/);
   assert.match(withBaseAndTwiggy, /\| new \|/);
   assert.match(withBaseAndTwiggy, /\*\*OVER BUDGET\*\*/);

@@ -4,7 +4,7 @@
 # Optional env vars:
 #   SIZE_JSON_OUT=<path>           write structured JSON report
 #   SIZE_MD_OUT=<path>             write Markdown table report
-#   BASELINE_SIZE_JSON=<path>      baseline size-report.json from master for deltas
+#   BASELINE_SIZE_JSON=<path>      baseline size-report.json from main for deltas
 #   SIZE_COMMIT_SHA=<sha>          record commit SHA in size-report.json
 #   TWIGGY_WASM_PATH=<path>        pre-wasm-opt wasm binary (preserves Rust symbol names)
 #   BASELINE_WASM_PATH=<path>      baseline pre-wasm-opt wasm binary for twiggy diff
