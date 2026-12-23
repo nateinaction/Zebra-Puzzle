@@ -49,6 +49,7 @@ Set `BASE_URL=http://127.0.0.1:8080` to point Playwright Test at an already-runn
    - **Rust and policy checks:** full Rust diagnostics across `clippy`, `rustdoc`, `cargo-machete`, compile errors, `nextest`, `wasm-bindgen-test`, and `crates/policy` ADR tests (glossary terms, view hard-coded text, Fluent message key existence, ADR 0005 network and fingerprinting bans, reduced-motion CSS, core purity).
    - **Browser E2E failures:** failing test error, console errors, ARIA snapshot, failure screenshot, `localStorage` snapshot, `domState`, and exact single-test repro commands.
    - **Visual regression:** inline Baseline / Actual / Diff table, pixel diff counts and `diffBBox` bounds, and layout overflow metrics.
+   - **Site size and `twiggy` attribution:** raw and gzip bytes against `size-budget.txt`, gzip deltas against the latest `master` baseline (`baseline-size-report.json` on the `ci-assets` prerelease), and a collapsible `twiggy` top-10 breakdown (plus `twiggy diff` when `baseline-zebra-web-pre-opt.wasm.gz` is present) whenever `zebra-web_bg.wasm` grows by more than 2048 B gzip (`TWIGGY_DELTA_THRESHOLD`). Because `wasm-opt -Oz` strips the `name` section from `result/zebra-web_bg.wasm`, `flake.nix` exposes a secondary `site.profile` output containing the pre-`wasm-opt` `zebra-web.wasm` with Rust symbol names without affecting the shipped `$out` bytes.
    - **Compact Agent JSON digest** embedded at the bottom of the comment.
 2. For the full un-truncated structured report across every job, download the unified JSON bundle:
    ```sh
