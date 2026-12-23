@@ -234,11 +234,11 @@ pub(crate) fn filter_clue(state: &mut Candidates, clue: Clue) -> bool {
             if middle == a || middle == b || a == b {
                 return state.restrict(middle, 0) | state.restrict(a, 0) | state.restrict(b, 0);
             }
-            let m_ab = mm & (ma << 1) & (mb >> 1);
-            let m_ba = mm & (mb << 1) & (ma >> 1);
-            let keep_m = m_ab | m_ba;
-            let keep_a = (m_ab >> 1) | (m_ba << 1);
-            let keep_b = (m_ab << 1) | (m_ba >> 1);
+            let mid_fwd = mm & (ma << 1) & (mb >> 1);
+            let mid_rev = mm & (mb << 1) & (ma >> 1);
+            let keep_m = mid_fwd | mid_rev;
+            let keep_a = (mid_fwd >> 1) | (mid_rev << 1);
+            let keep_b = (mid_fwd << 1) | (mid_rev >> 1);
             state.restrict(middle, keep_m) | state.restrict(a, keep_a) | state.restrict(b, keep_b)
         }
     }

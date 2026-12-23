@@ -85,6 +85,14 @@ test('the shell serves manifest and favicon, applies the saved theme before wasm
   await openSettings(page);
   await page.selectOption('#theme', 'dark');
   await closeSettings(page);
+  // Unregister any service worker installed during the first load so the next
+  // navigation fetches zebra-web_bg.wasm through page.route() instead of SW cache.
+  await page.evaluate(async () => {
+    if ('serviceWorker' in navigator) {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(regs.map((r) => r.unregister()));
+    }
+  });
 
   let releaseWasm;
   const wasmHeld = new Promise((resolve) => {
