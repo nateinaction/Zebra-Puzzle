@@ -5,7 +5,7 @@ use zebra_core::generate::{generate, GenerateError};
 use zebra_core::grid::BoardError;
 use zebra_core::grid::MAX_DIMENSION;
 use zebra_core::params::{
-    recommended_open_cap, Params, ParamsError, MIN_CATEGORIES, MIN_POSITIONS,
+    recommended_open_cap, Params, ParamsError, GENERATOR_VERSION, MIN_CATEGORIES, MIN_POSITIONS,
 };
 use zebra_core::play::Failure;
 use zebra_core::puzzle::Puzzle;
@@ -90,7 +90,7 @@ fn number(text: &str) -> Result<u8, SetupError> {
 /// that reproduces it.
 #[derive(Clone, Debug)]
 pub struct Planned {
-    /// The query string (`?c=...&p=...&o=...&failure=...&seed=...`).
+    /// The query string (`?v=...&c=...&p=...&o=...&failure=...&seed=...`).
     pub query: String,
     /// The parsed configuration.
     pub config: Config,
@@ -133,11 +133,12 @@ pub fn build(
         .collect();
     let puzzle = generate(&params).map_err(SetupError::Generate)?;
     let query = format!(
-        "?c={c}&p={p}&o={o}&failure={}&seed={}",
+        "?v={GENERATOR_VERSION}&c={c}&p={p}&o={o}&failure={}&seed={}",
         failure.token(),
         seed_hex(&seed)
     );
     let config = Config {
+        version: GENERATOR_VERSION,
         categories: c,
         positions: p,
         open: o,
@@ -174,7 +175,7 @@ pub fn plan(
 mod tests {
     use super::{open_cap, plan, presets, SetupError};
     use crate::config::parse_query;
-    use zebra_core::params::ParamsError;
+    use zebra_core::params::{ParamsError, GENERATOR_VERSION};
     use zebra_core::play::Failure;
     use zebra_text::Arg;
 
@@ -213,6 +214,8 @@ mod tests {
         assert_eq!(planned.query, query);
         let config = parse_query(&query, || Err("no randomness".into())).expect("config");
         assert_eq!(planned.config, config);
+        assert!(query.starts_with(&format!("?v={GENERATOR_VERSION}&")));
+        assert_eq!(config.version, GENERATOR_VERSION);
         assert_eq!(
             (config.categories, config.positions, config.open),
             (3, 4, 1)
