@@ -1,8 +1,8 @@
 //! What each help topic is about, and a worked example for it.
 //!
-//! The data is pure: a topic's example is a clue (for the clue kinds) and an
-//! arrangement of tiles that makes it true, which the tests check against the
-//! real clue semantics so a worked example can never be wrong.
+//! The data is pure: a topic's example is a clue (for the clue kinds) and a few
+//! small pictures, each marked as fitting or breaking it. The tests check every
+//! mark against the real clue semantics so a worked example can never be wrong.
 
 use zebra_core::clue::Clue;
 use zebra_core::grid::Tile;
@@ -45,28 +45,122 @@ pub const NOTE_BOARD: &str = "first-board";
 /// The tip shown after the first warning.
 pub const NOTE_WARNING: &str = "first-warning";
 
-/// Rows used by the worked examples: animals, fruit, food.
-const DOG: Tile = Tile {
-    category: 0,
-    index: 0,
-};
-const CAT: Tile = Tile {
-    category: 0,
-    index: 1,
-};
-const APPLE: Tile = Tile {
-    category: 1,
-    index: 0,
-};
-const PIZZA: Tile = Tile {
-    category: 2,
-    index: 0,
-};
+/// Rows used by the worked examples: animals, fruit, food. Each example takes
+/// its tiles from different rows, because a clue may join any categories.
+const fn tile(category: u8, index: u8) -> Tile {
+    Tile { category, index }
+}
+const DOG: Tile = tile(0, 0);
+const APPLE: Tile = tile(1, 0);
+const PIZZA: Tile = tile(2, 0);
+
+/// The solved board of the goal example: for each category, the tile index at
+/// each position.
+const SOLVED: [[u8; STRIP_POSITIONS as usize]; STRIP_ROWS as usize] =
+    [[0, 2, 1, 3], [3, 0, 2, 1], [1, 3, 0, 2]];
 
 /// Width of the example strip, in positions.
 pub const STRIP_POSITIONS: u8 = 4;
 /// Height of the example strip, in rows.
 pub const STRIP_ROWS: u8 = 3;
+
+/// What a worked picture shows about its clue.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Caption {
+    /// A plain arrangement that makes the clue true.
+    Fits,
+    /// Still true with the tiles the other way round.
+    Swapped,
+    /// Still true with a gap between the tiles.
+    Apart,
+    /// Still true at another position.
+    Elsewhere,
+    /// False: the tiles are not neighbours.
+    Gap,
+    /// False: the tiles are the wrong way round.
+    Reversed,
+    /// False: the tiles are in different positions.
+    Split,
+}
+
+impl Caption {
+    /// Whether the clue is true in a picture with this caption.
+    #[must_use]
+    pub const fn holds(self) -> bool {
+        match self {
+            Self::Fits | Self::Swapped | Self::Apart | Self::Elsewhere => true,
+            Self::Gap | Self::Reversed | Self::Split => false,
+        }
+    }
+
+    /// The message id of the caption.
+    #[must_use]
+    pub const fn message(self) -> &'static str {
+        match self {
+            Self::Fits => "teach-scene-fits",
+            Self::Swapped => "teach-scene-swapped",
+            Self::Apart => "teach-scene-apart",
+            Self::Elsewhere => "teach-scene-elsewhere",
+            Self::Gap => "teach-scene-gap",
+            Self::Reversed => "teach-scene-reversed",
+            Self::Split => "teach-scene-split",
+        }
+    }
+}
+
+/// One worked picture: tiles at positions counted from zero.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Scene {
+    /// The tiles placed, with their positions.
+    pub tiles: Vec<(Tile, u8)>,
+    /// What the picture shows, for the pictures of a clue with several.
+    pub caption: Option<Caption>,
+}
+
+impl Scene {
+    fn plain(tiles: &[(Tile, u8)]) -> Self {
+        Self {
+            tiles: tiles.to_vec(),
+            caption: None,
+        }
+    }
+
+    fn of(caption: Caption, tiles: &[(Tile, u8)]) -> Self {
+        Self {
+            tiles: tiles.to_vec(),
+            caption: Some(caption),
+        }
+    }
+}
+
+/// Whether the order a clue's tiles are drawn in says anything.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Order {
+    /// The outer tiles may be either way round.
+    Either,
+    /// The tiles are in the order drawn.
+    Fixed,
+}
+
+impl Order {
+    /// The `data-order` value the styles key on.
+    #[must_use]
+    pub const fn attr(self) -> &'static str {
+        match self {
+            Self::Either => "either",
+            Self::Fixed => "fixed",
+        }
+    }
+
+    /// The message id of the note.
+    #[must_use]
+    pub const fn message(self) -> &'static str {
+        match self {
+            Self::Either => "teach-order-either",
+            Self::Fixed => "teach-order-fixed",
+        }
+    }
+}
 
 impl Topic {
     /// A stable name, used in element ids.
@@ -88,10 +182,10 @@ impl Topic {
     #[must_use]
     pub const fn clue(self) -> Option<Clue> {
         match self {
-            Self::Near => Some(Clue::Near(DOG, CAT)),
+            Self::Near => Some(Clue::Near(DOG, PIZZA)),
             Self::Directional => Some(Clue::Directional {
-                left: DOG,
-                right: CAT,
+                left: APPLE,
+                right: DOG,
             }),
             Self::Vertical => Some(Clue::Vertical(DOG, APPLE)),
             Self::Between => Some(Clue::Between {
@@ -107,18 +201,55 @@ impl Topic {
         }
     }
 
-    /// Tiles placed in the example strip, with their positions (counted from
-    /// zero). For a clue topic the placement makes the clue true.
+    /// Whether the clue fixes the order of its tiles, for the clue kinds that
+    /// put tiles in a line.
     #[must_use]
-    pub fn arrangement(self) -> Vec<(Tile, u8)> {
+    pub const fn order(self) -> Option<Order> {
         match self {
-            Self::Near => vec![(DOG, 1), (CAT, 2)],
-            Self::Directional => vec![(DOG, 0), (CAT, 3)],
-            Self::Vertical => vec![(DOG, 1), (APPLE, 1)],
-            Self::Between => vec![(APPLE, 1), (DOG, 2), (PIZZA, 3)],
-            Self::Open => vec![(DOG, 2)],
-            Self::Board => vec![(DOG, 1)],
-            Self::Goal => vec![(DOG, 0), (CAT, 2), (APPLE, 1), (PIZZA, 3)],
+            Self::Near | Self::Between => Some(Order::Either),
+            Self::Directional => Some(Order::Fixed),
+            Self::Goal | Self::Board | Self::Vertical | Self::Open | Self::Failure => None,
+        }
+    }
+
+    /// The worked pictures, in the order they are shown. The first picture of
+    /// a clue topic makes the clue true; each caption says whether its own does.
+    #[must_use]
+    pub fn scenes(self) -> Vec<Scene> {
+        match self {
+            Self::Near => vec![
+                Scene::of(Caption::Fits, &[(DOG, 1), (PIZZA, 2)]),
+                Scene::of(Caption::Swapped, &[(PIZZA, 1), (DOG, 2)]),
+                Scene::of(Caption::Gap, &[(DOG, 0), (PIZZA, 2)]),
+            ],
+            Self::Directional => vec![
+                Scene::of(Caption::Fits, &[(APPLE, 1), (DOG, 2)]),
+                Scene::of(Caption::Apart, &[(APPLE, 0), (DOG, 3)]),
+                Scene::of(Caption::Reversed, &[(DOG, 1), (APPLE, 2)]),
+            ],
+            Self::Vertical => vec![
+                Scene::of(Caption::Fits, &[(DOG, 1), (APPLE, 1)]),
+                Scene::of(Caption::Elsewhere, &[(DOG, 3), (APPLE, 3)]),
+                Scene::of(Caption::Split, &[(DOG, 1), (APPLE, 2)]),
+            ],
+            Self::Between => vec![
+                Scene::of(Caption::Fits, &[(APPLE, 1), (DOG, 2), (PIZZA, 3)]),
+                Scene::of(Caption::Swapped, &[(PIZZA, 1), (DOG, 2), (APPLE, 3)]),
+                Scene::of(Caption::Gap, &[(APPLE, 0), (DOG, 2), (PIZZA, 3)]),
+            ],
+            Self::Open => vec![Scene::plain(&[(DOG, 2)])],
+            Self::Board => vec![Scene::plain(&[(DOG, 1)])],
+            Self::Goal => {
+                let solved: Vec<(Tile, u8)> = (0..STRIP_ROWS)
+                    .zip(SOLVED)
+                    .flat_map(|(category, row)| {
+                        (0..STRIP_POSITIONS)
+                            .zip(row)
+                            .map(move |(position, index)| (tile(category, index), position))
+                    })
+                    .collect();
+                vec![Scene::plain(&solved)]
+            }
             Self::Failure => Vec::new(),
         }
     }
@@ -153,31 +284,87 @@ pub fn tip_visible(dismissed: &[String], id: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{tip_visible, ALL, STRIP_POSITIONS, STRIP_ROWS};
+    use super::{tip_visible, Caption, Order, Topic, ALL, SOLVED, STRIP_POSITIONS, STRIP_ROWS};
+    use zebra_core::grid::Tile;
+
+    fn position_of(tiles: &[(Tile, u8)], tile: Tile) -> Option<u8> {
+        tiles.iter().find(|(t, _)| *t == tile).map(|&(_, p)| p)
+    }
 
     #[test]
-    fn every_clue_example_is_true_for_its_arrangement() {
+    fn every_clue_picture_is_marked_as_the_clue_judges_it() {
         for topic in ALL {
             let Some(clue) = topic.clue() else { continue };
-            let arrangement = topic.arrangement();
-            let place = |t| arrangement.iter().find(|(x, _)| *x == t).map(|&(_, p)| p);
-            assert_eq!(clue.eval(place), Some(true), "{topic:?}");
+            let scenes = topic.scenes();
+            assert!(!scenes.is_empty(), "{topic:?} has no picture");
+            for (i, scene) in scenes.iter().enumerate() {
+                let holds = scene.caption.is_none_or(Caption::holds);
+                assert_eq!(
+                    clue.eval(|t| position_of(&scene.tiles, t)),
+                    Some(holds),
+                    "{topic:?} picture {i}"
+                );
+                assert!(i > 0 || holds, "{topic:?} starts with a broken picture");
+            }
         }
     }
 
     #[test]
-    fn arrangements_fit_the_strip_and_never_double_up_a_cell() {
-        for topic in ALL {
-            let arrangement = topic.arrangement();
-            for (tile, position) in &arrangement {
-                assert!(tile.category < STRIP_ROWS && *position < STRIP_POSITIONS);
+    fn clue_pictures_take_every_tile_from_a_different_category() {
+        for topic in ALL.into_iter().filter(|t| t.clue().is_some()) {
+            for scene in topic.scenes() {
+                for (i, (a, _)) in scene.tiles.iter().enumerate() {
+                    for (b, _) in &scene.tiles[i + 1..] {
+                        assert_ne!(a.category, b.category, "{topic:?}");
+                    }
+                }
             }
-            for (i, (a, pa)) in arrangement.iter().enumerate() {
-                for (b, pb) in arrangement.iter().skip(i + 1) {
-                    assert!(
-                        a.category != b.category || pa != pb,
-                        "{topic:?} reuses a cell"
-                    );
+        }
+    }
+
+    #[test]
+    fn either_order_means_mirroring_a_fitting_picture_still_fits() {
+        for topic in ALL {
+            let (Some(clue), Some(order)) = (topic.clue(), topic.order()) else {
+                continue;
+            };
+            let first = &topic.scenes()[0];
+            let mirrored =
+                clue.eval(|t| position_of(&first.tiles, t).map(|p| STRIP_POSITIONS - 1 - p));
+            assert_eq!(mirrored, Some(order == Order::Either), "{topic:?}");
+        }
+        for topic in [Topic::Near, Topic::Between] {
+            assert!(
+                topic
+                    .scenes()
+                    .iter()
+                    .any(|s| s.caption == Some(Caption::Swapped)),
+                "{topic:?} shows the other order"
+            );
+        }
+    }
+
+    #[test]
+    fn the_goal_picture_has_every_tile_once_in_each_category() {
+        for row in SOLVED {
+            let mut sorted = row;
+            sorted.sort_unstable();
+            assert!(sorted.into_iter().eq(0..STRIP_POSITIONS));
+        }
+    }
+
+    #[test]
+    fn pictures_fit_the_strip_and_never_double_up_a_cell() {
+        for topic in ALL {
+            for scene in topic.scenes() {
+                for (i, (a, pa)) in scene.tiles.iter().enumerate() {
+                    assert!(a.category < STRIP_ROWS && *pa < STRIP_POSITIONS);
+                    for (b, pb) in &scene.tiles[i + 1..] {
+                        assert!(
+                            a.category != b.category || pa != pb,
+                            "{topic:?} reuses a cell"
+                        );
+                    }
                 }
             }
         }
@@ -210,6 +397,17 @@ mod tests {
                 let (title, sentence) = topic.messages();
                 assert!(text.has_message(&title), "{language:?} {title}");
                 assert!(text.has_message(&sentence), "{language:?} {sentence}");
+                for scene in topic.scenes() {
+                    if let Some(caption) = scene.caption {
+                        assert!(
+                            text.has_message(caption.message()),
+                            "{language:?} {caption:?}"
+                        );
+                    }
+                }
+                if let Some(order) = topic.order() {
+                    assert!(text.has_message(order.message()), "{language:?} {order:?}");
+                }
                 if let Some(example) = topic.example_message() {
                     assert!(text.has_message(&example), "{language:?} {example}");
                 }

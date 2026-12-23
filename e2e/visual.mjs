@@ -127,6 +127,14 @@ const scenarios = [
       await page.waitForSelector('#clue-pop-primary');
     },
   },
+  ...[['phone-small-help', phone], ['desktop-small-help', desktop]].map(([name, viewport]) => ({
+    name, viewport, scheme: 'light', query: small,
+    steps: async (page) => {
+      await page.locator('#menu-button').click();
+      await page.locator('#menu-howto').click();
+      await page.waitForSelector('.explain-body');
+    },
+  })),
   {
     name: 'phone-large-undone', viewport: phone, scheme: 'light', query: large,
     steps: async (page) => {

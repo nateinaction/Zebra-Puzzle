@@ -17,6 +17,7 @@ use zebra_core::grid::Tile;
 use crate::dom::{close_on_tab_focusout, focus_soon, schedule_tab_exit};
 use crate::dom_ids;
 use crate::teach::Topic;
+use crate::teach_view::order_note;
 use crate::ui::bool_attr;
 
 /// The five kinds of clue, in the order the panel groups them.
@@ -433,15 +434,30 @@ where
                 });
             }
         >
-            <button type="button" id=dom_ids::CLUE_POP_PRIMARY on:click=cross_out>
-                {move || say(if is_used() { "clue-uncross" } else { "clue-cross-out" })}
-            </button>
-            <Show when=move || !is_used()>
-            <button type="button" on:click=light>
-                {move || say(if is_lit() { "clue-unhighlight" } else { "clue-highlight" })}
-            </button>
-            </Show>
-            <button type="button" class="explain" aria-label=move || say("clue-explain") on:click=explain>"?"</button>
+            <div class="pop-head" data-kind=kind.attr()>
+                <span class="pop-kind">
+                    <span>{move || say(kind.message())}</span>
+                    {order_note(kind.topic(), move |id| say(id))}
+                </span>
+                // The dialog is already labelled with this sentence.
+                <span class="pop-sentence" aria-hidden="true">{move || sentence.get()}</span>
+            </div>
+            <div class="pop-actions">
+                <button
+                    type="button"
+                    id=dom_ids::CLUE_POP_PRIMARY
+                    data-act=move || if is_used() { "show" } else { "hide" }
+                    on:click=cross_out
+                >
+                    {move || say(if is_used() { "clue-uncross" } else { "clue-cross-out" })}
+                </button>
+                <Show when=move || !is_used()>
+                    <button type="button" data-act="light" on:click=light>
+                        {move || say(if is_lit() { "clue-unhighlight" } else { "clue-highlight" })}
+                    </button>
+                </Show>
+                <button type="button" class="explain" aria-label=move || say("clue-explain") on:click=explain>"?"</button>
+            </div>
         </div>
     }
 }
