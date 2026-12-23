@@ -1,0 +1,35 @@
+[package]
+name = "zebra-fuzz"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+zebra-core = { path = "../crates/core" }
+zebra-data = { path = "../crates/data" }
+zebra-terminal = { path = "../crates/terminal" }
+
+[[bin]]
+name = "params_decode"
+path = "fuzz_targets/params_decode.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "data_from_json"
+path = "fuzz_targets/data_from_json.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "terminal_parse"
+path = "fuzz_targets/terminal_parse.rs"
+test = false
+doc = false
+
+# Its own workspace: the fuzz crate is not built with the site or tests.
+[workspace]

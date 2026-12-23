@@ -1,0 +1,13 @@
+include = [
+  "Cargo.toml",
+  "crates/*/Cargo.toml",
+  "fuzz/Cargo.toml",
+  "rust-toolchain.toml",
+  "deny.toml",
+  "clippy.toml",
+  "_typos.toml",
+  "taplo.toml",
+]
+
+[formatting]
+column_width = 100
