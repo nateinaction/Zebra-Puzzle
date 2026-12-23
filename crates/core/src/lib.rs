@@ -25,3 +25,6 @@ mod testing;
 
 #[cfg(test)]
 mod oracle;
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod pareto_research;
