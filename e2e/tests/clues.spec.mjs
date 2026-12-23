@@ -432,14 +432,16 @@ phoneTest('touch swipes ignore clue popovers and tapping a clue card still opens
   const cdp = await context.newCDPSession(page);
   const popBox = await popover.boundingBox();
   const [x, y] = [popBox.x + popBox.width / 2, popBox.y + popBox.height / 2];
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 1 }] });
   for (let i = 1; i <= 5; i += 1) {
     await cdp.send('Input.dispatchTouchEvent', {
       type: 'touchMove',
-      touchPoints: [{ x: x - (120 * i) / 5, y }],
+      touchPoints: [{ x: x - (120 * i) / 5, y, id: 1 }],
     });
   }
+  await page.waitForTimeout(80);
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await cdp.detach();
   await page.waitForTimeout(100);
   assert.equal(
     await page.locator('.clue[data-cur]').evaluateAll((e) => e.map((x) => x.id).join()),

@@ -228,8 +228,8 @@ a:focus, input:focus, form button:focus, button.help:focus, .dialog-close:focus,
 .dock-bar .dock-undo { margin-left: auto; font-weight: 700; }
 
 /* A clue's popup opens above the card, over the dock. */
-.clue-panel .popover { position: absolute; left: 0; right: auto; top: auto; bottom: calc(100% + 4px); z-index: 70; width: max-content; }
-.clue-panel .popover button { flex: 1 0 auto; }
+.clue-panel .popover { position: absolute; left: 0; right: auto; top: auto; bottom: calc(100% + 4px); z-index: 70; width: max-content; touch-action: none; }
+.clue-panel .popover button { flex: 1 0 auto; touch-action: none; }
 .clue-panel .popover .explain { flex: 0 0 auto; min-width: 2.75rem; font-weight: 700; }
 
 .clue { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 4px; border: 2px solid transparent; border-radius: 0; background: var(--tint, var(--cell)); }
