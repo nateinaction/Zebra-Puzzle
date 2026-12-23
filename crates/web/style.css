@@ -1,293 +1,144 @@
+/* ---------------------------------------------------------------------------
+   Theme tokens: light by default, dark via explicit selection or OS preference.
+   Every color pair and shape fill is verified in `crates/web/src/contrast.rs`.
+   --------------------------------------------------------------------------- */
 :root {
   --bg: #f4f5f9; --fg: #1b1f2e; --muted: #555b6e; --line: #7b8296; --edge: #d8dce8;
-  --cell: #ffffff; --answer: #e6eafc; --given: #eceef4; --focus: #1d4fd8;
-  --bad: #b3261e; --good: #1b6e20;
-  --cellbg: #d3d9e7; --ok: #dcf1e2; --box: #fcfcfe; --panel: #e9ebf4; --acc: #3f51c7; --hi: #ffe27a; --glow: 84 110 245; --tilebg: #ffffffd9; --lit: #b58900; --undone: #8e24aa;
+  --cell: #ffffff; --answer: #e6eafc; --focus: #1d4fd8; --bad: #b3261e; --good: #1b6e20;
+  --cellbg: #d3d9e7; --ok: #dcf1e2; --box: #fcfcfe; --panel: #e9ebf4; --acc: #3f51c7;
+  --hi: #ffe27a; --lit: #7a5800; --undone: #8e24aa; --glow: 84 110 245; --tilebg: #ffffffd9;
+  --tint-near: #d2e6f4; --tint-directional: #f4d2e3; --tint-vertical: #d2f4e3;
+  --tint-between: #f4e0d2; --tint-open: #f4ecd2;
+  --shape-red: #c62828; --shape-blue: #1565c0; --shape-green: #2e7d32;
+  --shape-orange: #c24d00; --shape-purple: #6a1b9a; --shape-yellow: #947200;
   --shadow: 0 1px 2px #1b1f2e14, 0 4px 14px #1b1f2e0f; --float: 0 8px 28px #1b1f2e40;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --bg: #12141c; --fg: #eceef5; --muted: #a6acbe; --line: #6c7388; --edge: #2c3142;
-    --cell: #1b1e2a; --answer: #232b4a; --given: #282c3a; --focus: #9db4ff;
-    --bad: #f2b8b5; --good: #8fd694;
-    --cellbg: #2c3244; --ok: #1a3526; --box: #1f2331; --panel: #181b27; --acc: #9aa9ff; --hi: #7a6200; --glow: 140 165 255; --tilebg: #ffffff1c; --lit: #ffd54f; --undone: #e0a6ff;
+    --cell: #1b1e2a; --answer: #232b4a; --focus: #9db4ff; --bad: #f2b8b5; --good: #8fd694;
+    --cellbg: #2c3244; --ok: #1a3526; --box: #1f2331; --panel: #181b27; --acc: #9aa9ff;
+    --hi: #7a6200; --lit: #ffd54f; --undone: #e0a6ff; --glow: 140 165 255; --tilebg: #ffffff1c;
+    --tint-near: #21303b; --tint-directional: #3b212e; --tint-vertical: #213b2e;
+    --tint-between: #3b2c21; --tint-open: #3b3421;
+    --shape-red: #ff6b6b; --shape-blue: #64b5f6; --shape-green: #66bb6a;
+    --shape-orange: #ffa726; --shape-purple: #c785eb; --shape-yellow: #ffd54f;
     --shadow: 0 1px 2px #0004; --float: 0 8px 28px #000a;
   }
 }
 :root[data-theme="dark"] {
-    --bg: #12141c; --fg: #eceef5; --muted: #a6acbe; --line: #6c7388; --edge: #2c3142;
-    --cell: #1b1e2a; --answer: #232b4a; --given: #282c3a; --focus: #9db4ff;
-    --bad: #f2b8b5; --good: #8fd694;
-    --cellbg: #2c3244; --ok: #1a3526; --box: #1f2331; --panel: #181b27; --acc: #9aa9ff; --hi: #7a6200; --glow: 140 165 255; --tilebg: #ffffff1c; --lit: #ffd54f; --undone: #e0a6ff;
-    --shadow: 0 1px 2px #0004; --float: 0 8px 28px #000a;
+  --bg: #12141c; --fg: #eceef5; --muted: #a6acbe; --line: #6c7388; --edge: #2c3142;
+  --cell: #1b1e2a; --answer: #232b4a; --focus: #9db4ff; --bad: #f2b8b5; --good: #8fd694;
+  --cellbg: #2c3244; --ok: #1a3526; --box: #1f2331; --panel: #181b27; --acc: #9aa9ff;
+  --hi: #7a6200; --lit: #ffd54f; --undone: #e0a6ff; --glow: 140 165 255; --tilebg: #ffffff1c;
+  --tint-near: #21303b; --tint-directional: #3b212e; --tint-vertical: #213b2e;
+  --tint-between: #3b2c21; --tint-open: #3b3421;
+  --shape-red: #ff6b6b; --shape-blue: #64b5f6; --shape-green: #66bb6a;
+  --shape-orange: #ffa726; --shape-purple: #c785eb; --shape-yellow: #ffd54f;
+  --shadow: 0 1px 2px #0004; --float: 0 8px 28px #000a;
 }
+
+/* ---------------------------------------------------------------------------
+   Base layout, typography, accessibility helpers, and reduced-motion policy.
+   --------------------------------------------------------------------------- */
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 body { margin: 0; padding: 16px; background: var(--bg); color: var(--fg); font: 16px/1.45 system-ui, sans-serif; accent-color: var(--acc); }
 h1, h2 { margin: 0 0 12px; letter-spacing: -0.015em; line-height: 1.2; }
 /* Pages of text and forms are one centred column; the puzzle uses the full width. */
 main:not(:has(.board)) { max-width: 40rem; margin: 0 auto; }
-.board { display: inline-block; margin: 8px 0 16px; }
-.row { display: flex; align-items: stretch; }
-.cell { position: relative; padding: 4px; background: var(--cell); border: 1px solid var(--line); margin: -1px 0 0 -1px; }
-.cell[data-state="answered"] { background: var(--answer); border: 3px solid var(--fg); }
-.cell[data-state="given"] { background: var(--given); border: 3px double var(--fg); }
-.cell:focus, .cand:focus, .popover button:focus { outline: 3px solid var(--focus); outline-offset: 1px; }
-.answer { display: flex; flex-direction: column; align-items: center; text-align: center; font-size: 0.8rem; }
-.answer .emoji { font-size: 1.6rem; line-height: 1; }
-.cand .emoji { font-size: calc(var(--cand, 2.25rem) * 0.62); line-height: 1; }
-.candidates { display: grid; grid-template-columns: repeat(var(--cols, 3), var(--cand, 2.25rem)); gap: 2px; }
-.cand { font: inherit; width: var(--cand, 2.25rem); height: var(--cand, 2.25rem); display: flex; align-items: center; justify-content: center; padding: 2px; background: var(--cell); color: var(--fg); border: 1px solid var(--line); cursor: pointer; }
-.cand[data-status="hidden"] { opacity: 0.45; border-style: dashed; text-decoration: line-through; }
-.cand[data-status="ruled-out"] { opacity: 0.3; border-style: dotted; cursor: not-allowed; }
-.cand[data-status="ruled-out"]::after { content: "×"; }
-.shape { width: calc(var(--cand, 2.25rem) * 0.66); height: calc(var(--cand, 2.25rem) * 0.66); stroke: var(--fg); stroke-width: 1.5; }
-.shape.red { fill: #c62828; } .shape.blue { fill: #1565c0; } .shape.green { fill: #2e7d32; }
-.shape.orange { fill: #ef6c00; } .shape.purple { fill: #6a1b9a; } .shape.yellow { fill: #f9a825; }
-.popover { position: absolute; z-index: 5; left: 0; top: 100%; display: flex; gap: 4px; padding: 6px; background: var(--cell); border: 2px solid var(--fg); }
-.popover button, .actions button { font: inherit; padding: 6px 12px; min-height: 2.5rem; background: var(--cell); color: var(--fg); border: 2px solid var(--fg); cursor: pointer; }
-.message { font-weight: 600; }
-.message:empty, .notice:empty { margin: 0; }
-.message.warn { color: var(--bad); }
-.status-won { max-width: 40rem; margin: 8px auto; padding: 10px 14px; background: var(--ok); color: var(--good); border: 2px solid var(--good); border-radius: 10px; font-weight: 700; }
-.status-lost { color: var(--bad); }
-.clues { padding-left: 1.4rem; max-width: 40rem; }
-.code { font-family: ui-monospace, monospace; font-size: 0.75rem; color: var(--muted); word-break: break-all; text-align: center; }
-.announcer { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+a { color: var(--fg); text-decoration: underline; }
+button { border-radius: 8px; }
+.cand, button, input, select { touch-action: manipulation; }
+
+.visually-hidden, .announcer { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.announcer { white-space: nowrap; }
+/* The category name is for screen readers only; the tiles show the category. */
+.rowhead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+a:focus, input:focus, form button:focus, button.help:focus, .dialog-close:focus, .note button:focus, .popover button:focus, .settings button:focus, .settings select:focus, #screen-back:focus, #feedback-button:focus, #feedback-notes:focus, .toast-new:focus { outline: 3px solid var(--focus); outline-offset: 1px; }
+.cell:focus, .cand:focus, #menu-button:focus, .menu button:focus { outline: 3px solid var(--focus); outline-offset: -3px; }
+.clue .clue-btn:focus { outline: 3px solid var(--focus); outline-offset: 2px; }
+
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
 
-.clue-group h3 { margin: 12px 0 4px; font-size: 1rem; }
-.clue-group ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
-.clue { display: inline-flex; align-items: center; gap: 8px; padding: 6px 8px; border: 2px solid var(--fg); background: var(--tint, var(--cell)); }
-.clue[data-kind="near"] { --tint: #d2e6f4; }
-.clue[data-kind="directional"] { --tint: #f4d2e3; }
-.clue[data-kind="vertical"] { --tint: #d2f4e3; }
-.clue[data-kind="between"] { --tint: #f4e0d2; }
-.clue[data-kind="open"] { --tint: #f4ecd2; }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .clue[data-kind="near"] { --tint: #21303b; }
-  :root:not([data-theme="light"]) .clue[data-kind="directional"] { --tint: #3b212e; }
-  :root:not([data-theme="light"]) .clue[data-kind="vertical"] { --tint: #213b2e; }
-  :root:not([data-theme="light"]) .clue[data-kind="between"] { --tint: #3b2c21; }
-  :root:not([data-theme="light"]) .clue[data-kind="open"] { --tint: #3b3421; }
-}
-:root[data-theme="dark"] .clue[data-kind="near"] { --tint: #21303b; }
-:root[data-theme="dark"] .clue[data-kind="directional"] { --tint: #3b212e; }
-:root[data-theme="dark"] .clue[data-kind="vertical"] { --tint: #213b2e; }
-:root[data-theme="dark"] .clue[data-kind="between"] { --tint: #3b2c21; }
-:root[data-theme="dark"] .clue[data-kind="open"] { --tint: #3b3421; }
-.clue .picture, .example .picture { display: inline-flex; align-items: center; gap: 4px; }
-.clue .picture.stack, .example .picture.stack { flex-direction: column; }
-.clue .tile, .example .tile { display: inline-flex; width: 2rem; height: 2rem; align-items: center; justify-content: center; background: var(--cell); border: 1px solid var(--line); }
-.clue .arrow, .example .arrow { width: 2.25rem; height: 1rem; stroke: var(--fg); fill: var(--fg); stroke-width: 2; }
-.clue .tag { font-size: 0.75rem; color: var(--muted); }
-.clue[data-used="true"] .words { text-decoration: line-through; }
-.clue[data-broken="true"] { border-style: dashed; border-width: 4px; outline: 3px solid var(--bad); }
-.clue .flag { font-weight: 700; color: var(--bad); }
+/* Boot status (initial loading indicator and noscript fallback). */
+.boot-status { max-width: 40rem; margin: 2rem auto; text-align: center; color: var(--muted); }
+:root:not([data-js]) #boot-loading { display: none; }
 
-/* Each group of controls is a card. The legend floats, which takes it off the
-   border and puts it inside the card as a heading. */
-fieldset { min-width: 0; margin: 0 0 16px; padding: 16px; background: var(--cell); border: 1px solid var(--edge); border-radius: 12px; box-shadow: var(--shadow); }
-legend { float: left; width: 100%; margin: 0 0 10px; padding: 0; font-weight: 700; font-size: 1.05rem; }
-legend + * { clear: both; }
-fieldset > :last-child { margin-bottom: 0; }
-fieldset p:has(> input[type="number"]) { display: flex; align-items: center; margin: 0; }
-fieldset p:has(> input[type="number"]) + p { margin-top: 10px; }
-fieldset p > label:not(.visually-hidden):has(+ input[type="number"]) { min-width: 7rem; }
-label { margin-right: 8px; }
-input[type="number"] { font: inherit; width: 5rem; min-height: 2.75rem; padding: 2px 10px; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; }
-.help { margin: 2px 0 8px; color: var(--muted); font-size: 0.9rem; }
-/* The chosen option is outlined as well as having its button filled. */
-.option { display: grid; grid-template-columns: auto 1fr; margin-bottom: 8px; padding: 10px 12px; border: 1px solid var(--edge); border-radius: 8px; }
-.option:has(input:checked) { background: var(--answer); border-color: var(--acc); }
-.option .help:last-child { margin-bottom: 0; }
-.option input { width: 1.25rem; height: 1.25rem; margin-right: 6px; vertical-align: middle; }
-.option .help { grid-column: 2; }
-form button { font: inherit; padding: 6px 16px; min-height: 2.75rem; background: var(--cell); color: var(--fg); cursor: pointer; margin-right: 6px; }
-input:focus, form button:focus { outline: 3px solid var(--focus); outline-offset: 1px; }
-.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+/* ---------------------------------------------------------------------------
+   Top bar, hamburger menu, and feedback button.
+   --------------------------------------------------------------------------- */
+.topbar { position: relative; display: flex; align-items: center; gap: 12px; margin: -16px -16px 16px; padding: 8px 16px; background: var(--cell); border-bottom: 1px solid var(--edge); }
+.topbar h1 { flex: 1 1 auto; min-width: 0; margin: 0; font-size: 1.25rem; overflow-wrap: break-word; }
+#menu-button { position: relative; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 3rem; height: 3rem; min-width: 3rem; padding: 0; font-size: 0; line-height: 0; background: none; color: var(--fg); border: 1px solid transparent; border-radius: 8px; cursor: pointer; }
+/* Three drawn bars, not a text glyph: a glyph sits wherever its font puts it, and bars centre exactly. */
+#menu-button::before { content: ""; display: block; width: 1.5rem; height: 1.125rem; background: linear-gradient(currentColor 0 0) top / 100% 2px no-repeat, linear-gradient(currentColor 0 0) center / 100% 2px no-repeat, linear-gradient(currentColor 0 0) bottom / 100% 2px no-repeat; }
+#menu-button[aria-expanded="true"] { background: var(--cellbg); border-color: var(--acc); }
+#feedback-button { flex: 0 0 auto; font: inherit; font-size: 0.9rem; min-height: 2.75rem; padding: 4px 16px; background: var(--cell); color: var(--fg); border: 1px solid var(--line); border-radius: 999px; cursor: pointer; white-space: nowrap; }
+.menu-scrim { position: fixed; inset: 0; z-index: 90; }
+.menu { position: absolute; top: 100%; left: 8px; z-index: 91; display: flex; flex-direction: column; min-width: 12rem; margin-top: 4px; background: var(--cell); border: 1px solid var(--edge); border-radius: 12px; box-shadow: var(--float); overflow: hidden; }
+.menu button { font: inherit; text-align: left; min-height: 3rem; padding: 8px 16px; background: var(--cell); color: var(--fg); border: 0; border-radius: 0; cursor: pointer; }
+.menu button + button { border-top: 1px solid var(--edge); }
 
-.notice { color: var(--bad); font-weight: 600; }
-
-
-/* Touch targets. The candidate is the thing tapped. WCAG 2.2 asks for 24 CSS px
-   as a floor and 44 as the comfortable size; the size steps down only as the
-   board gets crowded, and never below 28 px (1.75rem). */
+/* ---------------------------------------------------------------------------
+   Board, cells, candidates, shapes, highlights, and states.
+   The board scrolls inside its own box so the page never scrolls sideways.
+   Touch targets step down only as the board gets crowded, never below 28 px.
+   --------------------------------------------------------------------------- */
+.board-wrap { max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; }
+.board { display: flex; width: 100%; margin: 8px 0; }
 .board[data-n="3"], .board[data-n="4"] { --cand: 2.75rem; }
 .board[data-n="5"] { --cand: 2.5rem; }
 .board[data-n="6"] { --cand: 2.25rem; }
 .board[data-n="7"] { --cand: 2rem; }
 .board[data-n="8"] { --cand: 1.75rem; }
-.cand, button, input, select { touch-action: manipulation; }
-
-/* The board scrolls inside its own box, so the rest of the page never
-   scrolls sideways. Pinch zoom stays available (the viewport is not locked). */
-.board-wrap { max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; }
-
-/* Portrait screens turn the board: each category becomes a column and the
-   positions run down. Only the layout changes, not the document order, so the
-   reading order and focus survive a rotation. */
-@media (orientation: portrait) {
-  .board { display: flex; flex-direction: row; align-items: flex-start; }
-  .row { flex-direction: column; align-items: stretch; }
-  .cell { margin: 0 0 0 -1px; }
-}
-
-/* On narrow screens the tile popover is a sheet at the bottom of the screen,
-   always fully visible and easy to reach with a thumb. */
-@media (max-width: 600px) {
-  .popover { position: fixed; left: 8px; right: 8px; top: auto; bottom: 8px; justify-content: center; }
-  .popover button { min-height: 3rem; flex: 1; }
-  body { padding: 8px; }
-}
-
-button.help { font: inherit; font-weight: 700; width: 2rem; height: 2rem; min-width: 2rem; margin-left: 6px; padding: 0; border-radius: 50%; background: var(--cell); color: var(--acc); border: 1px solid var(--line); cursor: pointer; vertical-align: middle; }
-button.help:focus, .dialog-close:focus, .note button:focus, #menu-button:focus, .menu button:focus, #screen-back:focus { outline: 3px solid var(--focus); outline-offset: 1px; }
-/* The help dialog is a modal: a dimmed backdrop, a centred card, and a large
-   close button in its top right corner that stays put while the text scrolls. */
-.scrim { position: fixed; inset: 0; z-index: 80; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgb(0 0 0 / 0.55); }
-.explainer { position: relative; display: flex; width: min(36rem, 100%); max-height: 100%; background: var(--cell); color: var(--fg); border: 1px solid var(--edge); border-radius: 14px; box-shadow: var(--float); }
-.explain-scroll { overflow: auto; padding: 16px 64px 16px 16px; }
-.dialog-close { position: absolute; top: 4px; right: 4px; width: 3rem; height: 3rem; min-width: 3rem; padding: 0; font-size: 0; border-radius: 50%; background: var(--bg); color: var(--fg); border: 1px solid var(--line); cursor: pointer; }
-.dialog-close::before { content: "\2715"; font-size: 1.5rem; line-height: 1; }
-.explain-body h3 { margin: 0 0 4px; }
-.example { margin-top: 10px; padding: 12px; background: var(--bg); border: 1px solid var(--edge); border-radius: 8px; }
-.example-label { margin: 0 0 4px; font-weight: 700; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
-.example .picture { margin: 4px 0; }
-.strip { display: inline-block; margin: 4px 0; }
-.strip-row { display: flex; }
-.strip-cell { width: 2.5rem; height: 2.5rem; display: flex; align-items: center; justify-content: center; border: 1px solid var(--line); margin: -1px 0 0 -1px; background: var(--cell); }
-.strip-cell .emoji { font-size: 1.5rem; line-height: 1; }
-@media (orientation: portrait) { .strip { display: inline-flex; } .strip-row { flex-direction: column; margin: 0 0 0 -1px; } .strip-cell { margin: -1px 0 0 0; } }
-.example-sentence, .example-arrangement { margin: 4px 0; }
-.topic { margin: 0 0 16px; padding: 16px; background: var(--cell); border: 1px solid var(--edge); border-radius: 12px; box-shadow: var(--shadow); }
-.note { display: flex; gap: 12px; align-items: center; justify-content: space-between; max-width: 40rem; margin: 0 auto 12px; padding: 10px 10px 10px 14px; background: var(--answer); border: 1px solid var(--edge); border-radius: 10px; }
-.note button { flex: none; font: inherit; font-weight: 600; padding: 4px 14px; min-height: 2.75rem; background: var(--cell); color: var(--fg); border: 1px solid var(--line); cursor: pointer; }
-
-/* Candidate columns by count (no inline styles, so a strict CSP can forbid them). */
-.candidates[data-cols="1"] { --cols: 1; }
-.candidates[data-cols="2"] { --cols: 2; }
-.candidates[data-cols="3"] { --cols: 3; }
-
-a { color: var(--fg); text-decoration: underline; }
-a:focus { outline: 3px solid var(--focus); outline-offset: 1px; }
-/* Every cell is as big as an open cell, so answering one does not change the
-   layout and the same position lines up across categories. The header takes
-   two lines so wrapped names do not push a column out of line. */
 .board[data-cols="1"] { --bcols: 1; } .board[data-cols="2"] { --bcols: 2; } .board[data-cols="3"] { --bcols: 3; }
 .board[data-rows="1"] { --brows: 1; } .board[data-rows="2"] { --brows: 2; } .board[data-rows="3"] { --brows: 3; }
-.cell {
-  box-sizing: border-box;
-  min-width: calc(var(--bcols, 3) * var(--cand, 2.25rem) + (var(--bcols, 3) - 1) * 2px + 12px);
-  min-height: calc(var(--brows, 2) * var(--cand, 2.25rem) + (var(--brows, 2) - 1) * 2px + 12px);
-}
 
-/* ---------------------------------------------------------------------------
-   Visual design from the phone-layout prototype (layout A, rounds 4 and 5):
-   cells that touch with no borders, filled borderless candidates, square
-   corners, clues grouped by kind on a tinted panel as fit-to-content cards
-   with a tint per kind, a glow on hover, and a square popover. Only looks
-   change here; roles, focus order and the text every state also carries stay.
-   --------------------------------------------------------------------------- */
-button { border-radius: 8px; }
-.settings button, .settings select, .actions button, form button { border: 1px solid var(--line); border-radius: 8px; }
-.settings button[aria-pressed="true"] { background: var(--cellbg); color: var(--fg); border-color: var(--acc); font-weight: 600; }
-form button.primary { min-width: 10rem; min-height: 3rem; background: var(--acc); color: var(--bg); border-color: var(--acc); font-weight: 700; }
-
-/* Board: touching cells, a filled backdrop, borderless filled candidates. */
-.board { margin: 8px 0 8px; }
-.row { gap: 0; }
-.cell, .cell[data-state] { margin: 0; border: 0; border-radius: 0; padding: 2px; background: var(--cellbg); }
+.row { display: flex; align-items: stretch; gap: 0; }
+.row:has(.cell:hover, .cell:focus-within) .cell:not(:focus) { outline: 2px solid var(--acc); outline-offset: -2px; }
+.cell { position: relative; display: grid; margin: 0; padding: 2px; border: 0; border-radius: 0; background: var(--cellbg); aspect-ratio: var(--bcols, 3) / var(--brows, 2); min-height: 0; }
 .cell[data-state="answered"], .cell[data-state="given"] { background: var(--ok); }
-/* Bands: cells of one category alternate between a plain and a tinted
-   background, so neighbours are easy to tell apart. The stripes run across the
-   board in landscape (a category is a row) and horizontally in portrait (a
-   category is a column and its cells run down). The first child of a row is
-   its hidden header, so the first cell is an even child. Cells with an answer
-   keep their own colour. The category under the pointer or focus is outlined. */
+.cell[data-state="given"]::after { content: "\1F512" / ""; position: absolute; top: 3px; right: 5px; font-size: 0.9rem; line-height: 1; }
+/* Bands: cells of one category alternate between a plain and a tinted background.
+   The first child of a row is its hidden header, so the first cell is even. */
 .row .cell:nth-child(even):not([data-state="answered"], [data-state="given"]) { background: color-mix(in srgb, var(--cellbg) 72%, var(--acc)); }
 .row .cell:nth-child(even):not([data-state="answered"], [data-state="given"]) .cand { background: color-mix(in srgb, var(--box) 80%, var(--acc)); }
 /* A tile a clue lights keeps the same highlight on the tinted bands. */
 .row .cell:nth-child(even):not([data-state="answered"], [data-state="given"]) .cand[data-lit="true"]:not([data-status="ruled-out"]) { background: var(--hi); }
-.row:has(.cell:hover, .cell:focus-within) .cell:not(:focus) { outline: 2px solid var(--acc); outline-offset: -2px; }
-.cell { border-right: 2px solid var(--bg); }
-.candidates { gap: 2px; }
-.cand { border: 0; border-radius: 0; background: var(--box); padding: 0; }
-.cand[data-status="hidden"] { opacity: 0.22; border: 0; text-decoration: line-through; }
-.cand[data-status="ruled-out"] { opacity: 0.22; border: 0; }
-.shape { stroke-width: 1.2; }
-.cell:focus, .cand:focus { outline: 3px solid var(--focus); outline-offset: -3px; }
 
-/* The clue dock: the clues on the current page with an arrow at each side, above
-   a bar with the filters and undo. It stays at the bottom of the screen while the
-   board scrolls, and ends the page. The headings are for screen readers. */
-.clue-dock { position: sticky; bottom: 0; z-index: 50; margin: 8px calc(50% - 50vw) 0; background: var(--panel); border-top: 1px solid var(--line); box-shadow: 0 -6px 20px #1b1f2e1f; }
-.clue-dock button { font: inherit; min-width: 2.75rem; min-height: 2.75rem; border-radius: 0; }
-.clue-dock button:disabled { opacity: 0.45; cursor: default; }
-/* The arrows keep their space when they are not there, so the clues never move
-   under the player's finger. A swipe sideways on the clues also turns the page. */
-.clue-area { display: grid; grid-template-columns: 2.75rem minmax(0, 1fr) 2.75rem; }
-.clue-panel { grid-column: 2; grid-row: 1; max-height: 38vh; margin: 0; padding: 10px 0 6px; display: flex; flex-wrap: wrap; align-content: flex-start; justify-content: safe center; gap: 8px; touch-action: pan-y pinch-zoom; }
-.dock-turn { grid-row: 1; padding: 0; font-size: 1.5rem; font-weight: 700; line-height: 1; background: none; color: var(--acc); border: 0; cursor: pointer; }
-#dock-previous { grid-column: 1; }
-#dock-next { grid-column: 3; }
-.clue-panel h2, .clue-group h3 { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip: rect(0 0 0 0); }
-.clue-group, .clue-group ul { display: contents; }
-.clue:not([data-cur]), .clue[data-hide] { display: none; }
-.dock-note { margin: 0; padding: 10px 12px 0; font-weight: 600; }
-.dock-note:empty { display: none; }
-/* The filters read as filters: a funnel and the word, then a checkbox for each.
-   They share their lines with undo, which keeps to the right end of the last. */
-.dock-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 6px max(8px, 50vw - 28rem) 8px; font-size: 0.8rem; }
-.dock-filters { display: contents; }
-.dock-filters-label { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; }
-.dock-filters-label svg { width: 1rem; height: 1rem; fill: currentColor; }
-.dock-bar button { padding: 4px 6px; background: var(--box); color: var(--fg); border: 1px solid var(--edge); cursor: pointer; }
-.dock-filters button { display: inline-flex; align-items: center; gap: 4px; }
-.dock-filters button::before { content: "" / ""; width: 1rem; height: 1rem; border: 2px solid currentColor; font-size: 0.8rem; font-weight: 700; line-height: 0.8rem; text-align: center; }
-.dock-filters button[aria-pressed="true"]::before { content: "\2713" / ""; background: var(--acc); color: var(--bg); border-color: var(--acc); }
-.dock-bar .dock-undo { margin-left: auto; font-weight: 700; }
-/* A clue's popup opens above the card, over the dock. */
-.clue-panel .popover { position: absolute; left: 0; right: auto; top: auto; bottom: calc(100% + 4px); z-index: 70; width: max-content; }
-.clue-panel .popover button { flex: 1 0 auto; }
-.clue-panel .popover .explain { flex: 0 0 auto; min-width: 2.75rem; font-weight: 700; }
-/* The tile popup is a sheet at the bottom of the screen, and goes over the dock. */
-.cell .popover { z-index: 60; }
-.clue { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 4px; border: 2px solid transparent; border-radius: 0; background: var(--tint, var(--cell)); }
-.clue .picture-wrap { position: relative; display: flex; flex-direction: column; align-items: center; }
-.clue .tile, .example .tile { width: 2.9rem; height: 2.9rem; border: 0; border-radius: 0; background: var(--tilebg); font-size: 1.9rem; line-height: 1; }
-.clue .arrow, .example .arrow { width: 2.25rem; height: 1.4rem; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
-.clue .words { font-size: 0.9rem; padding: 2px 4px; max-width: 18rem; }
-.clue[data-used="true"] .clue-btn { opacity: 0.55; }
-.clue[data-used="true"] .picture-wrap::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(to top right, transparent calc(50% - 1.5px), var(--fg) calc(50% - 1.5px), var(--fg) calc(50% + 1.5px), transparent calc(50% + 1.5px)); }
-.clue[data-broken="true"] { border: 2px dashed var(--bad); outline: 3px solid var(--bad); }
+.answer { container-type: inline-size; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; font-size: 0.75rem; }
+.answer .emoji { font-size: clamp(1.2rem, 50cqi, 3.2rem); line-height: 1; }
 
-/* Popover: a square panel with an accent border. */
-.popover { background: var(--bg); border: 2px solid var(--acc); border-radius: 0; box-shadow: var(--float); transform: translateX(var(--shift, 0px)); }
-.popover button { border: 1px solid var(--line); border-radius: 0; }
+/* Candidate columns by count (no inline styles, so a strict CSP can forbid them). */
+.candidates { display: grid; grid-template-columns: repeat(var(--cols, 3), 1fr); grid-auto-rows: 1fr; gap: 2px; width: 100%; height: 100%; }
+.candidates[data-cols="1"] { --cols: 1; } .candidates[data-cols="2"] { --cols: 2; } .candidates[data-cols="3"] { --cols: 3; }
 
-/* Hover glow on mouse only; it fades out slowly and nothing flashes. */
-.cand, .cell, .clue, .popover button { transition: box-shadow 0.9s ease-out; }
-@media (hover: hover) {
-  .cand:hover, .clue:hover, .popover button:hover { transition-duration: 0.05s; position: relative; z-index: 2; box-shadow: 0 0 12px 4px rgb(var(--glow) / 0.95), inset 0 0 0 999px rgb(var(--glow) / 0.3); }
-  .cell:hover { transition-duration: 0.05s; box-shadow: inset 0 0 16px 3px rgb(var(--glow) / 0.8), inset 0 0 0 999px rgb(var(--glow) / 0.18); }
-}
-@media (prefers-reduced-motion: reduce) { .cand, .cell, .cell::before, .clue, .popover button { transition: none !important; } }
+.cand { container-type: inline-size; font: inherit; width: 100%; height: auto; min-width: 0; min-height: 0; aspect-ratio: 1; display: flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: 0; background: var(--box); color: var(--fg); cursor: pointer; }
+.cand .emoji { font-size: clamp(0.75rem, 56cqi, 2.2rem); line-height: 1; }
+.cand[data-lit="true"] { background: var(--hi); box-shadow: inset 0 0 0 3px var(--lit); color: var(--fg); }
+.cand[data-status="ruled-out"][data-lit="true"] { background: var(--box); box-shadow: none; }
+/* Out of play means crossed out and grey: hidden or ruled-out candidates get a diagonal strike. */
+.cand[data-status="hidden"], .cand[data-status="ruled-out"] { position: relative; opacity: 0.22; filter: grayscale(1); }
+.cand[data-status="ruled-out"] { cursor: not-allowed; }
+.cand[data-status="hidden"]::after, .cand[data-status="ruled-out"]::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(to top right, transparent calc(50% - 1.5px), var(--fg) calc(50% - 1.5px), var(--fg) calc(50% + 1.5px), transparent calc(50% + 1.5px)); }
 
-/* A component's display must never beat the hidden attribute. */
-[hidden] { display: none !important; }
+.shape { width: 66%; height: 66%; stroke: var(--fg); stroke-width: 1.2; }
+.shape.red { fill: var(--shape-red); } .shape.blue { fill: var(--shape-blue); } .shape.green { fill: var(--shape-green); }
+.shape.orange { fill: var(--shape-orange); } .shape.purple { fill: var(--shape-purple); } .shape.yellow { fill: var(--shape-yellow); }
 
-/* Fluid board: the columns (portrait) or rows (landscape) share the width,
-   every cell has the shape of its candidate grid, and the candidates fill the
-   cell. The minimum size keeps touch targets at the size set above; a bigger
-   board scrolls inside its own box. */
-.board { display: flex; width: 100%; }
-.row .cell { aspect-ratio: var(--bcols, 3) / var(--brows, 2); min-height: 0; display: grid; }
-.candidates { grid-template-columns: repeat(var(--cols, 3), 1fr); grid-auto-rows: 1fr; width: 100%; height: 100%; }
-.cand { width: auto; height: auto; min-width: 0; min-height: 0; aspect-ratio: 1; }
-.cand .emoji { font-size: clamp(1rem, 7vw, 2.2rem); }
-.shape { width: 66%; height: 66%; }
-.answer { justify-content: center; font-size: 0.75rem; }
-.answer .emoji { font-size: clamp(1.6rem, 12vw, 3.2rem); }
+/* Lost-move and latest-undo markers: never rely on colour alone. */
+.cell[data-failed="true"] { outline: 4px dashed var(--bad); outline-offset: -4px; position: relative; z-index: 1; }
+.cell[data-failed="true"]::after { content: "\2716"; position: absolute; top: 2px; right: 6px; color: var(--bad); font-weight: 700; font-size: 1.5rem; line-height: 1; }
+.cand[data-failed="true"] { outline: 3px solid var(--bad); outline-offset: -3px; opacity: 1; filter: none; }
+
+.cand[data-undone="true"] { position: relative; outline: 3px dashed var(--undone); outline-offset: -3px; }
+.board .row .cell[data-undone="true"]:not(:focus) { outline: 4px dashed var(--undone); outline-offset: -4px; }
+.clue[data-undone="true"] { outline: 3px dashed var(--undone); outline-offset: -1px; }
+.cand[data-undone="true"]::before, .cell[data-undone="true"]::after, .clue[data-undone="true"]::before { content: "\21B6" / ""; position: absolute; top: 0; left: 0; z-index: 2; padding: 0 2px; background: var(--undone); color: var(--bg); font-size: 1rem; font-weight: 700; line-height: 1.1; pointer-events: none; }
+
+/* Portrait turns the board: each category becomes a column and positions run down. */
 @media (orientation: portrait) {
   .board { flex-direction: row; align-items: flex-start; justify-content: safe center; }
   .row { flex: 1 1 0; flex-direction: column; max-width: 10rem; min-width: calc(var(--bcols, 3) * var(--cand, 2.25rem) + (var(--bcols, 3) - 1) * 2px + 4px); }
@@ -298,54 +149,127 @@ form button.primary { min-width: 10rem; min-height: 3rem; background: var(--acc)
   .row { align-items: flex-start; justify-content: safe center; }
   .row .cell { flex: 1 1 0; max-width: 10rem; min-width: calc(var(--bcols, 3) * var(--cand, 2.25rem) + (var(--bcols, 3) - 1) * 2px + 4px); }
 }
-/* Clue cards hug their picture. The tag and the used toggle are small and do
-   not widen the card; in portrait the pictures turn on end, like the board. */
-.clue .tag { contain: inline-size; align-self: stretch; text-align: center; font-size: 0.65rem; overflow-wrap: anywhere; }
-.clue .flag { font-size: 0.65rem; contain: inline-size; align-self: stretch; text-align: center; }
+
+/* ---------------------------------------------------------------------------
+   Popovers (board tile actions and clue actions).
+   --------------------------------------------------------------------------- */
+.popover { position: absolute; z-index: 5; left: 0; top: 100%; display: flex; gap: 4px; padding: 6px; background: var(--bg); border: 2px solid var(--acc); border-radius: 0; box-shadow: var(--float); transform: translateX(var(--shift, 0px)); }
+.popover button { font: inherit; padding: 6px 12px; min-height: 2.5rem; background: var(--cell); color: var(--fg); border: 1px solid var(--line); border-radius: 0; cursor: pointer; }
+/* The tile popup goes over the dock. */
+.cell .popover { z-index: 60; }
+.pop-art { display: inline-flex; align-items: center; justify-content: center; width: 3rem; min-height: 3rem; flex: 0 0 auto; }
+.pop-art .emoji { font-size: 2rem; line-height: 1; }
+.pop-art .shape { width: 2.25rem; height: 2.25rem; }
+
+/* On narrow screens the tile popover is a bottom sheet and padding tightens. */
+@media (max-width: 600px) {
+  body { padding: 8px; }
+  .topbar { gap: 8px; margin: -8px -8px 12px; padding: 8px; }
+  .popover { position: fixed; left: 8px; right: 8px; top: auto; bottom: 8px; align-items: center; justify-content: center; }
+  .popover button { min-height: 3rem; flex: 1; }
+  .pop-art { width: 3.5rem; }
+}
+
+/* ---------------------------------------------------------------------------
+   Clue dock, paged clue cards, filters, and stretched arrows.
+   --------------------------------------------------------------------------- */
+.clue-dock { position: sticky; bottom: 0; z-index: 50; margin: 8px calc(50% - 50vw) 0; background: var(--panel); border-top: 1px solid var(--line); box-shadow: 0 -6px 20px #1b1f2e1f; }
+.clue-dock button { font: inherit; min-width: 2.75rem; min-height: 2.75rem; border-radius: 0; }
+.clue-dock button:disabled { opacity: 0.45; cursor: default; }
+.clue-area { display: grid; grid-template-columns: 2.75rem minmax(0, 1fr) 2.75rem; }
+.clue-panel { grid-column: 2; grid-row: 1; max-height: 38vh; margin: 0; padding: 10px 0 6px; display: flex; flex-wrap: wrap; align-content: flex-start; justify-content: safe center; gap: 8px; touch-action: pan-y pinch-zoom; }
+.dock-turn { grid-row: 1; padding: 0; font-size: 1.5rem; font-weight: 700; line-height: 1; background: none; color: var(--acc); border: 0; cursor: pointer; }
+#dock-previous { grid-column: 1; }
+#dock-next { grid-column: 3; }
+.clue-panel h2, .clue-group h3 { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip: rect(0 0 0 0); }
+.clue-group, .clue-group ul { display: contents; }
+.clue-group ul { list-style: none; margin: 0; padding: 0; }
+.clue:not([data-cur]), .clue[data-hide] { display: none; }
+.dock-note { margin: 0; padding: 10px 12px 0; font-weight: 600; }
+.dock-note:empty { display: none; }
+
+.dock-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 6px max(8px, 50vw - 28rem) 8px; font-size: 0.8rem; }
+.dock-filters { display: contents; }
+.dock-filters-label { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; }
+.dock-filters-label svg { width: 1rem; height: 1rem; fill: currentColor; }
+.dock-bar button { padding: 4px 6px; background: var(--box); color: var(--fg); border: 1px solid var(--edge); cursor: pointer; }
+.dock-filters button { display: inline-flex; align-items: center; gap: 4px; }
+.dock-filters button::before { content: "" / ""; width: 1rem; height: 1rem; border: 2px solid currentColor; font-size: 0.8rem; font-weight: 700; line-height: 0.8rem; text-align: center; }
+.dock-filters button[aria-pressed="true"]::before { content: "\2713" / ""; background: var(--acc); color: var(--bg); border-color: var(--acc); }
+.dock-bar .dock-undo { margin-left: auto; font-weight: 700; }
+
+/* A clue's popup opens above the card, over the dock. */
+.clue-panel .popover { position: absolute; left: 0; right: auto; top: auto; bottom: calc(100% + 4px); z-index: 70; width: max-content; }
+.clue-panel .popover button { flex: 1 0 auto; }
+.clue-panel .popover .explain { flex: 0 0 auto; min-width: 2.75rem; font-weight: 700; }
+
+.clue { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 4px; border: 2px solid transparent; border-radius: 0; background: var(--tint, var(--cell)); }
+.clue[data-kind="near"] { --tint: var(--tint-near); }
+.clue[data-kind="directional"] { --tint: var(--tint-directional); }
+.clue[data-kind="vertical"] { --tint: var(--tint-vertical); }
+.clue[data-kind="between"] { --tint: var(--tint-between); }
+.clue[data-kind="open"] { --tint: var(--tint-open); }
+.clue .clue-btn { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 0; min-width: 0; min-height: 0; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.clue .clue-btn[aria-expanded="true"] { outline: 2px solid var(--acc); outline-offset: 2px; }
+.clue .picture-wrap { position: relative; display: flex; flex-direction: column; align-items: center; }
+.clue .picture, .example .picture { display: inline-flex; align-items: center; gap: 4px; }
+.clue .picture.stack, .example .picture.stack { flex-direction: column; }
+.clue .tile, .example .tile { display: inline-flex; align-items: center; justify-content: center; width: 2.9rem; height: 2.9rem; border: 0; border-radius: 0; background: var(--tilebg); font-size: 1.9rem; line-height: 1; }
+.clue .arrow, .example .arrow { width: 2.25rem; height: 1.4rem; stroke: var(--fg); fill: var(--fg); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.clue .words { font-size: 0.9rem; padding: 2px 4px; max-width: 18rem; }
+.clue .tag { contain: inline-size; align-self: stretch; text-align: center; font-size: 0.65rem; color: var(--muted); overflow-wrap: anywhere; }
+.clue .picture .tag { contain: none; align-self: auto; }
+.clue .picture.stack .tag { font-size: 1.5rem; contain: none; align-self: center; }
+.clue .flag { font-size: 0.65rem; font-weight: 700; color: var(--bad); contain: inline-size; align-self: stretch; text-align: center; }
+.clue[data-lit="true"] { border-color: var(--lit); box-shadow: 0 0 0 2px var(--lit); }
+.clue[data-used="true"] .words { text-decoration: line-through; }
+.clue[data-used="true"] .clue-btn { opacity: 0.55; filter: grayscale(1); }
+.clue[data-used="true"] .picture-wrap::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(to top right, transparent calc(50% - 1.5px), var(--fg) calc(50% - 1.5px), var(--fg) calc(50% + 1.5px), transparent calc(50% + 1.5px)); }
+.clue[data-broken="true"] { border: 2px dashed var(--bad); outline: 3px solid var(--bad); }
+
+/* Cards stretch to match their row (portrait) or column (landscape), and their
+   arrows grow with them via `.stretch-arrow` while the SVG arrow hides. */
+.stretch-arrow { display: none; }
 @media (orientation: portrait) {
   .clue .picture, .example .picture { flex-direction: column; }
   .clue .picture.stack, .example .picture.stack { flex-direction: row; }
   .clue .arrow, .example .arrow { transform: rotate(90deg); margin: 0.45rem -0.45rem; }
-  .clue .picture.stack .tag { align-self: center; }
+  .clue-panel .clue-btn, .clue-panel .picture-wrap, .clue-panel .picture-wrap > span, .clue-panel .picture { flex: 1; align-self: stretch; }
+  .clue-panel .picture-wrap, .clue-panel .picture-wrap > span { display: flex; flex-direction: column; align-items: center; }
+  .clue-panel .picture { justify-content: center; }
+  .clue-panel .arrow { display: none; }
+  .clue-panel .stretch-arrow { display: block; flex: 1; align-self: center; position: relative; width: 1.4rem; min-height: 2.25rem; margin: 0; padding: 0.55rem 0; background: linear-gradient(var(--fg), var(--fg)) center / 2.4px 100% no-repeat; background-clip: content-box; background-origin: content-box; }
+  .clue-panel .stretch-arrow[data-dashed="true"] { background: repeating-linear-gradient(to bottom, var(--fg) 0 5px, transparent 5px 8px) center / 2.4px 100% no-repeat; background-clip: content-box; background-origin: content-box; }
+  .clue-panel .stretch-arrow[data-start="true"]::before, .clue-panel .stretch-arrow[data-end="true"]::after { content: ""; position: absolute; left: 50%; width: 0.9rem; height: 0.6rem; margin-left: -0.45rem; background: var(--fg); }
+  .clue-panel .stretch-arrow[data-start="true"]::before { top: 0; clip-path: polygon(50% 0, 0 100%, 100% 100%); }
+  .clue-panel .stretch-arrow[data-end="true"]::after { bottom: 0; clip-path: polygon(50% 100%, 0 0, 100% 0); }
+  .clue-group:has(.clue[data-kind="vertical"]) ul { display: flex; flex-direction: column; gap: 6px; }
+  .clue-group ul:not(:has(.clue[data-cur]:not([data-hide]))) { display: none; }
+}
+@media (orientation: landscape) {
+  .clue-panel { flex-direction: column; justify-content: flex-start; align-content: safe center; }
+  .clue-group:has(.clue[data-kind="vertical"]) ul { display: flex; flex-direction: row; gap: 6px; align-self: flex-start; }
+  .clue-group ul:not(:has(.clue[data-cur]:not([data-hide]))) { display: none; }
+  .clue-panel .clue[data-kind="vertical"] { align-self: flex-start; }
+  .clue-panel .clue-btn, .clue-panel .picture-wrap, .clue-panel .picture-wrap > span, .clue-panel .picture { align-self: stretch; }
+  .clue-panel .picture-wrap { align-items: stretch; }
+  .clue-panel .picture-wrap > span { display: flex; flex-direction: column; }
+  .clue-panel .picture:not(.stack) { flex: 1; justify-content: center; }
+  .clue-panel .picture:not(.stack) .arrow { display: none; }
+  .clue-panel .picture:not(.stack) .stretch-arrow { display: block; flex: 1; position: relative; min-width: 2.25rem; height: 1.4rem; margin: 0; padding: 0 0.55rem; background: linear-gradient(var(--fg), var(--fg)) center / 100% 2.4px no-repeat; background-clip: content-box; background-origin: content-box; }
+  .clue-panel .picture:not(.stack) .stretch-arrow[data-dashed="true"] { background: repeating-linear-gradient(to right, var(--fg) 0 5px, transparent 5px 8px) center / 100% 2.4px no-repeat; background-clip: content-box; background-origin: content-box; }
+  .clue-panel .stretch-arrow[data-start="true"]::before, .clue-panel .stretch-arrow[data-end="true"]::after { content: ""; position: absolute; top: 50%; width: 0.6rem; height: 0.9rem; margin-top: -0.45rem; background: var(--fg); }
+  .clue-panel .stretch-arrow[data-start="true"]::before { left: 0; clip-path: polygon(0 50%, 100% 0, 100% 100%); }
+  .clue-panel .stretch-arrow[data-end="true"]::after { right: 0; clip-path: polygon(100% 50%, 0 0, 0 100%); }
 }
 
-/* Tapping a clue lights the tiles it names on the board: a fill and a ring,
-   never colour alone. */
-.clue .clue-btn { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 0; min-width: 0; min-height: 0; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
-.clue .clue-btn:focus { outline: 3px solid var(--focus); outline-offset: 2px; }
-.clue[data-lit="true"] { border-color: var(--lit); box-shadow: 0 0 0 2px var(--lit); }
-.cand[data-lit="true"] { background: var(--hi); box-shadow: inset 0 0 0 3px var(--lit); color: var(--fg); }
-.cell[data-lit="true"] { outline: 3px solid var(--lit); outline-offset: -3px; }
-.clue .picture.stack .tag { font-size: 1.5rem; contain: none; align-self: center; }
-
-/* Corrections found by looking at the built page. Only the kind label under a
-   picture is kept from widening its card; the "#3" beside an open clue's tile
-   and the "=" of a same-position clue keep their natural size. */
-.clue .picture .tag { contain: none; align-self: auto; }
-.cand[data-status="ruled-out"][data-lit="true"] { background: var(--box); box-shadow: none; }
-
-/* Out of play means crossed out and grey: a candidate that is hidden or ruled
-   out, and a clue marked as used, get a diagonal strike and lose their colour. */
-.cand[data-status="hidden"], .cand[data-status="ruled-out"] { position: relative; filter: grayscale(1); text-decoration: none; }
-.cand[data-status="ruled-out"]::after, .cand[data-status="hidden"]::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(to top right, transparent calc(50% - 1.5px), var(--fg) calc(50% - 1.5px), var(--fg) calc(50% + 1.5px), transparent calc(50% + 1.5px)); }
-.clue[data-used="true"] .clue-btn { filter: grayscale(1); }
-
-/* A lost puzzle: a banner above the board, and the move that lost it is ringed
-   in red, dashed, and marked with a cross, so it never relies on colour alone. */
-.status-lost { max-width: 40rem; margin: 8px auto; padding: 10px 14px; background: var(--cell); border: 3px solid var(--bad); border-radius: 10px; font-weight: 700; }
-.status-lost::before { content: "\2716 "; }
-.cell[data-failed="true"] { outline: 4px dashed var(--bad); outline-offset: -4px; position: relative; z-index: 1; }
-.cell[data-failed="true"]::after { content: "\2716"; position: absolute; top: 2px; right: 6px; color: var(--bad); font-weight: 700; font-size: 1.5rem; line-height: 1; }
-.cand[data-failed="true"] { outline: 3px solid var(--bad); outline-offset: -3px; opacity: 1; filter: none; }
-
-/* The category name is for screen readers only; the tiles show the category. */
-.rowhead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-
-/* Hovering a cell makes the edges of its row and column glow, fading smoothly
-   along the line: each cell fades from the strength at its near edge to the
-   strength at its far edge, and the cells fade in one after another, flowing
-   out from the hovered cell. A row runs the other way once the board is turned. */
+/* ---------------------------------------------------------------------------
+   Hover effects (mouse only; slow fade-out, disabled under reduced motion).
+   --------------------------------------------------------------------------- */
+.cand, .cell, .clue, .popover button { transition: box-shadow 0.9s ease-out; }
 @media (hover: hover) {
+  .cand:hover, .clue:hover, .popover button:hover { transition-duration: 0.05s; position: relative; z-index: 2; box-shadow: 0 0 12px 4px rgb(var(--glow) / 0.95), inset 0 0 0 999px rgb(var(--glow) / 0.3); }
+  .cell:hover { transition-duration: 0.05s; box-shadow: inset 0 0 16px 3px rgb(var(--glow) / 0.8), inset 0 0 0 999px rgb(var(--glow) / 0.18); }
   .cell::before { content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 1; opacity: 0; transition: opacity 0.45s ease-out; --c: rgb(var(--glow)); mask-image: linear-gradient(var(--d), rgb(0 0 0 / var(--n)), rgb(0 0 0 / var(--f))); }
   .cell { --d: to right; }
   .cell:not([data-glow="0"])::before { opacity: 1; }
@@ -371,76 +295,61 @@ form button.primary { min-width: 10rem; min-height: 3rem; background: var(--acc)
     .cell[data-band="col"] { --d: to right; }
     .cell[data-band="col-rev"] { --d: to left; }
   }
+  .settings button:hover, form button:hover, .note button:hover, .menu button:hover, .dock-bar button:hover:not(:disabled), .dock-turn:hover, #menu-button:hover, #feedback-button:hover, #screen-back:hover { box-shadow: inset 0 0 0 99px color-mix(in srgb, var(--fg) 8%, transparent); }
 }
-.cell[data-state="given"]::after { content: "\1F512" / ""; position: absolute; top: 3px; right: 5px; font-size: 0.9rem; line-height: 1; }
 
 /* ---------------------------------------------------------------------------
-   Top bar and menu: a hamburger at the top left opens Settings and How to play.
+   Status banners, notifications, timer, and puzzle code.
    --------------------------------------------------------------------------- */
-.topbar { position: relative; display: flex; align-items: center; gap: 12px; margin: -16px -16px 16px; padding: 8px 16px; background: var(--cell); border-bottom: 1px solid var(--edge); }
-/* Long titles wrap instead of running under the feedback button. */
-.topbar h1 { margin: 0 7.5rem 0 0; font-size: 1.25rem; }
-@media (max-width: 600px) { .topbar { margin: -8px -8px 12px; padding: 8px; } }
-#menu-button { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 3rem; height: 3rem; min-width: 3rem; padding: 0; font-size: 0; line-height: 0; background: none; color: var(--fg); border: 1px solid transparent; border-radius: 8px; cursor: pointer; }
-/* Three drawn bars, not a text glyph: a glyph sits wherever its font puts it, and bars centre exactly. */
-#menu-button::before { content: ""; display: block; width: 1.5rem; height: 1.125rem; background: linear-gradient(currentColor 0 0) top / 100% 2px no-repeat, linear-gradient(currentColor 0 0) center / 100% 2px no-repeat, linear-gradient(currentColor 0 0) bottom / 100% 2px no-repeat; }
-#menu-button[aria-expanded="true"] { background: var(--cellbg); border-color: var(--acc); }
-.menu-scrim { position: fixed; inset: 0; z-index: 90; }
-.menu { position: absolute; top: 100%; left: 8px; z-index: 91; display: flex; flex-direction: column; min-width: 12rem; margin-top: 4px; background: var(--cell); border: 1px solid var(--edge); border-radius: 12px; box-shadow: var(--float); overflow: hidden; }
-.menu button { font: inherit; text-align: left; min-height: 3rem; padding: 8px 16px; background: var(--cell); color: var(--fg); border: 0; border-radius: 0; cursor: pointer; }
-.menu button + button { border-top: 1px solid var(--edge); }
-.menu button:focus, #menu-button:focus { outline: 3px solid var(--focus); outline-offset: -3px; }
+.message { font-weight: 600; }
+.message:empty, .notice:empty { margin: 0; }
+.message.warn, .notice { color: var(--bad); font-weight: 600; }
+.status-won { max-width: 40rem; margin: 8px auto; padding: 10px 14px; background: var(--ok); color: var(--good); border: 2px solid var(--good); border-radius: 10px; font-weight: 700; }
+.status-lost { max-width: 40rem; margin: 8px auto; padding: 10px 14px; background: var(--cell); color: var(--bad); border: 3px solid var(--bad); border-radius: 10px; font-weight: 700; }
+.status-lost::before { content: "\2716 "; }
+.code { font-family: ui-monospace, monospace; font-size: 0.75rem; color: var(--muted); word-break: break-all; text-align: center; }
+.timer { margin: 0; font-variant-numeric: tabular-nums; }
 
-/* The settings page. */
-#screen-back, .settings button, .settings select { font: inherit; padding: 4px 12px; min-height: 2.75rem; background: var(--cell); color: var(--fg); cursor: pointer; }
-.settings select { border: 1px solid var(--line); border-radius: 8px; }
-.settings fieldset button { margin-right: 8px; }
-.settings p { margin: 4px 0; }
-.settings button:focus, .settings select:focus { outline: 3px solid var(--focus); outline-offset: 1px; }
-.settings input[type="checkbox"] { width: 1.25rem; height: 1.25rem; margin-right: 6px; vertical-align: middle; }
-
-/* Clue cards open a popup, anchored under the card. */
-.clue { position: relative; }
-.clue .clue-btn[aria-expanded="true"] { outline: 2px solid var(--acc); outline-offset: 2px; }
-
-/* A popup also shows the tile it acts on. */
-.pop-art { display: inline-flex; align-items: center; justify-content: center; width: 3rem; min-height: 3rem; flex: 0 0 auto; }
-.pop-art .emoji { font-size: 2rem; line-height: 1; }
-.pop-art .shape { width: 2.25rem; height: 2.25rem; }
-
-/* The play-by-play notification drops in from the top, and is swiped away or
-   goes by itself. A warning also carries a mark, so colour is never the only cue. */
+/* Play-by-play toast drops in from the top and can be swiped away. */
 .toast { position: fixed; z-index: 100; top: 8px; left: 50%; max-width: min(32rem, calc(100% - 16px)); padding: 10px 16px; transform: translate(-50%, -150%); opacity: 0; background: var(--bg); color: var(--fg); border: 2px solid var(--acc); font-weight: 600; border-radius: 8px; box-shadow: var(--float); touch-action: none; user-select: none; }
-/* It starts above the screen and a moment later is marked as entered, so it drops
-   down by a transition. Reduced motion switches every transition off, and it then
-   simply appears. */
 .toast[data-entered="true"] { transform: translate(-50%, 0); opacity: 1; transition: transform 0.25s ease-out, opacity 0.25s ease-out; }
 .toast.warn { border-color: var(--bad); }
 .toast.warn::before { content: "\26A0\FE0F\00A0"; }
+.toast-new { display: block; margin: 8px auto 0; font: inherit; padding: 4px 12px; min-height: 2.75rem; background: var(--cell); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
 
-/* The tile the popup acts on sits beside its buttons, even in the bottom sheet. */
-@media (max-width: 600px) {
-  .popover { align-items: center; }
-  .pop-art { width: 3.5rem; }
-}
+/* ---------------------------------------------------------------------------
+   Forms, settings, your data, help page, notes, and modal dialogs.
+   --------------------------------------------------------------------------- */
+fieldset { min-width: 0; margin: 0 0 16px; padding: 16px; background: var(--cell); border: 1px solid var(--edge); border-radius: 12px; box-shadow: var(--shadow); }
+legend { float: left; width: 100%; margin: 0 0 10px; padding: 0; font-weight: 700; font-size: 1.05rem; }
+legend + * { clear: both; }
+fieldset > :last-child { margin-bottom: 0; }
+fieldset p:has(> input[type="number"]) { display: flex; align-items: center; margin: 0; }
+fieldset p:has(> input[type="number"]) + p { margin-top: 10px; }
+fieldset p > label:not(.visually-hidden):has(+ input[type="number"]) { min-width: 7rem; }
+label { margin-right: 8px; }
+input[type="number"] { font: inherit; width: 5rem; min-height: 2.75rem; padding: 2px 10px; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; }
+.help { margin: 2px 0 8px; color: var(--muted); font-size: 0.9rem; }
+.option { display: grid; grid-template-columns: auto 1fr; margin-bottom: 8px; padding: 10px 12px; border: 1px solid var(--edge); border-radius: 8px; }
+.option:has(input:checked) { background: var(--answer); border-color: var(--acc); }
+.option .help { grid-column: 2; }
+.option .help:last-child { margin-bottom: 0; }
+.option input { width: 1.25rem; height: 1.25rem; margin-right: 6px; vertical-align: middle; }
+form button { font: inherit; padding: 6px 16px; min-height: 2.75rem; background: var(--cell); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; margin-right: 6px; }
+form button.primary { min-width: 10rem; min-height: 3rem; background: var(--acc); color: var(--bg); border-color: var(--acc); font-weight: 700; }
+button.help { font: inherit; font-weight: 700; width: 2rem; height: 2rem; min-width: 2rem; margin-left: 6px; padding: 0; border-radius: 50%; background: var(--cell); color: var(--acc); border: 1px solid var(--line); cursor: pointer; vertical-align: middle; }
+form button.help { width: 2.5rem; height: 2.5rem; min-width: 2.5rem; min-height: 2.5rem; padding: 0; margin-right: 0; border-radius: 50%; }
 
-/* The Back button on every page that replaces the puzzle matches the settings buttons. */
-#screen-back { margin: 0 0 16px; padding: 4px 12px; min-height: 2.75rem; background: var(--cell); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+#screen-back, .settings button, .settings select { font: inherit; padding: 4px 12px; min-height: 2.75rem; background: var(--cell); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+#screen-back { margin: 0 0 16px; }
+#screen-back::before { content: "\2190\00A0"; }
+.settings button[aria-pressed="true"] { background: var(--cellbg); color: var(--fg); border-color: var(--acc); font-weight: 600; }
+.settings fieldset button { margin-right: 8px; }
+.settings p { margin: 4px 0; }
+.settings input[type="checkbox"] { width: 1.25rem; height: 1.25rem; margin-right: 6px; vertical-align: middle; }
 
-/* Feedback: a button at the top right opens a notes form. */
-#feedback-button { position: absolute; top: 10px; right: 12px; z-index: 1; font: inherit; font-size: 0.9rem; min-height: 2.75rem; padding: 4px 16px; background: var(--cell); color: var(--fg); border: 1px solid var(--line); border-radius: 999px; cursor: pointer; }
-#feedback-button:focus, #feedback-notes:focus { outline: 3px solid var(--focus); outline-offset: 1px; }
-.feedback { width: min(36rem, 100%); }
-.feedback-body { flex: 1; }
-.feedback-body h3 { margin: 0 0 8px; }
-.feedback-body p { margin: 0 0 8px; }
-#feedback-notes { display: block; box-sizing: border-box; width: 100%; font: inherit; padding: 8px; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; resize: vertical; }
-
-/* The tile set choices: one box each, in columns where there is room. */
 .tilesets { columns: 14rem auto; column-gap: 16px; }
 .tilesets p { margin: 0 0 6px; break-inside: avoid; }
-
-/* Your data: a page like Settings, with big targets for touch. */
 .pills { display: flex; flex-wrap: wrap; gap: 8px; }
 .data h3 { margin: 20px 0 6px; }
 .data .tilesets p { display: flex; align-items: center; gap: 6px; min-height: 2.75rem; }
@@ -452,69 +361,26 @@ form button.primary { min-width: 10rem; min-height: 3rem; background: var(--acc)
 .data #totals { padding-left: 1.25rem; }
 .data label { display: inline-flex; align-items: center; min-height: 2.75rem; }
 
-/* The ? buttons inside the setup form stay round: the form's own button rules
-   would otherwise stretch them to the form button height and square the corners. */
-form button.help { width: 2.5rem; height: 2.5rem; min-width: 2.5rem; min-height: 2.5rem; padding: 0; margin-right: 0; border-radius: 50%; }
+.scrim { position: fixed; inset: 0; z-index: 80; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgb(0 0 0 / 0.55); }
+.explainer { position: relative; display: flex; width: min(36rem, 100%); max-height: 100%; background: var(--cell); color: var(--fg); border: 1px solid var(--edge); border-radius: 14px; box-shadow: var(--float); }
+.explain-scroll { overflow: auto; padding: 16px 64px 16px 16px; }
+.dialog-close { position: absolute; top: 4px; right: 4px; width: 3rem; height: 3rem; min-width: 3rem; padding: 0; font-size: 0; border-radius: 50%; background: var(--bg); color: var(--fg); border: 1px solid var(--line); cursor: pointer; }
+.dialog-close::before { content: "\2715"; font-size: 1.5rem; line-height: 1; }
+.explain-body h3 { margin: 0 0 4px; }
+.example { margin-top: 10px; padding: 12px; background: var(--bg); border: 1px solid var(--edge); border-radius: 8px; }
+.example-label { margin: 0 0 4px; font-weight: 700; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.example .picture { margin: 4px 0; }
+.strip { display: inline-block; margin: 4px 0; }
+.strip-row { display: flex; }
+.strip-cell { width: 2.5rem; height: 2.5rem; display: flex; align-items: center; justify-content: center; border: 1px solid var(--line); margin: -1px 0 0 -1px; background: var(--cell); }
+.strip-cell .emoji { font-size: 1.5rem; line-height: 1; }
+@media (orientation: portrait) { .strip { display: inline-flex; } .strip-row { flex-direction: column; margin: 0 0 0 -1px; } .strip-cell { margin: -1px 0 0 0; } }
+.example-sentence, .example-arrangement { margin: 4px 0; }
+.topic { margin: 0 0 16px; padding: 16px; background: var(--cell); border: 1px solid var(--edge); border-radius: 12px; box-shadow: var(--shadow); }
+.note { display: flex; gap: 12px; align-items: center; justify-content: space-between; max-width: 40rem; margin: 0 auto 12px; padding: 10px 10px 10px 14px; background: var(--answer); border: 1px solid var(--edge); border-radius: 10px; }
+.note button { flex: none; font: inherit; font-weight: 600; padding: 4px 14px; min-height: 2.75rem; background: var(--cell); color: var(--fg); border: 1px solid var(--line); cursor: pointer; }
 
-/* The loss notification stays up and carries a button to start a new puzzle. */
-.toast-new { display: block; margin: 8px auto 0; font: inherit; padding: 4px 12px; min-height: 2.75rem; background: var(--cell); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
-.toast-new:focus { outline: 3px solid var(--focus); outline-offset: 1px; }
-
-/* The way back to the puzzle carries an arrow, so it reads as "back" without the words. */
-#screen-back::before { content: "\2190\00A0"; }
-
-/* Cards are stretched to the height of their row (turned) or the width of their
-   column (landscape), and their arrows grow with them. The arrow is drawn again
-   as a line the card can stretch; the drawn one is hidden meanwhile. */
-.stretch-arrow { display: none; }
-@media (orientation: portrait) {
-  .clue-panel .clue-btn, .clue-panel .picture-wrap, .clue-panel .picture-wrap > span, .clue-panel .picture { flex: 1; align-self: stretch; }
-  .clue-panel .picture-wrap, .clue-panel .picture-wrap > span { display: flex; flex-direction: column; align-items: center; }
-  .clue-panel .picture { justify-content: center; }
-  .clue-panel .arrow { display: none; }
-  .clue-panel .stretch-arrow { display: block; flex: 1; align-self: center; position: relative; width: 1.4rem; min-height: 2.25rem; margin: 0; padding: 0.55rem 0; background: linear-gradient(var(--fg), var(--fg)) center / 2.4px 100% no-repeat; background-clip: content-box; background-origin: content-box; }
-  .clue-panel .stretch-arrow[data-dashed="true"] { background: repeating-linear-gradient(to bottom, var(--fg) 0 5px, transparent 5px 8px) center / 2.4px 100% no-repeat; background-clip: content-box; background-origin: content-box; }
-  .clue-panel .stretch-arrow[data-start="true"]::before, .clue-panel .stretch-arrow[data-end="true"]::after { content: ""; position: absolute; left: 50%; width: 0.9rem; height: 0.6rem; margin-left: -0.45rem; background: var(--fg); }
-  .clue-panel .stretch-arrow[data-start="true"]::before { top: 0; clip-path: polygon(50% 0, 0 100%, 100% 100%); }
-  .clue-panel .stretch-arrow[data-end="true"]::after { bottom: 0; clip-path: polygon(50% 100%, 0 0, 100% 0); }
-  /* Same-position cards are short, so those on the page stack in one column. */
-  .clue-group:has(.clue[data-kind="vertical"]) ul { display: flex; flex-direction: column; gap: 6px; }
-  .clue-group ul:not(:has(.clue[data-cur]:not([data-hide]))) { display: none; }
-}
-/* Landscape: the cards are short and wide, so they fill the area top to bottom
-   and then start another column. Same-position cards are tall, so they sit
-   side by side as one block, each as narrow as it is. */
-@media (orientation: landscape) {
-  .clue-panel { flex-direction: column; justify-content: flex-start; align-content: safe center; }
-  .clue-group:has(.clue[data-kind="vertical"]) ul { display: flex; flex-direction: row; gap: 6px; align-self: flex-start; }
-  .clue-group ul:not(:has(.clue[data-cur]:not([data-hide]))) { display: none; }
-  .clue-panel .clue[data-kind="vertical"] { align-self: flex-start; }
-  .clue-panel .clue-btn, .clue-panel .picture-wrap, .clue-panel .picture-wrap > span, .clue-panel .picture { align-self: stretch; }
-  .clue-panel .picture-wrap { align-items: stretch; }
-  .clue-panel .picture-wrap > span { display: flex; flex-direction: column; }
-  .clue-panel .picture:not(.stack) { flex: 1; justify-content: center; }
-  .clue-panel .picture:not(.stack) .arrow { display: none; }
-  .clue-panel .picture:not(.stack) .stretch-arrow { display: block; flex: 1; position: relative; min-width: 2.25rem; height: 1.4rem; margin: 0; padding: 0 0.55rem; background: linear-gradient(var(--fg), var(--fg)) center / 100% 2.4px no-repeat; background-clip: content-box; background-origin: content-box; }
-  .clue-panel .picture:not(.stack) .stretch-arrow[data-dashed="true"] { background: repeating-linear-gradient(to right, var(--fg) 0 5px, transparent 5px 8px) center / 100% 2.4px no-repeat; background-clip: content-box; background-origin: content-box; }
-  .clue-panel .stretch-arrow[data-start="true"]::before, .clue-panel .stretch-arrow[data-end="true"]::after { content: ""; position: absolute; top: 50%; width: 0.6rem; height: 0.9rem; margin-top: -0.45rem; background: var(--fg); }
-  .clue-panel .stretch-arrow[data-start="true"]::before { left: 0; clip-path: polygon(0 50%, 100% 0, 100% 100%); }
-  .clue-panel .stretch-arrow[data-end="true"]::after { right: 0; clip-path: polygon(100% 50%, 0 0, 0 100%); }
-}
-
-/* What the latest undo changed: a dashed ring and an undo arrow in the corner,
-   so it never relies on colour alone. It stays until the next step. */
-.cand[data-undone="true"] { position: relative; outline: 3px dashed var(--undone); outline-offset: -3px; }
-.board .row .cell[data-undone="true"]:not(:focus) { outline: 4px dashed var(--undone); outline-offset: -4px; }
-.clue[data-undone="true"] { outline: 3px dashed var(--undone); outline-offset: -1px; }
-.cand[data-undone="true"]::before, .cell[data-undone="true"]::after, .clue[data-undone="true"]::before { content: "\21B6" / ""; position: absolute; top: 0; left: 0; z-index: 2; padding: 0 2px; background: var(--undone); color: var(--bg); font-size: 1rem; font-weight: 700; line-height: 1.1; pointer-events: none; }
-
-.timer { margin: 0; font-variant-numeric: tabular-nums; }
-
-/* Buttons darken a little under the mouse. */
-@media (hover: hover) {
-  .settings button:hover, form button:hover, .note button:hover, .menu button:hover, .dock-bar button:hover:not(:disabled), .dock-turn:hover, #menu-button:hover, #feedback-button:hover, #screen-back:hover { box-shadow: inset 0 0 0 99px color-mix(in srgb, var(--fg) 8%, transparent); }
-}
-
-/* Boot status (initial loading indicator and noscript fallback). */
-.boot-status { max-width: 40rem; margin: 2rem auto; text-align: center; color: var(--muted); }
-:root:not([data-js]) #boot-loading { display: none; }
+.feedback { width: min(36rem, 100%); }
+.feedback-body { flex: 1; }
+.feedback-body h3, .feedback-body p { margin: 0 0 8px; }
+#feedback-notes { display: block; box-sizing: border-box; width: 100%; font: inherit; padding: 8px; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; resize: vertical; }

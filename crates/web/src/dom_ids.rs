@@ -32,7 +32,7 @@ pub const EXPLAIN_CLOSE: &str = "explain-close";
 /// Heading element inside the topic explainer dialog.
 pub const EXPLAIN_TITLE: &str = "explain-title";
 
-/// Floating feedback trigger button.
+/// Top-bar feedback trigger button.
 pub const FEEDBACK_BUTTON: &str = "feedback-button";
 /// Close button inside the feedback dialog.
 pub const FEEDBACK_CLOSE: &str = "feedback-close";

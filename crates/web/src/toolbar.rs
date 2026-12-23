@@ -1,13 +1,13 @@
-//! The top bar: a hamburger menu at the top left, with the game title beside it,
-//! that opens the settings and
-//! the "How to play" page, and the effects that apply the theme and language
-//! to the page.
+//! The top bar: a hamburger menu at the top left, the game title beside it,
+//! and the feedback button at the top right, plus the effects that apply the
+//! theme and language to the page.
 
 use leptos::prelude::*;
 use zebra_data::{PlayerData, Theme};
 
 use crate::dom::focus_soon;
 use crate::dom_ids;
+use crate::feedback::FeedbackButton;
 use crate::i18n::{html_lang, I18n};
 use crate::ui::bool_attr;
 
@@ -73,7 +73,7 @@ pub fn new_puzzle() {
     }
 }
 
-/// The hamburger button and the menu it opens.
+/// The top bar with the hamburger menu, game title, and feedback button.
 #[component]
 #[allow(
     clippy::must_use_candidate,
@@ -84,6 +84,8 @@ pub fn TopBar(
     i18n: I18n,
     /// The screen being shown.
     screen: RwSignal<Screen>,
+    /// Whether the feedback notes dialog is open.
+    feedback_open: RwSignal<bool>,
 ) -> impl IntoView {
     let menu = RwSignal::new(false);
     let close = move || {
@@ -121,6 +123,7 @@ pub fn TopBar(
                 }
             ></button>
             <h1>{move || i18n.say("title", &[])}</h1>
+            <FeedbackButton i18n open=feedback_open />
             <Show when=move || menu.get()>
                 // A tap anywhere else closes the menu.
                 <div class="menu-scrim" on:click=move |_| menu.set(false)></div>

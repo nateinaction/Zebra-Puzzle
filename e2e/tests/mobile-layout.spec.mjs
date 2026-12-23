@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {
   box,
   chooseClueView,
+  chooseLanguage,
   openClueExplanation,
   phoneTest,
 } from './fixtures.mjs';
@@ -29,6 +30,63 @@ phoneTest('candidates meet the agreed touch target on every board size', async (
       Math.min(...els.map((e) => { const r = e.getBoundingClientRect(); return Math.min(r.width, r.height); })));
     assert.ok(smallest >= 24, `${c}x${p} target is ${smallest}px, below the 24px floor`);
     if (p <= 4) assert.ok(smallest >= 44, `${c}x${p} target is ${smallest}px, below 44px`);
+  }
+});
+
+phoneTest('on an 8x8 board candidate emoji fit inside their cells and the header never overlaps in longer locales', async ({ page }) => {
+  await page.goto('/?c=8&p=8&o=0&seed=9&failure=warning');
+  await page.waitForSelector('[role=grid]');
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  assert.ok(overflow <= 0, `8x8: page overflows by ${overflow}px`);
+
+  // Every candidate emoji stays inside its candidate cell without overflowing.
+  const { checked, oversized } = await page.evaluate(() => {
+    const bad = [];
+    let count = 0;
+    for (const emoji of document.querySelectorAll('.cand .emoji')) {
+      const cand = emoji.closest('.cand');
+      if (!cand) continue;
+      const er = emoji.getBoundingClientRect();
+      const cr = cand.getBoundingClientRect();
+      if (er.width === 0 || cr.width === 0) continue;
+      count += 1;
+      if (
+        er.width > cr.width + 1
+        || er.height > cr.height + 1
+        || er.left < cr.left - 1
+        || er.right > cr.right + 1
+        || er.top < cr.top - 1
+        || er.bottom > cr.bottom + 1
+      ) {
+        bad.push(`${cand.id}: emoji ${Math.round(er.width)}x${Math.round(er.height)} in cand ${Math.round(cr.width)}x${Math.round(cr.height)}`);
+      }
+    }
+    return { checked: count, oversized: bad };
+  });
+  assert.ok(checked > 0, '8x8 board rendered emoji candidates');
+  assert.deepEqual(oversized, [], 'candidate emoji must fit inside their 8x8 cells');
+
+  // Feedback button lives in the top bar flex flow (right after h1) and never overlaps the title.
+  const inTopbar = await page.evaluate(() => {
+    const bar = document.querySelector('.topbar');
+    const h1 = bar?.querySelector('h1');
+    const fb = bar?.querySelector('#feedback-button');
+    return Boolean(bar && h1 && fb && h1.nextElementSibling === fb);
+  });
+  assert.equal(inTopbar, true, '#feedback-button sits in .topbar right after h1');
+
+  for (const lang of ['Deutsch', 'Русский', 'Português', 'Español']) {
+    await chooseLanguage(page, lang);
+    const localeOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    assert.ok(localeOverflow <= 0, `${lang}: page overflows by ${localeOverflow}px`);
+    const menu = await box(page, '#menu-button');
+    const title = await page.getByRole('heading', { level: 1 }).boundingBox();
+    const feedback = await box(page, '#feedback-button');
+    const vp = page.viewportSize();
+    assert.ok(title.x >= menu.x + menu.width - 1, `${lang}: title overlaps menu button`);
+    assert.ok(title.x + title.width <= feedback.x + 1, `${lang}: title overlaps feedback button`);
+    assert.ok(feedback.x + feedback.width <= vp.width + 1, `${lang}: feedback button overflows viewport`);
+    assert.ok(feedback.height >= 44, `${lang}: feedback button is touch-sized`);
   }
 });
 

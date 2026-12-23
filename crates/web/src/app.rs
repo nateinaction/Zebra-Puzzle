@@ -22,7 +22,7 @@ use crate::clue_dock::ClueDock;
 use crate::clues::{self, Mode};
 use crate::config::{parse_query, random_seed, seed_hex, Config};
 use crate::data_panel::DataPanel;
-use crate::feedback::Feedback;
+use crate::feedback::FeedbackDialog;
 use crate::game::Step;
 use crate::i18n::{initial_language, I18n, Texts};
 use crate::session::{self, lost_at, step_cue, UndoneStep};
@@ -139,6 +139,7 @@ pub fn App() -> impl IntoView {
     let i18n = I18n::new(texts, lang, turned);
     apply_to_document(i18n, data);
     let open = RwSignal::new(None::<Topic>);
+    let feedback_open = RwSignal::new(false);
     let wants_help = query_wants_help(&query);
     let screen = RwSignal::new(if wants_help {
         Screen::Help
@@ -244,7 +245,7 @@ pub fn App() -> impl IntoView {
         }
     };
     view! {
-        <TopBar i18n screen />
+        <TopBar i18n screen feedback_open />
         <div hidden=move || screen.get() != Screen::Play>{content}</div>
         <Show when=move || screen.get() == Screen::Settings>
             <SettingsScreen i18n data notice screen />
@@ -256,7 +257,7 @@ pub fn App() -> impl IntoView {
             <HelpPage i18n screen />
         </Show>
         <Explainer open i18n />
-        <Feedback i18n notes=feedback_notes />
+        <FeedbackDialog i18n open=feedback_open notes=feedback_notes />
     }
     .into_any()
 }
