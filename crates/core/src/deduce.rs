@@ -162,22 +162,206 @@ impl Candidates {
     }
 }
 
+/// Pure, deterministic counters collected during a [`deduce_with_stats`] or
+/// [`narrow_with_stats`] run.
+///
+/// Every counter uses saturating arithmetic so overflow cannot panic. Together
+/// with [`GenerateStats`](crate::generate::GenerateStats), these counters
+/// support deterministic profiling and honest difficulty calibration
+/// (ADR 0006) without any wall-clock measurement.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DeduceStats {
+    /// Total propagation sweeps executed until reaching a fixed point,
+    /// including the final confirmation sweep that clears no candidates.
+    /// Always at least `1`.
+    pub sweeps: u32,
+    /// Total number of individual `filter_clue` evaluations across all sweeps.
+    pub clue_applications: u32,
+    /// Number of `filter_clue` evaluations that eliminated at least one
+    /// candidate bit.
+    pub clue_narrowings: u32,
+    /// Number of naked-single eliminations applied across all sweeps (distinct
+    /// category-position singletons that cleared at least one candidate bit
+    /// from another tile in the same category).
+    pub naked_singles: u32,
+    /// Number of hidden-single placements applied across all sweeps (tiles
+    /// pinned because only they could still occupy a position in their
+    /// category).
+    pub hidden_singles: u32,
+    /// Number of sweeps in which at least one relational (non-`Open`) clue
+    /// eliminated a candidate bit.
+    ///
+    /// Initial `Open` clues and the singles that follow directly from them do
+    /// not increment this counter, so a board solved purely from initial
+    /// singletons has depth `0`, while puzzles requiring multi-round chains of
+    /// relational clues and singles produce higher depths. This makes it a
+    /// pure, deterministic proxy for deduction chain depth when calibrating
+    /// honest difficulty labels (ADR 0006).
+    pub clue_interaction_depth: u32,
+}
+
+/// Internal hook for collecting deduction diagnostics with zero overhead when
+/// monomorphized over [`NoStats`].
+pub(crate) trait DeduceSink {
+    /// Whether this sink tracks per-clue and per-single details beyond sweeps.
+    const TRACK_DETAILS: bool;
+
+    fn on_sweep(&mut self);
+    fn on_clue_application(&mut self, narrowed: bool);
+    fn on_naked_singles(&mut self, count: u32);
+    fn on_hidden_single(&mut self);
+    fn on_relational_sweep(&mut self);
+}
+
+/// Zero-sized sink used on the hot [`deduce`] and [`narrow`] path so all
+/// counter updates compile away completely.
+#[derive(Default)]
+pub(crate) struct NoStats;
+
+impl DeduceSink for NoStats {
+    const TRACK_DETAILS: bool = false;
+
+    #[inline]
+    fn on_sweep(&mut self) {}
+
+    #[inline]
+    fn on_clue_application(&mut self, _narrowed: bool) {}
+
+    #[inline]
+    fn on_naked_singles(&mut self, _count: u32) {}
+
+    #[inline]
+    fn on_hidden_single(&mut self) {}
+
+    #[inline]
+    fn on_relational_sweep(&mut self) {}
+}
+
+/// Lightweight sink used inside `generate_with_stats` to count only sweeps.
+#[derive(Default)]
+pub(crate) struct SweepCounter(u32);
+
+impl SweepCounter {
+    /// Total sweeps observed.
+    pub(crate) const fn sweeps(&self) -> u32 {
+        self.0
+    }
+}
+
+impl DeduceSink for SweepCounter {
+    const TRACK_DETAILS: bool = false;
+
+    #[inline]
+    fn on_sweep(&mut self) {
+        self.0 = self.0.saturating_add(1);
+    }
+
+    #[inline]
+    fn on_clue_application(&mut self, _narrowed: bool) {}
+
+    #[inline]
+    fn on_naked_singles(&mut self, _count: u32) {}
+
+    #[inline]
+    fn on_hidden_single(&mut self) {}
+
+    #[inline]
+    fn on_relational_sweep(&mut self) {}
+}
+
+impl DeduceSink for DeduceStats {
+    const TRACK_DETAILS: bool = true;
+
+    #[inline]
+    fn on_sweep(&mut self) {
+        self.sweeps = self.sweeps.saturating_add(1);
+    }
+
+    #[inline]
+    fn on_clue_application(&mut self, narrowed: bool) {
+        self.clue_applications = self.clue_applications.saturating_add(1);
+        if narrowed {
+            self.clue_narrowings = self.clue_narrowings.saturating_add(1);
+        }
+    }
+
+    #[inline]
+    fn on_naked_singles(&mut self, count: u32) {
+        self.naked_singles = self.naked_singles.saturating_add(count);
+    }
+
+    #[inline]
+    fn on_hidden_single(&mut self) {
+        self.hidden_singles = self.hidden_singles.saturating_add(1);
+    }
+
+    #[inline]
+    fn on_relational_sweep(&mut self) {
+        self.clue_interaction_depth = self.clue_interaction_depth.saturating_add(1);
+    }
+}
+
 /// Applies the rules to a fresh board until nothing changes.
 #[must_use]
 pub fn deduce(board: Board, clues: &[Clue]) -> Candidates {
-    narrow(Candidates::new(board), clues)
+    deduce_with_sink(board, clues, &mut NoStats)
+}
+
+/// Applies the rules to a fresh board until nothing changes, returning both
+/// the resulting [`Candidates`] and deterministic [`DeduceStats`].
+#[must_use]
+pub fn deduce_with_stats(board: Board, clues: &[Clue]) -> (Candidates, DeduceStats) {
+    narrow_with_stats(Candidates::new(board), clues)
 }
 
 /// Applies the rules to `state` until nothing changes.
 #[must_use]
 pub fn narrow(state: Candidates, clues: &[Clue]) -> Candidates {
-    let mut state = state;
+    narrow_with_sink(state, clues, &mut NoStats)
+}
+
+/// Applies the rules to `state` until nothing changes, returning both the
+/// resulting [`Candidates`] and deterministic [`DeduceStats`].
+#[must_use]
+pub fn narrow_with_stats(state: Candidates, clues: &[Clue]) -> (Candidates, DeduceStats) {
+    let mut metrics = DeduceStats::default();
+    let out = narrow_with_sink(state, clues, &mut metrics);
+    (out, metrics)
+}
+
+/// Applies the rules to a fresh board with an internal diagnostic `sink`.
+pub(crate) fn deduce_with_sink<S: DeduceSink>(
+    board: Board,
+    clues: &[Clue],
+    sink: &mut S,
+) -> Candidates {
+    narrow_with_sink(Candidates::new(board), clues, sink)
+}
+
+/// Applies the rules to `state` with an internal diagnostic `sink`.
+pub(crate) fn narrow_with_sink<S: DeduceSink>(
+    mut state: Candidates,
+    clues: &[Clue],
+    sink: &mut S,
+) -> Candidates {
     for _ in 0..MAX_SWEEPS {
+        sink.on_sweep();
         let mut changed = false;
-        for clue in clues {
-            changed |= filter_clue(&mut state, *clue);
+        let mut relational_changed = false;
+        for &clue in clues {
+            let narrowed = filter_clue(&mut state, clue);
+            if S::TRACK_DETAILS {
+                sink.on_clue_application(narrowed);
+                if narrowed && !matches!(clue, Clue::Open { .. }) {
+                    relational_changed = true;
+                }
+            }
+            changed |= narrowed;
         }
-        changed |= apply_singles(&mut state);
+        changed |= apply_singles(&mut state, sink);
+        if S::TRACK_DETAILS && relational_changed {
+            sink.on_relational_sweep();
+        }
         if !changed {
             break;
         }
@@ -244,7 +428,7 @@ pub(crate) fn filter_clue(state: &mut Candidates, clue: Clue) -> bool {
     }
 }
 
-fn apply_singles(state: &mut Candidates) -> bool {
+fn apply_singles<S: DeduceSink>(state: &mut Candidates, sink: &mut S) -> bool {
     let cats = usize::from(state.board.categories());
     let positions = state.board.positions();
     let pos = usize::from(positions);
@@ -261,16 +445,24 @@ fn apply_singles(state: &mut Candidates) -> bool {
             }
         }
         if single_once != 0 {
+            let mut cleared_union = 0u8;
             for mask in row.iter_mut().take(pos) {
                 let clear = if mask.is_power_of_two() && (*mask & single_twice == 0) {
                     single_once & !*mask
                 } else {
                     single_once
                 };
-                if *mask & clear != 0 {
+                let removed = *mask & clear;
+                if removed != 0 {
                     *mask &= !clear;
+                    if S::TRACK_DETAILS {
+                        cleared_union |= removed;
+                    }
                     changed = true;
                 }
+            }
+            if S::TRACK_DETAILS && cleared_union != 0 {
+                sink.on_naked_singles(cleared_union.count_ones());
             }
         }
         // Hidden single: skip the per-position scan when no bit appears once.
@@ -299,6 +491,9 @@ fn apply_singles(state: &mut Candidates) -> bool {
                         if let Some(mask) = row.get_mut(i) {
                             if *mask != bit {
                                 *mask = bit;
+                                if S::TRACK_DETAILS {
+                                    sink.on_hidden_single();
+                                }
                                 changed = true;
                             }
                         }
@@ -312,7 +507,7 @@ fn apply_singles(state: &mut Candidates) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{deduce, Candidates};
+    use super::{deduce, deduce_with_stats, narrow, narrow_with_stats, Candidates, DeduceStats};
     use crate::clue::Clue;
     use crate::testing::{board, tile};
 
@@ -486,6 +681,104 @@ mod tests {
         assert_eq!(without_far, c);
         let with_max = c.with_tile_at(tile(0, 0), u8::MAX);
         assert_eq!(with_max.mask(tile(0, 0)), 0);
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn deduce_with_stats_empty_clues_runs_one_confirmation_sweep() {
+        let b = board(3, 4);
+        let (c, stats) = deduce_with_stats(b, &[]);
+        assert_eq!(c, deduce(b, &[]));
+        assert_eq!(
+            stats,
+            DeduceStats {
+                sweeps: 1,
+                clue_applications: 0,
+                clue_narrowings: 0,
+                naked_singles: 0,
+                hidden_singles: 0,
+                clue_interaction_depth: 0,
+            }
+        );
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn deduce_with_stats_counts_open_and_naked_singles_with_zero_relational_depth() {
+        let b = board(3, 4);
+        let clues = [Clue::Open {
+            tile: tile(0, 0),
+            position: 1,
+        }];
+        let (c, stats) = deduce_with_stats(b, &clues);
+        assert_eq!(c, deduce(b, &clues));
+        assert_eq!(
+            stats,
+            DeduceStats {
+                sweeps: 2,
+                clue_applications: 2,
+                clue_narrowings: 1,
+                naked_singles: 1,
+                hidden_singles: 0,
+                clue_interaction_depth: 0,
+            }
+        );
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn deduce_with_stats_counts_hidden_singles() {
+        let b = board(3, 4);
+        let clues = [1, 2, 3].map(|i| Clue::Directional {
+            left: tile(1, 0),
+            right: tile(0, i),
+        });
+        let (c, stats) = deduce_with_stats(b, &clues);
+        assert_eq!(c, deduce(b, &clues));
+        assert_eq!(
+            stats,
+            DeduceStats {
+                sweeps: 2,
+                clue_applications: 6,
+                clue_narrowings: 3,
+                naked_singles: 0,
+                hidden_singles: 1,
+                clue_interaction_depth: 1,
+            }
+        );
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn deduce_with_stats_measures_multi_round_clue_interaction_depth() {
+        let b = board(3, 4);
+        // Ordered reverse of causal dependency so each relational clue fires
+        // on a subsequent sweep after the previous step narrows its neighbour.
+        let clues = [
+            Clue::Vertical(tile(1, 0), tile(2, 1)),
+            Clue::Near(tile(0, 0), tile(1, 0)),
+            Clue::Open {
+                tile: tile(0, 0),
+                position: 0,
+            },
+        ];
+        let (c, stats) = deduce_with_stats(b, &clues);
+        assert_eq!(c, deduce(b, &clues));
+        assert_eq!(
+            stats,
+            DeduceStats {
+                sweeps: 4,
+                clue_applications: 12,
+                clue_narrowings: 3,
+                naked_singles: 3,
+                hidden_singles: 0,
+                clue_interaction_depth: 2,
+            }
+        );
+        // Deterministic across repeated calls and matches `narrow_with_stats`.
+        let (c2, stats2) = narrow_with_stats(Candidates::new(b), &clues);
+        assert_eq!(c2, narrow(Candidates::new(b), &clues));
+        assert_eq!((c2, stats2), (c, stats));
     }
 
     /// Reference implementation of `filter_clue` via `Clue::eval` over the
