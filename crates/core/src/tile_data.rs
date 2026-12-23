@@ -84,7 +84,9 @@ const FARMER: &str = "\u{1F9D1}\u{200D}\u{1F33E}";
 const TEACHER: &str = "\u{1F9D1}\u{200D}\u{1F3EB}";
 const MECHANIC: &str = "\u{1F9D1}\u{200D}\u{1F527}";
 const ARTIST: &str = "\u{1F9D1}\u{200D}\u{1F3A8}";
+const PILOT: &str = "\u{1F9D1}\u{200D}\u{2708}\u{FE0F}";
 const PHOENIX: &str = "\u{1F426}\u{200D}\u{1F525}";
+const POLAR_BEAR: &str = "\u{1F43B}\u{200D}\u{2744}\u{FE0F}";
 const FLAG_JAPAN: &str = "\u{1F1EF}\u{1F1F5}";
 const FLAG_BRAZIL: &str = "\u{1F1E7}\u{1F1F7}";
 const FLAG_FRANCE: &str = "\u{1F1EB}\u{1F1F7}";
@@ -93,6 +95,7 @@ const FLAG_CANADA: &str = "\u{1F1E8}\u{1F1E6}";
 const FLAG_ITALY: &str = "\u{1F1EE}\u{1F1F9}";
 const FLAG_MEXICO: &str = "\u{1F1F2}\u{1F1FD}";
 const FLAG_INDIA: &str = "\u{1F1EE}\u{1F1F3}";
+const FLAG_SPAIN: &str = "\u{1F1EA}\u{1F1F8}";
 
 /// Every emoji tile, once. A family lists the emoji it holds, so a tile that
 /// belongs to several families is named in one place only.
@@ -107,6 +110,7 @@ const EMOJI: &[EmojiRow] = &[
     ("🐻", ["bear", "oso|m", "ours|m'", "Bär|m|||Bären", "urso|m", "медведь|m||медведя||медведем"]),
     ("🐼", ["panda", "panda|m", "panda|m", "Panda|m", "panda|m", "панда|f||панды||пандой"]),
     ("🐸", ["frog", "rana|f", "grenouille|f", "Frosch|m", "rã|f", "лягушка|f||лягушки||лягушкой"]),
+    ("🐹", ["hamster", "hámster|m", "hamster|m", "Hamster|m", "hamster|m", "хомяк|m||хомяка||хомяком"]),
     // Fruit
     ("🍎", ["apple", "manzana|f", "pomme|f", "Apfel|m", "maçã|f", "яблоко|n||яблока||яблоком"]),
     ("🍌", ["banana", "plátano|m", "banane|f", "Banane|f", "banana|f", "банан|m||банана||бананом"]),
@@ -116,6 +120,7 @@ const EMOJI: &[EmojiRow] = &[
     ("🍐", ["pear", "pera|f", "poire|f", "Birne|f", "pera|f", "груша|f||груши||грушей"]),
     ("🍒", ["cherry", "cereza|f", "cerise|f", "Kirsche|f", "cereja|f", "вишня|f||вишни||вишней"]),
     ("🍍", ["pineapple", "piña|f", "ananas|m'", "Ananas|f", "abacaxi|m", "ананас|m||ананаса||ананасом"]),
+    ("🍉", ["watermelon", "sandía|f", "pastèque|f", "Wassermelone|f", "melancia|f", "арбуз|m||арбуза||арбузом"]),
     // Food
     ("🍕", ["pizza", "pizza|f", "pizza|f", "Pizza|f", "pizza|f", "пицца|f||пиццы||пиццей"]),
     ("🍔", ["burger", "hamburguesa|f", "hamburger|m", "Burger|m", "hambúrguer|m", "бургер|m||бургера||бургером"]),
@@ -125,6 +130,7 @@ const EMOJI: &[EmojiRow] = &[
     ("🥗", ["salad", "ensalada|f", "salade|f", "Salat|m", "salada|f", "салат|m||салата||салатом"]),
     ("🍣", ["sushi", "sushi|m", "sushi|m", "Sushi|n", "sushi|m", "суши|n"]),
     ("🍲", ["stew", "guiso|m", "ragoût|m", "Eintopf|m", "ensopado|m", "рагу|n"]),
+    ("🥩", ["steak", "filete|m", "steak|m", "Steak|n", "bife|m", "стейк|m||стейка||стейком"]),
     // Vehicles
     ("🚗", ["car", "coche|m", "voiture|f", "Auto|n", "carro|m", "машина|f||машины||машиной"]),
     ("🚲", ["bicycle", "bicicleta|f", "vélo|m", "Fahrrad|n", "bicicleta|f", "велосипед|m||велосипеда||велосипедом"]),
@@ -134,6 +140,7 @@ const EMOJI: &[EmojiRow] = &[
     ("🚀", ["rocket", "cohete|m", "fusée|f", "Rakete|f", "foguete|m", "ракета|f||ракеты||ракетой"]),
     ("🚌", ["bus", "autobús|m", "bus|m", "Bus|m", "ônibus|m", "автобус|m||автобуса||автобусом"]),
     ("🛵", ["scooter", "moto|f", "scooter|m", "Roller|m", "moto|f", "скутер|m||скутера||скутером"]),
+    ("🚁", ["helicopter", "helicóptero|m", "hélicoptère|m'", "Hubschrauber|m", "helicóptero|m", "вертолёт|m||вертолёта||вертолётом"]),
     // Plants
     ("🌳", ["tree", "árbol|m", "arbre|m'", "Baum|m", "árvore|f", "дерево|n||дерева||деревом"]),
     ("🌸", ["cherry blossom", "flor de cerezo|f", "fleur de cerisier|f", "Kirschblüte|f", "flor de cerejeira|f", "цветок сакуры|m||цветка сакуры||цветком сакуры"]),
@@ -143,6 +150,7 @@ const EMOJI: &[EmojiRow] = &[
     ("🍀", ["clover", "trébol|m", "trèfle|m", "Kleeblatt|n", "trevo|m", "клевер|m||клевера||клевером"]),
     ("🌴", ["palm tree", "palmera|f", "palmier|m", "Palme|f", "palmeira|f", "пальма|f||пальмы||пальмой"]),
     ("🌷", ["tulip", "tulipán|m", "tulipe|f", "Tulpe|f", "tulipa|f", "тюльпан|m||тюльпана||тюльпаном"]),
+    ("🌹", ["rose", "rosa|f", "rose|f", "Rose|f", "rosa|f", "роза|f||розы||розой"]),
     // Weather
     ("☀️", ["sun", "sol|m", "soleil|m", "Sonne|f", "sol|m", "солнце|n||солнца||солнцем"]),
     ("☁️", ["cloud", "nube|f", "nuage|m", "Wolke|f", "nuvem|f", "облако|n||облака||облаком"]),
@@ -152,6 +160,7 @@ const EMOJI: &[EmojiRow] = &[
     ("🌈", ["rainbow", "arcoíris|m", "arc-en-ciel|m'", "Regenbogen|m", "arco-íris|m", "радуга|f||радуги||радугой"]),
     ("🌪️", ["tornado", "tornado|m", "tornade|f", "Tornado|m", "tornado|m", "торнадо|n"]),
     ("💨", ["wind", "viento|m", "vent|m", "Wind|m", "vento|m", "ветер|m||ветра||ветром"]),
+    ("⚡", ["lightning", "rayo|m", "éclair|m'", "Blitz|m", "raio|m", "молния|f||молнии||молнией"]),
     // Objects
     ("📚", ["book", "libro|m", "livre|m", "Buch|n", "livro|m", "книга|f||книги||книгой"]),
     ("🔑", ["key", "llave|f", "clé|f", "Schlüssel|m", "chave|f", "ключ|m||ключа||ключом"]),
@@ -161,6 +170,7 @@ const EMOJI: &[EmojiRow] = &[
     ("✏️", ["pencil", "lápiz|m", "crayon|m", "Bleistift|m", "lápis|m", "карандаш|m||карандаша||карандашом"]),
     ("⏰", ["alarm clock", "despertador|m", "réveil|m", "Wecker|m", "despertador|m", "будильник|m||будильника||будильником"]),
     ("🧸", ["teddy bear", "osito de peluche|m", "ours en peluche|m'", "Teddybär|m|||Teddybären", "ursinho de pelúcia|m", "плюшевый мишка|m||плюшевого мишки||плюшевым мишкой"]),
+    ("🎒", ["backpack", "mochila|f", "sac à dos|m", "Rucksack|m", "mochila|f", "рюкзак|m||рюкзака||рюкзаком"]),
     // Sea life
     ("🪼", ["jellyfish", "medusa|f", "méduse|f", "Qualle|f", "água-viva|f", "медуза|f||медузы||медузой"]),
     ("🐟", ["fish", "pez|m", "poisson|m", "Fisch|m", "peixe|m", "рыба|f||рыбы||рыбой"]),
@@ -170,6 +180,7 @@ const EMOJI: &[EmojiRow] = &[
     ("🦀", ["crab", "cangrejo|m", "crabe|m", "Krabbe|f", "caranguejo|m", "краб|m||краба||крабом"]),
     ("🦈", ["shark", "tiburón|m", "requin|m", "Hai|m", "tubarão|m", "акула|f||акулы||акулой"]),
     ("🐳", ["whale", "ballena|f", "baleine|f", "Wal|m", "baleia|f", "кит|m||кита||китом"]),
+    ("🦞", ["lobster", "langosta|f", "homard|m", "Hummer|m", "lagosta|f", "омар|m||омара||омаром"]),
     // Clothes
     ("👕", ["shirt", "camiseta|f", "t-shirt|m", "T-Shirt|n", "camiseta|f", "футболка|f||футболки||футболкой"]),
     ("👖", ["trousers", "pantalón|m", "pantalon|m", "Hose|f", "calça|f", "джинсы|n||джинсов||джинсами"]),
@@ -179,6 +190,7 @@ const EMOJI: &[EmojiRow] = &[
     ("🧤", ["glove", "guante|m", "gant|m", "Handschuh|m", "luva|f", "перчатка|f||перчатки||перчаткой"]),
     ("👒", ["hat", "sombrero|m", "chapeau|m", "Hut|m", "chapéu|m", "шляпа|f||шляпы||шляпой"]),
     ("🧣", ["scarf", "bufanda|f", "écharpe|f'", "Schal|m", "cachecol|m", "шарф|m||шарфа||шарфом"]),
+    ("👗", ["dress", "vestido|m", "robe|f", "Kleid|n", "vestido|m", "платье|n||платья||платьем"]),
     // Weapons
     ("🗡️", ["dagger", "daga|f", "dague|f", "Dolch|m", "adaga|f", "кинжал|m||кинжала||кинжалом"]),
     ("🏹", ["bow", "arco|m", "arc|m'", "Bogen|m", "arco|m", "лук|m||лука||луком"]),
@@ -188,6 +200,7 @@ const EMOJI: &[EmojiRow] = &[
     ("🔱", ["trident", "tridente|m", "trident|m", "Dreizack|m", "tridente|m", "трезубец|m||трезубца||трезубцем"]),
     ("🪃", ["boomerang", "bumerán|m", "boomerang|m", "Bumerang|m", "bumerangue|m", "бумеранг|m||бумеранга||бумерангом"]),
     ("🔫", ["water gun", "pistola de agua|f", "pistolet à eau|m", "Wasserpistole|f", "pistola de água|f", "водяной пистолет|m||водяного пистолета||водяным пистолетом"]),
+    ("🪓", ["axe", "hacha|m", "hache|f", "Axt|f", "machado|m", "топор|m||топора||топором"]),
     // Birds
     ("🦆", ["duck", "pato|m", "canard|m", "Ente|f", "pato|m", "утка|f||утки||уткой"]),
     ("🦉", ["owl", "búho|m", "hibou|m", "Eule|f", "coruja|f", "сова|f||совы||совой"]),
@@ -197,6 +210,7 @@ const EMOJI: &[EmojiRow] = &[
     ("🦚", ["peacock", "pavo real|m", "paon|m", "Pfau|m", "pavão|m", "павлин|m||павлина||павлином"]),
     ("🦢", ["swan", "cisne|m", "cygne|m", "Schwan|m", "cisne|m", "лебедь|m||лебедя||лебедем"]),
     ("🕊️", ["dove", "paloma|f", "colombe|f", "Taube|f", "pomba|f", "голубь|m||голубя||голубем"]),
+    ("🦅", ["eagle", "águila|m", "aigle|m'", "Adler|m", "águia|f", "орёл|m||орла||орлом"]),
     // Occupations
     (FIREFIGHTER, ["firefighter", "bombero|m", "pompier|m", "Feuerwehrmann|m", "bombeiro|m", "пожарный|m||пожарного||пожарным"]),
     (COOK, ["cook", "cocinero|m", "cuisinier|m", "Koch|m", "cozinheiro|m", "повар|m||повара||поваром"]),
@@ -206,6 +220,7 @@ const EMOJI: &[EmojiRow] = &[
     (TEACHER, ["teacher", "maestro|m", "professeur|m", "Lehrer|m", "professor|m", "учитель|m||учителя||учителем"]),
     (MECHANIC, ["mechanic", "mecánico|m", "mécanicien|m", "Mechaniker|m", "mecânico|m", "механик|m||механика||механиком"]),
     (ARTIST, ["artist", "artista|m", "artiste|m'", "Künstler|m", "artista|m", "художник|m||художника||художником"]),
+    (PILOT, ["pilot", "piloto|m", "pilote|m", "Pilot|m|||Piloten", "piloto|m", "пилот|m||пилота||пилотом"]),
     // Flags
     (FLAG_JAPAN, ["flag of Japan", "bandera de Japón|f", "drapeau du Japon|m", "Flagge Japans|f", "bandeira do Japão|f", "флаг Японии|m||флага Японии||флагом Японии"]),
     (FLAG_BRAZIL, ["flag of Brazil", "bandera de Brasil|f", "drapeau du Brésil|m", "Flagge Brasiliens|f", "bandeira do Brasil|f", "флаг Бразилии|m||флага Бразилии||флагом Бразилии"]),
@@ -215,6 +230,7 @@ const EMOJI: &[EmojiRow] = &[
     (FLAG_ITALY, ["flag of Italy", "bandera de Italia|f", "drapeau de l'Italie|m", "Flagge Italiens|f", "bandeira da Itália|f", "флаг Италии|m||флага Италии||флагом Италии"]),
     (FLAG_MEXICO, ["flag of Mexico", "bandera de México|f", "drapeau du Mexique|m", "Flagge Mexikos|f", "bandeira do México|f", "флаг Мексики|m||флага Мексики||флагом Мексики"]),
     (FLAG_INDIA, ["flag of India", "bandera de la India|f", "drapeau de l'Inde|m", "Flagge Indiens|f", "bandeira da Índia|f", "флаг Индии|m||флага Индии||флагом Индии"]),
+    (FLAG_SPAIN, ["flag of Spain", "bandera de España|f", "drapeau de l'Espagne|m", "Flagge Spaniens|f", "bandeira da Espanha|f", "флаг Испании|m||флага Испании||флагом Испании"]),
     // Bugs
     ("🦋", ["butterfly", "mariposa|f", "papillon|m", "Schmetterling|m", "borboleta|f", "бабочка|f||бабочки||бабочкой"]),
     ("🐝", ["bee", "abeja|f", "abeille|f'", "Biene|f", "abelha|f", "пчела|f||пчелы||пчелой"]),
@@ -224,6 +240,7 @@ const EMOJI: &[EmojiRow] = &[
     ("🐛", ["caterpillar", "oruga|f", "chenille|f", "Raupe|f", "lagarta|f", "гусеница|f||гусеницы||гусеницей"]),
     ("🦗", ["cricket", "grillo|m", "grillon|m", "Grille|f", "grilo|m", "сверчок|m||сверчка||сверчком"]),
     ("🦂", ["scorpion", "escorpión|m", "scorpion|m", "Skorpion|m", "escorpião|m", "скорпион|m||скорпиона||скорпионом"]),
+    ("🐌", ["snail", "caracol|m", "escargot|m'", "Schnecke|f", "caracol|m", "улитка|f||улитки||улиткой"]),
     // Farm animals
     ("🐄", ["cow", "vaca|f", "vache|f", "Kuh|f", "vaca|f", "корова|f||коровы||коровой"]),
     ("🐖", ["pig", "cerdo|m", "cochon|m", "Schwein|n", "porco|m", "свинья|f||свиньи||свиньёй"]),
@@ -232,6 +249,7 @@ const EMOJI: &[EmojiRow] = &[
     ("🐐", ["goat", "cabra|f", "chèvre|f", "Ziege|f", "cabra|f", "коза|f||козы||козой"]),
     ("🐴", ["horse", "caballo|m", "cheval|m", "Pferd|n", "cavalo|m", "лошадь|f||лошади||лошадью"]),
     ("🦃", ["turkey", "pavo|m", "dinde|f", "Truthahn|m", "peru|m", "индюк|m||индюка||индюком"]),
+    ("🐓", ["rooster", "gallo|m", "coq|m", "Hahn|m", "galo|m", "петух|m||петуха||петухом"]),
     // Wildlife
     ("🦁", ["lion", "león|m", "lion|m", "Löwe|m|||Löwen", "leão|m", "лев|m||льва||львом"]),
     ("🐯", ["tiger", "tigre|m", "tigre|m", "Tiger|m", "tigre|m", "тигр|m||тигра||тигром"]),
@@ -241,12 +259,14 @@ const EMOJI: &[EmojiRow] = &[
     ("🦍", ["gorilla", "gorila|m", "gorille|m", "Gorilla|m", "gorila|m", "горилла|f||гориллы||гориллой"]),
     ("🐺", ["wolf", "lobo|m", "loup|m", "Wolf|m", "lobo|m", "волк|m||волка||волком"]),
     ("🦘", ["kangaroo", "canguro|m", "kangourou|m", "Känguru|n", "canguru|m", "кенгуру|n"]),
+    ("🦛", ["hippopotamus", "hipopótamo|m", "hippopotame|m'", "Nilpferd|n", "hipopótamo|m", "бегемот|m||бегемота||бегемотом"]),
     // Ungulates and more
     ("🦌", ["deer", "ciervo|m", "cerf|m", "Hirsch|m", "cervo|m", "олень|m||оленя||оленем"]),
     ("🐪", ["camel", "camello|m", "chameau|m", "Kamel|n", "camelo|m", "верблюд|m||верблюда||верблюдом"]),
     ("🦙", ["llama", "llama|f", "lama|m", "Lama|n", "lama|m", "лама|f||ламы||ламой"]),
     ("🦏", ["rhinoceros", "rinoceronte|m", "rhinocéros|m", "Nashorn|n", "rinoceronte|m", "носорог|m||носорога||носорогом"]),
     ("🐗", ["boar", "jabalí|m", "sanglier|m", "Wildschwein|n", "javali|m", "кабан|m||кабана||кабаном"]),
+    ("🐃", ["water buffalo", "búfalo|m", "buffle|m", "Wasserbüffel|m", "búfalo|m", "буйвол|m||буйвола||буйволом"]),
     // Carnivores
     ("🐊", ["crocodile", "cocodrilo|m", "crocodile|m", "Krokodil|n", "crocodilo|m", "крокодил|m||крокодила||крокодилом"]),
     ("🐍", ["snake", "serpiente|f", "serpent|m", "Schlange|f", "cobra|f", "змея|f||змеи||змеёй"]),
@@ -257,9 +277,10 @@ const EMOJI: &[EmojiRow] = &[
     ("🧞", ["genie", "genio|m", "génie|m", "Dschinn|m", "gênio|m", "джинн|m||джинна||джинном"]),
     ("🐉", ["dragon", "dragón|m", "dragon|m", "Drache|m|||Drachen", "dragão|m", "дракон|m||дракона||драконом"]),
     ("🧜", ["mermaid", "sirena|f", "sirène|f", "Meerjungfrau|f", "sereia|f", "русалка|f||русалки||русалкой"]),
-    ("🫈", ["sasquatch", "sasquatch|m", "sasquatch|m", "Sasquatch|m", "sasquatch|m", "сасквоч|m||сасквоча||сасквочем"]),
+    ("🧛", ["vampire", "vampiro|m", "vampire|m", "Vampir|m", "vampiro|m", "вампир|m||вампира||вампиром"]),
     (PHOENIX, ["phoenix", "fénix|m", "phénix|m", "Phönix|m", "fênix|f", "феникс|m||феникса||фениксом"]),
     ("🧚", ["fairy", "hada|m", "fée|f", "Fee|f", "fada|f", "фея|f||феи||феей"]),
+    ("🧙", ["wizard", "mago|m", "sorcier|m", "Zauberer|m", "mago|m", "волшебник|m||волшебника||волшебником"]),
     // Halloween
     ("🎃", ["pumpkin", "calabaza|f", "citrouille|f", "Kürbis|m", "abóbora|f", "тыква|f||тыквы||тыквой"]),
     ("👻", ["ghost", "fantasma|m", "fantôme|m", "Geist|m", "fantasma|m", "призрак|m||призрака||призраком"]),
@@ -269,6 +290,7 @@ const EMOJI: &[EmojiRow] = &[
     ("🍬", ["candy", "caramelo|m", "bonbon|m", "Bonbon|n", "doce|m", "конфета|f||конфеты||конфетой"]),
     ("🧹", ["broom", "escoba|f", "balai|m", "Besen|m", "vassoura|f", "метла|f||метлы||метлой"]),
     ("🕯️", ["candle", "vela|f", "bougie|f", "Kerze|f", "vela|f", "свеча|f||свечи||свечой"]),
+    ("🔮", ["crystal ball", "bola de cristal|f", "boule de cristal|f", "Kristallkugel|f", "bola de cristal|f", "хрустальный шар|m||хрустального шара||хрустальным шаром"]),
     // Christmas
     ("🎄", ["Christmas tree", "árbol de Navidad|m", "sapin de Noël|m", "Weihnachtsbaum|m", "árvore de Natal|f", "ёлка|f||ёлки||ёлкой"]),
     ("🎅", ["Santa Claus", "Papá Noel|m", "père Noël|m", "Weihnachtsmann|m", "Papai Noel|m", "Дед Мороз|m||Деда Мороза||Дедом Морозом"]),
@@ -277,6 +299,7 @@ const EMOJI: &[EmojiRow] = &[
     ("🎁", ["gift", "regalo|m", "cadeau|m", "Geschenk|n", "presente|m", "подарок|m||подарка||подарком"]),
     ("🔔", ["bell", "campana|f", "cloche|f", "Glocke|f", "sino|m", "колокольчик|m||колокольчика||колокольчиком"]),
     ("🌟", ["glowing star", "estrella brillante|f", "étoile brillante|f'", "leuchtender Stern|m|leuchtende Stern||leuchtenden Stern", "estrela brilhante|f", "сияющая звезда|f||сияющей звезды||сияющей звездой"]),
+    ("👼", ["angel", "ángel|m", "ange|m'", "Engel|m", "anjo|m", "ангел|m||ангела||ангелом"]),
     // Winter
     ("🛷", ["sled", "trineo|m", "luge|f", "Schlitten|m", "trenó|m", "тобогган|m||тобоггана||тобогганом"]),
     ("⛸️", ["ice skate", "patín de hielo|m", "patin à glace|m", "Schlittschuh|m", "patim de gelo|m", "конёк|m||конька||коньком"]),
@@ -285,6 +308,7 @@ const EMOJI: &[EmojiRow] = &[
     ("🏔️", ["mountain", "montaña|f", "montagne|f", "Berg|m", "montanha|f", "гора|f||горы||горой"]),
     ("🧊", ["ice cube", "cubito de hielo|m", "glaçon|m", "Eiswürfel|m", "cubo de gelo|m", "кубик льда|m||кубика льда||кубиком льда"]),
     ("🌲", ["evergreen", "pino|m", "sapin|m", "Tanne|f", "pinheiro|m", "ель|f||ели||елью"]),
+    (POLAR_BEAR, ["polar bear", "oso polar|m", "ours polaire|m'", "Eisbär|m|||Eisbären", "urso polar|m", "белый медведь|m||белого медведя||белым медведем"]),
     // Astronomy
     ("🌍", ["Earth", "Tierra|f", "Terre|f", "Erde|f", "Terra|f", "Земля|f||Земли||Землёй"]),
     ("🪐", ["planet", "planeta|m", "planète|f", "Planet|m|||Planeten", "planeta|m", "планета|f||планеты||планетой"]),
@@ -293,6 +317,7 @@ const EMOJI: &[EmojiRow] = &[
     ("🔭", ["telescope", "telescopio|m", "télescope|m", "Teleskop|n", "telescópio|m", "телескоп|m||телескопа||телескопом"]),
     ("🛰️", ["satellite", "satélite|m", "satellite|m", "Satellit|m|||Satelliten", "satélite|m", "спутник|m||спутника||спутником"]),
     ("🌌", ["galaxy", "galaxia|f", "galaxie|f", "Galaxie|f", "galáxia|f", "галактика|f||галактики||галактикой"]),
+    ("🌠", ["shooting star", "estrella fugaz|f", "étoile filante|f'", "Sternschnuppe|f", "estrela cadente|f", "падающая звезда|f||падающей звезды||падающей звездой"]),
     // Moon phases
     ("🌑", ["new moon", "luna nueva|f", "nouvelle lune|f", "Neumond|m", "lua nova|f", "новолуние|n||новолуния||новолунием"]),
     ("🌒", ["waxing crescent", "luna creciente|f", "premier croissant|m", "zunehmende Sichel|f|||zunehmenden Sichel", "lua crescente|f", "растущий серп|m||растущего серпа||растущим серпом"]),
@@ -302,6 +327,7 @@ const EMOJI: &[EmojiRow] = &[
     ("🌖", ["waning gibbous", "gibosa menguante|f", "gibbeuse décroissante|f", "abnehmender Mond|m|abnehmende Mond||abnehmenden Mond", "gibosa minguante|f", "убывающая луна|f||убывающей луны||убывающей луной"]),
     ("🌗", ["last quarter", "cuarto menguante|m", "dernier quartier|m", "letztes Viertel|n|letzte Viertel||letzten Viertel", "quarto minguante|m", "последняя четверть|f||последней четверти||последней четвертью"]),
     ("🌘", ["waning crescent", "luna menguante|f", "dernier croissant|m", "abnehmende Sichel|f|||abnehmenden Sichel", "lua minguante|f", "убывающий серп|m||убывающего серпа||убывающим серпом"]),
+    ("🌙", ["crescent moon", "media luna|f", "croissant de lune|m", "Mondsichel|f", "meia-lua|f", "полумесяц|m||полумесяца||полумесяцем"]),
     // Vegetables
     ("🥕", ["carrot", "zanahoria|f", "carotte|f", "Karotte|f", "cenoura|f", "морковь|f||моркови||морковью"]),
     ("🌽", ["corn", "maíz|m", "maïs|m", "Mais|m", "milho|m", "кукуруза|f||кукурузы||кукурузой"]),
@@ -311,6 +337,7 @@ const EMOJI: &[EmojiRow] = &[
     ("🍆", ["aubergine", "berenjena|f", "aubergine|f'", "Aubergine|f", "berinjela|f", "баклажан|m||баклажана||баклажаном"]),
     ("🥒", ["cucumber", "pepino|m", "concombre|m", "Gurke|f", "pepino|m", "огурец|m||огурца||огурцом"]),
     ("🧅", ["onion", "cebolla|f", "oignon|m'", "Zwiebel|f", "cebola|f", "луковица|f||луковицы||луковицей"]),
+    ("🧄", ["garlic", "ajo|m", "ail|m'", "Knoblauch|m", "alho|m", "чеснок|m||чеснока||чесноком"]),
     // Drinks
     ("☕", ["coffee", "café|m", "café|m", "Kaffee|m", "café|m", "кофе|m"]),
     ("🍵", ["tea", "té|m", "thé|m", "Tee|m", "chá|m", "чай|m||чая||чаем"]),
@@ -320,6 +347,7 @@ const EMOJI: &[EmojiRow] = &[
     ("🧋", ["bubble tea", "té de burbujas|m", "thé aux perles|m", "Bubble Tea|m", "chá de bolhas|m", "бабл-ти|m"]),
     ("🍹", ["tropical drink", "cóctel tropical|m", "cocktail tropical|m", "Cocktail|m", "coquetel tropical|m", "коктейль|m||коктейля||коктейлем"]),
     ("🍷", ["wine", "vino|m", "vin|m", "Wein|m", "vinho|m", "вино|n||вина||вином"]),
+    ("🍺", ["beer", "cerveza|f", "bière|f", "Bier|n", "cerveja|f", "пиво|n||пива||пивом"]),
     // Desserts
     ("🍰", ["cake", "tarta|f", "gâteau|m", "Kuchen|m", "bolo|m", "торт|m||торта||тортом"]),
     ("🍦", ["ice cream", "helado|m", "glace|f", "Eis|n", "sorvete|m", "мороженое|n||мороженого||мороженым"]),
@@ -329,6 +357,7 @@ const EMOJI: &[EmojiRow] = &[
     ("🥧", ["pie", "pastel|m", "tarte|f", "Obstkuchen|m", "torta|f", "пирог|m||пирога||пирогом"]),
     ("🍪", ["cookie", "galleta|f", "biscuit|m", "Keks|m", "biscoito|m", "печенье|n||печенья||печеньем"]),
     ("🍭", ["lollipop", "piruleta|f", "sucette|f", "Lutscher|m", "pirulito|m", "леденец|m||леденца||леденцом"]),
+    ("🍮", ["pudding", "flan|m", "flan|m", "Pudding|m", "pudim|m", "пудинг|m||пудинга||пудингом"]),
     // Breakfast
     ("🍳", ["fried egg", "huevo frito|m", "œuf au plat|m'", "Spiegelei|n", "ovo frito|m", "яичница|f||яичницы||яичницей"]),
     ("🥓", ["bacon", "beicon|m", "bacon|m", "Speck|m", "bacon|m", "бекон|m||бекона||беконом"]),
@@ -336,6 +365,7 @@ const EMOJI: &[EmojiRow] = &[
     ("🧇", ["waffle", "gofre|m", "gaufre|f", "Waffel|f", "waffle|m", "вафля|f||вафли||вафлей"]),
     ("🥐", ["croissant", "cruasán|m", "croissant|m", "Croissant|n", "croissant|m", "круассан|m||круассана||круассаном"]),
     ("🍯", ["honey", "miel|f", "miel|m", "Honig|m", "mel|m", "мёд|m||мёда||мёдом"]),
+    ("🧈", ["butter", "mantequilla|f", "beurre|m", "Butter|f", "manteiga|f", "масло|n||масла||маслом"]),
     // Handheld food
     ("🌭", ["hot dog", "perrito caliente|m", "hot-dog|m", "Hotdog|m", "cachorro-quente|m", "хот-дог|m||хот-дога||хот-догом"]),
     ("🌮", ["taco", "taco|m", "taco|m", "Taco|m", "taco|m", "тако|n"]),
@@ -345,6 +375,7 @@ const EMOJI: &[EmojiRow] = &[
     ("🥨", ["pretzel", "pretzel|m", "bretzel|m", "Brezel|f", "pretzel|m", "крендель|m||кренделя||кренделем"]),
     ("🥟", ["dumpling", "empanadilla|f", "chausson|m", "Teigtasche|f", "pastel|m", "пирожок|m||пирожка||пирожком"]),
     ("🍙", ["rice ball", "bola de arroz|f", "boulette de riz|f", "Reisball|m", "bolinho de arroz|m", "рисовый шарик|m||рисового шарика||рисовым шариком"]),
+    ("🍗", ["drumstick", "muslo de pollo|m", "cuisse de poulet|f", "Hähnchenkeule|f", "coxa de frango|f", "куриная ножка|f||куриной ножки||куриной ножкой"]),
     // Sports
     ("⚽", ["soccer ball", "balón de fútbol|m", "ballon de football|m", "Fußball|m", "bola de futebol|f", "футбольный мяч|m||футбольного мяча||футбольным мячом"]),
     ("🏀", ["basketball", "balón de baloncesto|m", "ballon de basket|m", "Basketball|m", "bola de basquete|f", "баскетбольный мяч|m||баскетбольного мяча||баскетбольным мячом"]),
@@ -354,6 +385,7 @@ const EMOJI: &[EmojiRow] = &[
     ("🏐", ["volleyball", "balón de voleibol|m", "ballon de volley|m", "Volleyball|m", "bola de vôlei|f", "волейбольный мяч|m||волейбольного мяча||волейбольным мячом"]),
     ("🏉", ["rugby ball", "balón de rugby|m", "ballon de rugby|m", "Rugbyball|m", "bola de rugby|f", "мяч для регби|m||мяча для регби||мячом для регби"]),
     ("🏓", ["ping-pong ball", "pelota de ping-pong|f", "balle de ping-pong|f", "Tischtennisball|m", "bola de pingue-pongue|f", "мяч для пинг-понга|m||мяча для пинг-понга||мячом для пинг-понга"]),
+    ("🎱", ["billiard ball", "bola de billar|f", "boule de billard|f", "Billardkugel|f", "bola de bilhar|f", "бильярдный шар|m||бильярдного шара||бильярдным шаром"]),
     // Music
     ("🎸", ["guitar", "guitarra|f", "guitare|f", "Gitarre|f", "guitarra|f", "гитара|f||гитары||гитарой"]),
     ("🎹", ["piano", "piano|m", "piano|m", "Klavier|n", "piano|m", "пианино|n"]),
@@ -363,6 +395,7 @@ const EMOJI: &[EmojiRow] = &[
     ("🎷", ["saxophone", "saxofón|m", "saxophone|m", "Saxophon|n", "saxofone|m", "саксофон|m||саксофона||саксофоном"]),
     ("🎤", ["microphone", "micrófono|m", "microphone|m", "Mikrofon|n", "microfone|m", "микрофон|m||микрофона||микрофоном"]),
     ("🎵", ["musical note", "nota musical|f", "note de musique|f", "Note|f", "nota musical|f", "нота|f||ноты||нотой"]),
+    ("🪗", ["accordion", "acordeón|m", "accordéon|m'", "Akkordeon|n", "acordeão|m", "аккордеон|m||аккордеона||аккордеоном"]),
     // Technology
     ("💻", ["laptop", "portátil|m", "ordinateur portable|m'", "Laptop|m", "notebook|m", "ноутбук|m||ноутбука||ноутбуком"]),
     ("📱", ["phone", "teléfono|m", "téléphone|m", "Handy|n", "celular|m", "телефон|m||телефона||телефоном"]),
@@ -372,6 +405,7 @@ const EMOJI: &[EmojiRow] = &[
     ("📷", ["camera", "cámara|f", "appareil photo|m'", "Kamera|f", "câmera|f", "фотоаппарат|m||фотоаппарата||фотоаппаратом"]),
     ("🔋", ["battery", "batería|f", "pile|f", "Batterie|f", "bateria|f", "батарейка|f||батарейки||батарейкой"]),
     ("🤖", ["robot", "robot|m", "robot|m", "Roboter|m", "robô|m", "робот|m||робота||роботом"]),
+    ("📺", ["television", "televisor|m", "téléviseur|m", "Fernseher|m", "televisão|f", "телевизор|m||телевизора||телевизором"]),
     // Health
     ("💊", ["pill", "pastilla|f", "pilule|f", "Tablette|f", "comprimido|m", "таблетка|f||таблетки||таблеткой"]),
     ("💉", ["syringe", "jeringa|f", "seringue|f", "Spritze|f", "seringa|f", "шприц|m||шприца||шприцем"]),
@@ -381,46 +415,47 @@ const EMOJI: &[EmojiRow] = &[
     ("🦷", ["tooth", "diente|m", "dent|f", "Zahn|m", "dente|m", "зуб|m||зуба||зубом"]),
     ("🦴", ["bone", "hueso|m", "os|m'", "Knochen|m", "osso|m", "кость|f||кости||костью"]),
     ("❤️", ["heart", "corazón|m", "cœur|m", "Herz|n|||Herzen", "coração|m", "сердце|n||сердца||сердцем"]),
+    ("🧠", ["brain", "cerebro|m", "cerveau|m", "Gehirn|n", "cérebro|m", "мозг|m||мозга||мозгом"]),
 ];
 
 /// The themed emoji sets, in the order a player sees them. Each is one family
-/// of eight, and a player turns each on or off by itself.
+/// of at least nine tiles, and a player turns each on or off by itself.
 #[rustfmt::skip]
-const THEMES: &[(&str, [&str; 8])] = &[
-    ("animals", ["🐶", "🐱", "🐭", "🐰", "🦊", "🐻", "🐼", "🐸"]),
-    ("fruit", ["🍎", "🍌", "🍇", "🍓", "🍊", "🍐", "🍒", "🍍"]),
-    ("food", ["🍕", "🍔", "🍞", "🧀", "🍝", "🥗", "🍣", "🍲"]),
-    ("vehicles", ["🚗", "🚲", "✈️", "🚂", "⛵", "🚀", "🚌", "🛵"]),
-    ("plants", ["🌳", "🌸", "🍄", "🌵", "🌻", "🍀", "🌴", "🌷"]),
-    ("weather", ["☀️", "☁️", "🌧️", "⛈️", "❄️", "🌈", "🌪️", "💨"]),
-    ("objects", ["📚", "🔑", "🎈", "🏆", "💡", "✏️", "⏰", "🧸"]),
-    ("sea", ["🪼", "🐟", "🐙", "🐢", "🐬", "🦀", "🦈", "🐳"]),
-    ("clothes", ["👕", "👖", "🧢", "👟", "🧦", "🧤", "👒", "🧣"]),
-    ("weapons", ["🗡️", "🏹", "⚔️", "🛡️", "💣", "🔱", "🪃", "🔫"]),
-    ("birds", ["🦆", "🦉", "🦜", "🦩", "🐧", "🦚", "🦢", "🕊️"]),
-    ("occupations", [FIREFIGHTER, COOK, ASTRONAUT, DOCTOR, FARMER, TEACHER, MECHANIC, ARTIST]),
-    ("flags", [FLAG_JAPAN, FLAG_BRAZIL, FLAG_FRANCE, FLAG_GERMANY, FLAG_CANADA, FLAG_ITALY, FLAG_MEXICO, FLAG_INDIA]),
-    ("bugs", ["🦋", "🐝", "🐞", "🐜", "🕷️", "🐛", "🦗", "🦂"]),
-    ("farm", ["🐄", "🐖", "🐑", "🐔", "🐐", "🐴", "🦆", "🦃"]),
-    ("wildlife", ["🦁", "🐯", "🐘", "🦒", "🦓", "🦍", "🐺", "🦘"]),
-    ("ungulates", ["🐴", "🦌", "🐪", "🦙", "🦒", "🦓", "🦏", "🐗"]),
-    ("herbivores", ["🐘", "🦒", "🦓", "🐄", "🐑", "🦌", "🐰", "🐼"]),
-    ("carnivores", ["🦁", "🐯", "🐺", "🦈", "🐊", "🐍", "🐆", "🦉"]),
-    ("mythical", ["🦄", "🧟", "🧞", "🫈", "🐉", "🧜", PHOENIX, "🧚"]),
-    ("halloween", ["🎃", "👻", "🦇", "🕸️", "💀", "🍬", "🧹", "🕯️"]),
-    ("christmas", ["🎄", "🎅", "🧝", "⛄", "🎁", "🔔", "🦌", "🌟"]),
-    ("winter", ["🛷", "⛸️", "⛷️", "🏂", "🏔️", "🧊", "🌲", "🐧"]),
-    ("astronomy", ["☀️", "🌍", "🪐", "☄️", "⭐", "🔭", "🛰️", "🌌"]),
-    ("moon-phases", ["🌑", "🌒", "🌓", "🌔", "🌕", "🌖", "🌗", "🌘"]),
-    ("vegetables", ["🥕", "🌽", "🥦", "🍅", "🥔", "🍆", "🥒", "🧅"]),
-    ("drinks", ["☕", "🍵", "🥛", "🧃", "🥤", "🧋", "🍹", "🍷"]),
-    ("desserts", ["🍰", "🍦", "🍫", "🍩", "🧁", "🥧", "🍪", "🍭"]),
-    ("breakfast", ["🍳", "🥓", "🥞", "🧇", "🥐", "🍞", "🍌", "🍯"]),
-    ("handheld", ["🌭", "🌮", "🌯", "🥪", "🥙", "🥨", "🥟", "🍙"]),
-    ("sports", ["⚽", "🏀", "🏈", "⚾", "🎾", "🏐", "🏉", "🏓"]),
-    ("music", ["🎸", "🎹", "🥁", "🎺", "🎻", "🎷", "🎤", "🎵"]),
-    ("technology", ["💻", "📱", "⌨️", "🖱️", "🎮", "📷", "🔋", "🤖"]),
-    ("health", ["💊", "💉", "🩺", "🩹", "🌡️", "🦷", "🦴", "❤️"]),
+const THEMES: &[(&str, &[&str])] = &[
+    ("animals", &["🐶", "🐱", "🐭", "🐰", "🦊", "🐻", "🐼", "🐸", "🐹"]),
+    ("fruit", &["🍎", "🍌", "🍇", "🍓", "🍊", "🍐", "🍒", "🍍", "🍉"]),
+    ("food", &["🍕", "🍔", "🍞", "🧀", "🍝", "🥗", "🍣", "🍲", "🥩"]),
+    ("vehicles", &["🚗", "🚲", "✈️", "🚂", "⛵", "🚀", "🚌", "🛵", "🚁"]),
+    ("plants", &["🌳", "🌸", "🍄", "🌵", "🌻", "🍀", "🌴", "🌷", "🌹"]),
+    ("weather", &["☀️", "☁️", "🌧️", "⛈️", "❄️", "🌈", "🌪️", "💨", "⚡"]),
+    ("objects", &["📚", "🔑", "🎈", "🏆", "💡", "✏️", "⏰", "🧸", "🎒"]),
+    ("sea", &["🪼", "🐟", "🐙", "🐢", "🐬", "🦀", "🦈", "🐳", "🦞"]),
+    ("clothes", &["👕", "👖", "🧢", "👟", "🧦", "🧤", "👒", "🧣", "👗"]),
+    ("weapons", &["🗡️", "🏹", "⚔️", "🛡️", "💣", "🔱", "🪃", "🔫", "🪓"]),
+    ("birds", &["🦆", "🦉", "🦜", "🦩", "🐧", "🦚", "🦢", "🕊️", "🦅"]),
+    ("occupations", &[FIREFIGHTER, COOK, ASTRONAUT, DOCTOR, FARMER, TEACHER, MECHANIC, ARTIST, PILOT]),
+    ("flags", &[FLAG_JAPAN, FLAG_BRAZIL, FLAG_FRANCE, FLAG_GERMANY, FLAG_CANADA, FLAG_ITALY, FLAG_MEXICO, FLAG_INDIA, FLAG_SPAIN]),
+    ("bugs", &["🦋", "🐝", "🐞", "🐜", "🕷️", "🐛", "🦗", "🦂", "🐌"]),
+    ("farm", &["🐄", "🐖", "🐑", "🐔", "🐐", "🐴", "🦆", "🦃", "🐓"]),
+    ("wildlife", &["🦁", "🐯", "🐘", "🦒", "🦓", "🦍", "🐺", "🦘", "🦛"]),
+    ("ungulates", &["🐴", "🦌", "🐪", "🦙", "🦒", "🦓", "🦏", "🐗", "🐃"]),
+    ("herbivores", &["🐘", "🦒", "🦓", "🐄", "🐑", "🦌", "🐰", "🐼", "🐪"]),
+    ("carnivores", &["🦁", "🐯", "🐺", "🦈", "🐊", "🐍", "🐆", "🦉", "🦅"]),
+    ("mythical", &["🦄", "🧟", "🧞", "🧛", "🐉", "🧜", PHOENIX, "🧚", "🧙"]),
+    ("halloween", &["🎃", "👻", "🦇", "🕸️", "💀", "🍬", "🧹", "🕯️", "🔮"]),
+    ("christmas", &["🎄", "🎅", "🧝", "⛄", "🎁", "🔔", "🦌", "🌟", "👼"]),
+    ("winter", &["🛷", "⛸️", "⛷️", "🏂", "🏔️", "🧊", "🌲", "🐧", POLAR_BEAR]),
+    ("astronomy", &["☀️", "🌍", "🪐", "☄️", "⭐", "🔭", "🛰️", "🌌", "🌠"]),
+    ("moon-phases", &["🌑", "🌒", "🌓", "🌔", "🌕", "🌖", "🌗", "🌘", "🌙"]),
+    ("vegetables", &["🥕", "🌽", "🥦", "🍅", "🥔", "🍆", "🥒", "🧅", "🧄"]),
+    ("drinks", &["☕", "🍵", "🥛", "🧃", "🥤", "🧋", "🍹", "🍷", "🍺"]),
+    ("desserts", &["🍰", "🍦", "🍫", "🍩", "🧁", "🥧", "🍪", "🍭", "🍮"]),
+    ("breakfast", &["🍳", "🥓", "🥞", "🧇", "🥐", "🍞", "🍌", "🍯", "🧈"]),
+    ("handheld", &["🌭", "🌮", "🌯", "🥪", "🥙", "🥨", "🥟", "🍙", "🍗"]),
+    ("sports", &["⚽", "🏀", "🏈", "⚾", "🎾", "🏐", "🏉", "🏓", "🎱"]),
+    ("music", &["🎸", "🎹", "🥁", "🎺", "🎻", "🎷", "🎤", "🎵", "🪗"]),
+    ("technology", &["💻", "📱", "⌨️", "🖱️", "🎮", "📷", "🔋", "🤖", "📺"]),
+    ("health", &["💊", "💉", "🩺", "🩹", "🌡️", "🦷", "🦴", "❤️", "🧠"]),
 ];
 
 /// Identifiers of every built-in tile set, in display order: themed emoji sets
@@ -635,5 +670,29 @@ pub(crate) fn shape_set() -> TileSet {
         version: SCHEMA_VERSION,
         id: "shapes".to_string(),
         families,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{emoji_tile, EMOJI, THEMES};
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn every_theme_glyph_is_defined_and_every_emoji_row_is_used() {
+        for (id, glyphs) in THEMES {
+            for glyph in *glyphs {
+                assert!(
+                    emoji_tile(glyph).is_some(),
+                    "theme {id} references undefined emoji {glyph:?}"
+                );
+            }
+        }
+        for (glyph, _) in EMOJI {
+            assert!(
+                THEMES.iter().any(|(_, glyphs)| glyphs.contains(glyph)),
+                "unused emoji row {glyph:?}"
+            );
+        }
     }
 }
