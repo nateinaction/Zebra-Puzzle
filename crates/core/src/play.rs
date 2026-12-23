@@ -5,7 +5,7 @@
 //! next one.
 
 use crate::clue::Clue;
-use crate::deduce::{narrow, Candidates};
+use crate::deduce::{filter_clue, narrow, Candidates};
 use crate::grid::{Board, Tile, MAX_DIMENSION};
 use crate::puzzle::Puzzle;
 use crate::verify::{verify, VerifyError};
@@ -152,6 +152,89 @@ fn row_answered_mask(row: &[CellState]) -> u8 {
     row.iter()
         .filter_map(|cell| cell.answer)
         .fold(0u8, |mask, tile| mask | (1u8 << tile))
+}
+
+fn apply_action_to_candidates(state: Candidates, action: Action) -> Candidates {
+    match action {
+        Action::Choose { cell, tile } => state.with_tile_at(
+            Tile {
+                category: cell.category,
+                index: tile,
+            },
+            cell.position,
+        ),
+        Action::Hide { cell, tile } => state.without_tile_at(
+            Tile {
+                category: cell.category,
+                index: tile,
+            },
+            cell.position,
+        ),
+        Action::Restore { .. } | Action::Clear { .. } => state,
+    }
+}
+
+/// Finds a non-Open clue that contradicts `base`, checking single clues first
+/// to pinpoint an immediate violation before falling back to incremental
+/// multi-clue narrowing.
+fn find_relational_conflict(base: Candidates, clues: &[Clue]) -> Option<usize> {
+    if base.is_contradiction() {
+        return None;
+    }
+    for (index, &clue) in clues.iter().enumerate() {
+        if matches!(clue, Clue::Open { .. }) {
+            continue;
+        }
+        let mut trial = base;
+        if filter_clue(&mut trial, clue)
+            && (trial.is_contradiction() || narrow(trial, &[clue]).is_contradiction())
+        {
+            return Some(index);
+        }
+    }
+    let mut prefix = Vec::with_capacity(clues.len());
+    let mut state = base;
+    for (index, &clue) in clues.iter().enumerate() {
+        if matches!(clue, Clue::Open { .. }) {
+            continue;
+        }
+        prefix.push(clue);
+        if !filter_clue(&mut state, clue) {
+            continue;
+        }
+        if state.is_contradiction() {
+            return Some(index);
+        }
+        state = narrow(state, &prefix);
+        if state.is_contradiction() {
+            return Some(index);
+        }
+    }
+    None
+}
+
+/// Incremental prefix narrowing over every clue (including `Open`), used only
+/// when `Open` clues alone contradict the move and no relational clue does.
+fn find_any_conflict(base: Candidates, clues: &[Clue]) -> Option<usize> {
+    if base.is_contradiction() {
+        return None;
+    }
+    let mut state = base;
+    for (index, &clue) in clues.iter().enumerate() {
+        if !filter_clue(&mut state, clue) {
+            continue;
+        }
+        if state.is_contradiction() {
+            return Some(index);
+        }
+        if let Some(prefix) = clues.get(..=index) {
+            state = narrow(state, prefix);
+            if state.is_contradiction() {
+                return Some(index);
+            }
+        }
+    }
+    None
 }
 
 impl Play {
@@ -431,33 +514,86 @@ impl Play {
         }
     }
 
-    /// The first clue that, with those before it, contradicts the move.
-    fn conflicting_clue(&self, action: Action) -> Option<usize> {
+    /// Builds candidate masks from the current board answers and hides, with
+    /// `action` applied in place of any prior answer in the target cell.
+    fn candidates_with_action(&self, action: Action) -> Candidates {
         let board = self.puzzle.board();
-        let clues = self.puzzle.clues();
-        let start = Candidates::new(board);
-        let assumed = match action {
-            Action::Choose { cell, tile } => start.with_tile_at(
-                Tile {
-                    category: cell.category,
-                    index: tile,
-                },
-                cell.position,
-            ),
-            Action::Hide { cell, tile } => start.without_tile_at(
-                Tile {
-                    category: cell.category,
-                    index: tile,
-                },
-                cell.position,
-            ),
-            Action::Restore { .. } | Action::Clear { .. } => return None,
+        let positions = board.positions();
+        let replaced_cell = match action {
+            Action::Choose { cell, .. } => Some(cell),
+            Action::Hide { .. } | Action::Restore { .. } | Action::Clear { .. } => None,
         };
-        (0..clues.len()).find(|&i| {
-            clues
-                .get(..=i)
-                .is_some_and(|prefix| narrow(assumed, prefix).is_contradiction())
-        })
+        let mut state = Candidates::new(board);
+        for (c, row) in self.cells.iter().enumerate() {
+            let Ok(category) = u8::try_from(c) else {
+                continue;
+            };
+            for (p, cell_state) in row.iter().enumerate() {
+                let Ok(position) = u8::try_from(p) else {
+                    continue;
+                };
+                if replaced_cell == Some(CellId { category, position }) {
+                    continue;
+                }
+                if let Some(tile) = cell_state.answer {
+                    state = state.with_tile_at(
+                        Tile {
+                            category,
+                            index: tile,
+                        },
+                        position,
+                    );
+                } else if cell_state.hidden != 0 {
+                    for index in 0..positions {
+                        if cell_state.hidden & (1u8 << index) != 0 {
+                            state = state.without_tile_at(Tile { category, index }, position);
+                        }
+                    }
+                }
+            }
+        }
+        apply_action_to_candidates(state, action)
+    }
+
+    /// Builds candidate masks seeded only with Open clues plus `action`.
+    fn open_candidates_with_action(&self, action: Action) -> Candidates {
+        let mut state = Candidates::new(self.puzzle.board());
+        for &clue in self.puzzle.clues() {
+            if matches!(clue, Clue::Open { .. }) {
+                let _ = filter_clue(&mut state, clue);
+            }
+        }
+        apply_action_to_candidates(state, action)
+    }
+
+    /// A clue that contradicts `action`, preferring a relational clue over an
+    /// `Open` clue (which is already shown on the board).
+    fn conflicting_clue(&self, action: Action) -> Option<usize> {
+        if !matches!(action, Action::Choose { .. } | Action::Hide { .. }) {
+            return None;
+        }
+        let clues = self.puzzle.clues();
+        let board_base = narrow(self.candidates_with_action(action), &[]);
+        if let Some(index) = find_relational_conflict(board_base, clues) {
+            return Some(index);
+        }
+        let open_base = narrow(self.open_candidates_with_action(action), &[]);
+        if open_base != board_base {
+            if let Some(index) = find_relational_conflict(open_base, clues) {
+                return Some(index);
+            }
+        }
+        if open_base.is_contradiction() {
+            let fresh_base = narrow(
+                apply_action_to_candidates(Candidates::new(self.puzzle.board()), action),
+                &[],
+            );
+            if let Some(index) = find_relational_conflict(fresh_base, clues) {
+                return Some(index);
+            }
+            return find_any_conflict(fresh_base, clues);
+        }
+        None
     }
 }
 
@@ -1027,6 +1163,296 @@ mod tests {
         });
         assert_eq!(outcome, Outcome::Lost { broken: None });
         assert_eq!(lost.status(), Status::Lost);
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn conflicting_clue_blames_relational_clue_before_trailing_open_clue() {
+        use crate::clue::Clue;
+        use crate::puzzle::Puzzle;
+        use crate::testing::{board, tile};
+
+        // Exact layout produced by `generate::prune`: relational clues first,
+        // Open clues at the end.
+        let solution = vec![vec![0, 1, 2, 3], vec![0, 1, 2, 3], vec![0, 1, 2, 3]];
+        let clues = vec![
+            Clue::Near(tile(0, 0), tile(1, 1)),
+            Clue::Vertical(tile(1, 2), tile(2, 2)),
+            Clue::Open {
+                tile: tile(0, 0),
+                position: 0,
+            },
+        ];
+        let puzzle = Puzzle::new(board(3, 4), clues, &solution).expect("valid");
+
+        // Placing tile (1, 1) at position 2 contradicts Near((0, 0), (1, 1))
+        // given Open((0, 0), 0); blame index 0 (Near), not index 2 (Open).
+        for failure in [Failure::WarningOnly, Failure::LossOnFail] {
+            let p = Play::new(puzzle.clone(), failure);
+            let (_, outcome) = p.step(Action::Choose {
+                cell: CellId {
+                    category: 1,
+                    position: 2,
+                },
+                tile: 1,
+            });
+            match failure {
+                Failure::WarningOnly => assert_eq!(outcome, Outcome::Warning { broken: Some(0) }),
+                Failure::LossOnFail => assert_eq!(outcome, Outcome::Lost { broken: Some(0) }),
+                Failure::Quiet => unreachable!(),
+            }
+        }
+
+        // Hiding tile (1, 1) at position 1 also contradicts Near((0, 0), (1, 1))
+        // because (0, 0) is at position 0 so position 1 is the only neighbour.
+        let p = Play::new(puzzle, Failure::WarningOnly);
+        let (_, outcome) = p.step(Action::Hide {
+            cell: CellId {
+                category: 1,
+                position: 1,
+            },
+            tile: 1,
+        });
+        assert_eq!(outcome, Outcome::Warning { broken: Some(0) });
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn conflicting_clue_pinpoints_direct_single_clue_against_board_state() {
+        use crate::clue::Clue;
+        use crate::puzzle::Puzzle;
+        use crate::testing::{board, tile};
+
+        let solution = vec![vec![0, 1, 2, 3], vec![0, 1, 2, 3], vec![0, 1, 2, 3]];
+        let clues = vec![
+            Clue::Directional {
+                left: tile(0, 0),
+                right: tile(0, 3),
+            },
+            Clue::Near(tile(0, 1), tile(1, 2)),
+            Clue::Vertical(tile(1, 2), tile(2, 2)),
+            Clue::Open {
+                tile: tile(0, 0),
+                position: 0,
+            },
+        ];
+        let puzzle = Puzzle::new(board(3, 4), clues, &solution).expect("valid");
+        let p = Play::new(puzzle, Failure::WarningOnly);
+
+        // Player correctly answers cell (1, 2) with tile 2.
+        let (p, outcome) = p.step(Action::Choose {
+            cell: CellId {
+                category: 1,
+                position: 2,
+            },
+            tile: 2,
+        });
+        assert_eq!(outcome, Outcome::Applied);
+
+        // Wrongly placing tile (2, 2) at position 0 directly contradicts
+        // Vertical((1, 2), (2, 2)) at index 2 against the current board.
+        let (_, outcome) = p.step(Action::Choose {
+            cell: CellId {
+                category: 2,
+                position: 0,
+            },
+            tile: 2,
+        });
+        assert_eq!(outcome, Outcome::Warning { broken: Some(2) });
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn conflicting_clue_handles_multi_clue_relational_contradiction_without_blaming_open() {
+        use crate::clue::Clue;
+        use crate::puzzle::Puzzle;
+        use crate::testing::{board, tile};
+
+        // Open((0, 0), 0) + Near((0, 0), (1, 1)) forces (1, 1) to pos 1, and
+        // Vertical((1, 1), (2, 1)) forces (2, 1) to pos 1. Neither relational
+        // clue alone contradicts placing (2, 1) at pos 3 against the start board.
+        let solution = vec![vec![0, 1, 2, 3], vec![0, 1, 2, 3], vec![0, 1, 2, 3]];
+        let clues = vec![
+            Clue::Near(tile(0, 0), tile(1, 1)),
+            Clue::Vertical(tile(1, 1), tile(2, 1)),
+            Clue::Open {
+                tile: tile(0, 0),
+                position: 0,
+            },
+        ];
+        let puzzle = Puzzle::new(board(3, 4), clues, &solution).expect("valid");
+        let p = Play::new(puzzle, Failure::WarningOnly);
+
+        let (_, outcome) = p.step(Action::Choose {
+            cell: CellId {
+                category: 2,
+                position: 3,
+            },
+            tile: 1,
+        });
+        assert_eq!(outcome, Outcome::Warning { broken: Some(1) });
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn conflicting_clue_ignores_self_contradicting_hides_and_overwritten_answers() {
+        use crate::clue::Clue;
+        use crate::puzzle::Puzzle;
+        use crate::testing::{board, tile};
+
+        let solution = vec![vec![0, 1, 2, 3], vec![0, 1, 2, 3], vec![0, 1, 2, 3]];
+        let clues = vec![
+            // Unrelated clue at index 0: must not be falsely blamed.
+            Clue::Directional {
+                left: tile(2, 0),
+                right: tile(2, 3),
+            },
+            Clue::Near(tile(0, 0), tile(1, 1)),
+            Clue::Open {
+                tile: tile(0, 0),
+                position: 0,
+            },
+        ];
+        let puzzle = Puzzle::new(board(3, 4), clues, &solution).expect("valid");
+        let mut p = Play::new(puzzle, Failure::WarningOnly);
+
+        // Hide tile (1, 1) in every non-solution position (0, 2, 3).
+        for pos in [0, 2, 3] {
+            let (next, outcome) = p.step(Action::Hide {
+                cell: CellId {
+                    category: 1,
+                    position: pos,
+                },
+                tile: 1,
+            });
+            assert_eq!(outcome, Outcome::Applied);
+            p = next;
+        }
+        // Now hiding tile (1, 1) at position 1 leaves it with no position on
+        // the board; must still blame Near at index 1, not unrelated index 0
+        // and not Open at index 2.
+        let (_, outcome) = p.step(Action::Hide {
+            cell: CellId {
+                category: 1,
+                position: 1,
+            },
+            tile: 1,
+        });
+        assert_eq!(outcome, Outcome::Warning { broken: Some(1) });
+
+        // Correctly answer (1, 1) with tile 1, then try to overwrite it with
+        // wrong tile 2: must not collide with the old answer (1) and blame 0.
+        let (p, outcome) = p.step(Action::Choose {
+            cell: CellId {
+                category: 1,
+                position: 1,
+            },
+            tile: 1,
+        });
+        assert_eq!(outcome, Outcome::Applied);
+        let (_, outcome) = p.step(Action::Choose {
+            cell: CellId {
+                category: 1,
+                position: 1,
+            },
+            tile: 2,
+        });
+        assert_eq!(outcome, Outcome::Warning { broken: Some(1) });
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn conflicting_clue_returns_none_when_no_clue_contradicts() {
+        use crate::clue::Clue;
+        use crate::puzzle::Puzzle;
+        use crate::testing::{board, tile};
+
+        // Under-constrained puzzle: Near((0, 0), (1, 0)) is still satisfiable
+        // when (0, 0) is placed at position 2 (with (1, 0) at 1 or 3).
+        let solution = vec![vec![0, 1, 2, 3], vec![1, 0, 2, 3]];
+        let clues = vec![Clue::Near(tile(0, 0), tile(1, 0))];
+        let puzzle = Puzzle::new(board(2, 4), clues, &solution).expect("valid");
+        let p = Play::new(puzzle, Failure::WarningOnly);
+
+        let (_, outcome) = p.step(Action::Choose {
+            cell: CellId {
+                category: 0,
+                position: 2,
+            },
+            tile: 0,
+        });
+        assert_eq!(outcome, Outcome::Warning { broken: None });
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn conflicting_clue_falls_back_to_open_clue_only_when_no_relational_clue_applies() {
+        use crate::clue::Clue;
+        use crate::puzzle::Puzzle;
+        use crate::testing::{board, tile};
+
+        // Puzzle with only Open clues on a 2x2 board: hiding the last remaining
+        // tile in the only open cell of category 0 contradicts Open((0, 0), 0).
+        let solution = vec![vec![0, 1], vec![0, 1]];
+        let clues = vec![Clue::Open {
+            tile: tile(0, 0),
+            position: 0,
+        }];
+        let puzzle = Puzzle::new(board(2, 2), clues, &solution).expect("valid");
+        let p = Play::new(puzzle, Failure::WarningOnly);
+
+        let (_, outcome) = p.step(Action::Hide {
+            cell: CellId {
+                category: 0,
+                position: 1,
+            },
+            tile: 1,
+        });
+        assert_eq!(outcome, Outcome::Warning { broken: Some(0) });
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn generated_puzzles_blame_relational_clues_on_wrong_moves() {
+        use crate::clue::Clue;
+
+        for (categories, positions, open, seed_byte) in [(3, 4, 2, 9), (4, 4, 2, 10), (4, 5, 3, 11)]
+        {
+            let params = Params::new(categories, positions, open, [seed_byte; 32]).expect("valid");
+            let puzzle = generate(&params).expect("a puzzle");
+            let p = Play::new(puzzle.clone(), Failure::WarningOnly);
+            for cell in open_cells(&p) {
+                let (_, choose_outcome) = p.step(Action::Choose {
+                    cell,
+                    tile: wrong(&p, cell),
+                });
+                let Outcome::Warning {
+                    broken: Some(index),
+                } = choose_outcome
+                else {
+                    panic!("expected warning with broken clue for {cell:?}");
+                };
+                assert!(
+                    !matches!(puzzle.clues().get(index), Some(Clue::Open { .. })),
+                    "Choose at {cell:?} blamed Open clue {index} on {categories}x{positions}"
+                );
+
+                let (_, hide_outcome) = p.step(Action::Hide {
+                    cell,
+                    tile: truth(&p, cell.category, cell.position),
+                });
+                let Outcome::Warning {
+                    broken: Some(index),
+                } = hide_outcome
+                else {
+                    panic!("expected warning with broken clue for hide at {cell:?}");
+                };
+                assert!(
+                    !matches!(puzzle.clues().get(index), Some(Clue::Open { .. })),
+                    "Hide at {cell:?} blamed Open clue {index} on {categories}x{positions}"
+                );
+            }
+        }
     }
 }
 
