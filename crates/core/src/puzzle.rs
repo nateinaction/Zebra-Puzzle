@@ -28,6 +28,17 @@ impl Puzzle {
         })
     }
 
+    /// Builds a puzzle from already-verified parts for Kani harnesses, avoiding
+    /// symbolic `Vec<Vec<u8>>` verification overhead when proving `Play`/`Session`.
+    #[cfg(kani)]
+    pub(crate) fn from_verified_for_kani(board: Board, clues: Vec<Clue>, solution: Grid) -> Self {
+        Self {
+            board,
+            clues,
+            solution,
+        }
+    }
+
     /// The board size.
     #[must_use]
     pub const fn board(&self) -> Board {

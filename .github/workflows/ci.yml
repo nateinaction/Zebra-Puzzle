@@ -57,7 +57,7 @@ jobs:
           mutants=false
           while IFS= read -r file; do
             case "$file" in
-              GLOSSARY.md) code=true ;;
+              GLOSSARY.md | docs/data-format.schema.json) code=true ;;
               docs/* | *.md | "") ;;
               *) code=true ;;
             esac

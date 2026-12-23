@@ -2270,6 +2270,7 @@ name = "zebra-data"
 version = "0.0.0"
 dependencies = [
  "criterion",
+ "regex",
  "serde",
  "serde_json",
  "wasm-bindgen-test",

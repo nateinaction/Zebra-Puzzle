@@ -856,29 +856,39 @@ mod properties {
 /// Bounded model checks, run by Kani in the nightly job and before release.
 #[cfg(kani)]
 mod proofs {
-    use super::{sample_below, Rng};
+    use super::{sample_below, MAX_DRAWS};
 
     /// For every non-zero bound and arbitrary `u64` draws (including draws
-    /// that exhaust `MAX_DRAWS`), `sample_below` never panics and always
-    /// returns a value strictly below `n`.
+    /// that exhaust `MAX_DRAWS`), `sample_below` (the implementation of
+    /// `Rng::below`) never panics, terminates within `MAX_DRAWS + 1` draws,
+    /// and always returns a value strictly below `n`.
     #[kani::proof]
     #[kani::unwind(66)]
     fn sample_below_is_in_bounds_and_never_panics() {
         let n: usize = kani::any();
         kani::assume(n > 0);
-        let result = sample_below(n, || kani::any());
+        let mut draws = 0usize;
+        let result = sample_below(n, || {
+            draws += 1;
+            kani::any()
+        });
         assert!(result < n);
+        assert!((1..=MAX_DRAWS + 1).contains(&draws));
     }
 
-    /// `Rng::below` returns a value strictly below `n` without panicking for
-    /// every board-shuffle bound (`1..=64`).
+    /// Even under worst-case rejection (`u64::MAX` on every draw), `sample_below`
+    /// terminates at `MAX_DRAWS + 1` draws and returns a valid index in `0..n`.
     #[kani::proof]
-    #[kani::unwind(70)]
-    fn rng_below_is_in_bounds_for_board_sizes() {
+    #[kani::unwind(66)]
+    fn sample_below_terminates_on_worst_case_rejections() {
         let n: usize = kani::any();
-        kani::assume((1..=64).contains(&n));
-        let mut rng = Rng::seeded([7; 32]);
-        let result = rng.below(n);
+        kani::assume(n > 0);
+        let mut draws = 0usize;
+        let result = sample_below(n, || {
+            draws += 1;
+            u64::MAX
+        });
         assert!(result < n);
+        assert!(draws <= MAX_DRAWS + 1);
     }
 }

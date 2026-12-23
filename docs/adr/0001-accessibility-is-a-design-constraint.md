@@ -33,7 +33,7 @@ Methods: **Test** (automated, in CI), **Lint** (static analysis or dependency ch
 
 - **Two channels per state:** `docs/state-inventory.md`, read at release (`docs/release-checklist.md`).
 - **Non-visual path:** `crates/terminal/tests/play.rs` plays whole puzzles from the text of `View`.
-- **Keyboard and screen reader:** the automated audit (axe, WCAG 2.2 A and AA, both themes and across the six supported languages: English, Spanish, French, German, Portuguese, and Russian, with four audited in CI, popover and explanation open) and the keyboard-only play in `e2e/tests/` (`security-offline-a11y.spec.mjs`, `gameplay.spec.mjs`), run against the built site in CI. The screen-reader and keyboard passes are in the release checklist.
+- **Keyboard and screen reader:** the automated audit (axe, WCAG 2.2 A and AA, both themes and all six supported languages: English, Spanish, French, German, Portuguese, and Russian, all six audited in CI with popover and explanation open) and the keyboard-only play in `e2e/tests/` (`security-offline-a11y.spec.mjs`, `gameplay.spec.mjs`), run against the built site in CI. The screen-reader and keyboard passes are in the release checklist.
 - **Tiles without colour:** `crates/core/src/tiles.rs` tests that shape is unique in a family and that names are unique in each language.
 - **No flashing, reduced motion:** `crates/policy/tests/policy.rs` (the style sheet defines no animation) and the reduced-motion check in `e2e/tests/gameplay.spec.mjs`.
 

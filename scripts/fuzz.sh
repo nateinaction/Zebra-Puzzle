@@ -27,7 +27,14 @@ export RUSTC_BOOTSTRAP=1
 # runtime, and the workspace forbids `unsafe`, so what is checked is panics and
 # the asserts in each target.
 
-targets=(params_decode data_from_json terminal_parse)
+targets=(
+  params_decode
+  data_from_json
+  terminal_parse
+  web_parse_query
+  web_decode_steps
+  web_parse_setup
+)
 tmp_dir="$(mktemp -d)"
 trap 'rm -rf "${tmp_dir}"' EXIT
 
@@ -57,10 +64,11 @@ for i in "${!targets[@]}"; do
 done
 
 if [ -n "${report_out}" ]; then
-  node - "${report_out}" "${tmp_dir}" "${seconds}" \
-    "${targets[0]}:${exit_codes[0]}" \
-    "${targets[1]}:${exit_codes[1]}" \
-    "${targets[2]}:${exit_codes[2]}" <<'EOF'
+  pairs=()
+  for i in "${!targets[@]}"; do
+    pairs+=("${targets[$i]}:${exit_codes[$i]}")
+  done
+  node - "${report_out}" "${tmp_dir}" "${seconds}" "${pairs[@]}" <<'EOF'
 const fs = require('node:fs');
 const path = require('node:path');
 const ANSI_RE = /\u001b\[[0-9;?]*[ -/]*[@-~]/g;
