@@ -738,6 +738,7 @@ mod tests {
         use crate::config::Config;
 
         let make = |failure| Config {
+            version: zebra_core::params::GENERATOR_VERSION,
             categories: 3,
             positions: 4,
             open: 2,

@@ -40,6 +40,55 @@ function padPng(src, width, height) {
   return out;
 }
 
+// Computes the tight bounding box of differing pixels using pixelmatch's diff mask.
+function computeDiffBBox(wantData, gotData, width, height) {
+  const mask = new Uint8Array(width * height * 4);
+  pixelmatch(wantData, gotData, mask, width, height, { threshold: PIXEL_THRESHOLD, diffMask: true });
+  let minX = width;
+  let minY = height;
+  let maxX = -1;
+  let maxY = -1;
+  for (let y = 0; y < height; y += 1) {
+    const rowOffset = y * width * 4;
+    for (let x = 0; x < width; x += 1) {
+      if (mask[rowOffset + x * 4 + 3] === 0) continue;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+  }
+  if (maxX < minX || maxY < minY) return null;
+  return { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 };
+}
+
+function collectLayoutMetrics() {
+  const doc = document.documentElement;
+  const scrollWidth = doc.scrollWidth;
+  const clientWidth = doc.clientWidth;
+  const scrollHeight = doc.scrollHeight;
+  const landmarks = {};
+  for (const selector of ['.topbar', '[role=grid]', '.clue-panel']) {
+    const el = document.querySelector(selector);
+    if (!el) continue;
+    const rect = el.getBoundingClientRect();
+    if (rect.width === 0 && rect.height === 0) continue;
+    landmarks[selector] = {
+      x: Math.round(rect.x),
+      y: Math.round(rect.y),
+      width: Math.round(rect.width),
+      height: Math.round(rect.height),
+    };
+  }
+  return {
+    scrollWidth,
+    clientWidth,
+    horizontalOverflow: scrollWidth > clientWidth,
+    scrollHeight,
+    landmarks,
+  };
+}
+
 // Each scenario: a name, a viewport, a colour scheme, the query, and optional steps.
 const scenarios = [
   { name: 'phone-small-light', viewport: phone, scheme: 'light', query: small },
@@ -163,6 +212,7 @@ for (const s of scenarios) {
     if (!s.keepMouse) await page.mouse.move(0, 0);
     await page.evaluate(() => document.activeElement?.blur?.());
     await page.evaluate(() => document.fonts.ready);
+    const layout = await page.evaluate(collectLayoutMetrics);
     const actual = await page.screenshot({ fullPage: true });
     if (errors.length) throw new Error(`page errors: ${errors.join('; ')}`);
 
@@ -180,6 +230,7 @@ for (const s of scenarios) {
         width: got.width,
         height: got.height,
         actual: actualFile,
+        layout,
       });
       console.log(`wrote ${path.relative(here, basePath)}`);
     } else if (!fs.existsSync(basePath)) {
@@ -191,6 +242,7 @@ for (const s of scenarios) {
         width: got.width,
         height: got.height,
         actual: actualFile,
+        layout,
         message,
       });
       console.log(`FAIL ${s.name}\n     ${message}`);
@@ -207,6 +259,7 @@ for (const s of scenarios) {
       const sizeChanged = want.width !== got.width || want.height !== got.height;
 
       if (sizeChanged || share > MAX_DIFF_SHARE) {
+        const diffBBox = count > 0 ? computeDiffBBox(paddedWant.data, paddedGot.data, maxW, maxH) : null;
         const diffFile = `${s.name}.diff.png`;
         const baseFile = `${s.name}.baseline.png`;
         fs.writeFileSync(path.join(outDir, diffFile), PNG.sync.write(diff));
@@ -224,9 +277,11 @@ for (const s of scenarios) {
           expectedHeight: want.height,
           diffPixels: count,
           diffShare: Number(share.toFixed(6)),
+          ...(diffBBox ? { diffBBox } : {}),
           actual: actualFile,
           baseline: baseFile,
           diff: diffFile,
+          layout,
           message,
         });
         console.log(`FAIL ${s.name}\n     ${message}`);
@@ -240,6 +295,7 @@ for (const s of scenarios) {
           diffPixels: count,
           diffShare: Number(share.toFixed(6)),
           actual: actualFile,
+          layout,
         });
         console.log(`ok   ${s.name}`);
       }

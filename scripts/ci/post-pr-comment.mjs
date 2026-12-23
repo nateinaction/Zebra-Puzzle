@@ -1,12 +1,15 @@
 // Merges CI reports across jobs into a single unified `ci-report.json` artifact
 // and posts/updates a sticky PR comment with inline visual diffs, E2E failures,
-// Rust diagnostics, size budget table, and an agent JSON digest.
+// Rust diagnostics, hooks/deny/fuzz/reproducible/mutants reports, size budget
+// table, and an agent JSON digest.
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 
 const MARKER = '<!-- zebra-ci-report -->';
 const MAX_DIGEST_CHARS = 8000;
+const MAX_EXCERPT_LINES = 30;
+const MAX_STATE_CHARS = 2000;
 
 function readJson(filePath) {
   if (!filePath || !fs.existsSync(filePath)) return null;
@@ -41,12 +44,117 @@ function checkConformance(prBody, changedFiles) {
   const hasHeading = /^##\s+Conformance\b/m.test(body);
   const templateUnedited = body.includes('Every feature answers this. A blank answer blocks the merge.');
   if (!hasHeading) {
-    return 'PR touches `crates/core` or `crates/web` without a `## Conformance` section (ADR 0001-0007).';
+    return 'PR touches `crates/core` or `crates/web` without a `## Conformance` section (ADR 0001-0014).';
   }
   if (templateUnedited) {
     return 'The `## Conformance` section still contains the template placeholder for ADR 0002 ("How is this taught?").';
   }
   return null;
+}
+
+function parseMissedFromExcerpt(excerpt) {
+  if (!excerpt) return [];
+  const found = [];
+  for (const line of String(excerpt).split(/\r?\n/)) {
+    const m = line.match(/\bMISSED\s+(\S+):(\d+)(?::\d+)?:\s*(.+)$/);
+    if (!m) continue;
+    found.push({
+      file: m[1],
+      line: Number(m[2]),
+      function: null,
+      replacement: m[3].trim(),
+    });
+    if (found.length >= 15) break;
+  }
+  return found;
+}
+
+function normalizeMutants(mutants) {
+  if (!mutants) return null;
+  let missedList = [];
+  if (Array.isArray(mutants.missedMutants)) {
+    missedList = mutants.missedMutants;
+  } else if (Array.isArray(mutants.missed)) {
+    missedList = mutants.missed;
+  } else if (Array.isArray(mutants.outcomes)) {
+    missedList = mutants.outcomes
+      .filter((o) => o.summary === 'MissedMutant' || o.status === 'missed')
+      .map((o) => {
+        const m = o.scenario?.Mutant ?? o;
+        return {
+          file: m.file ?? null,
+          line: m.span?.start?.line ?? m.line ?? null,
+          function: m.function?.function_name ?? m.function ?? null,
+          replacement: m.replacement ?? null,
+        };
+      });
+  } else if (mutants.excerpt) {
+    missedList = parseMissedFromExcerpt(mutants.excerpt);
+  }
+  const missedCount = typeof mutants.missed === 'number' ? mutants.missed : missedList.length;
+  const caughtCount = typeof mutants.caught === 'number'
+    ? mutants.caught
+    : Array.isArray(mutants.outcomes)
+      ? mutants.outcomes.filter((o) => o.summary === 'CaughtMutant' || o.status === 'caught').length
+      : null;
+  return {
+    ok: mutants.ok ?? missedCount === 0,
+    missedCount,
+    caughtCount,
+    missedMutants: missedList.slice(0, 15),
+    reproCommand: mutants.reproCommand ?? null,
+    excerpt: mutants.excerpt ?? null,
+  };
+}
+
+function compactWrappedReport(report) {
+  if (!report) return null;
+  const failedSteps = Array.isArray(report.steps)
+    ? report.steps
+        .filter((s) => !s.ok)
+        .map((s) => ({
+          check: s.check,
+          exitCode: s.exitCode,
+          reproCommand: s.reproCommand,
+          excerpt: (s.excerpt ?? '').slice(0, 400),
+        }))
+    : undefined;
+  return {
+    ok: report.ok,
+    exitCode: report.exitCode,
+    reproCommand: report.reproCommand,
+    ...(failedSteps ? { failedSteps } : {}),
+    ...(!report.ok && !failedSteps ? { excerpt: (report.excerpt ?? '').slice(0, 400) } : {}),
+  };
+}
+
+function compactFuzzReport(fuzz) {
+  if (!fuzz) return null;
+  return {
+    ok: fuzz.ok,
+    durationSeconds: fuzz.durationSeconds,
+    failedTargets: (fuzz.targets ?? [])
+      .filter((t) => !t.ok)
+      .map((t) => ({
+        name: t.name,
+        exitCode: t.exitCode,
+        artifacts: (t.artifacts ?? []).slice(0, 5),
+        reproCommand: t.reproCommand,
+        excerpt: (t.excerpt ?? '').slice(0, 400),
+      })),
+  };
+}
+
+function compactMutantsReport(mutants) {
+  const norm = normalizeMutants(mutants);
+  if (!norm) return null;
+  return {
+    ok: norm.ok,
+    caught: norm.caughtCount,
+    missed: norm.missedCount,
+    missedMutants: norm.missedMutants.slice(0, 10),
+    ...(norm.reproCommand ? { reproCommand: norm.reproCommand } : {}),
+  };
 }
 
 function buildCompactDigest(unified) {
@@ -57,12 +165,20 @@ function buildCompactDigest(unified) {
     check: unified.check
       ? {
           ok: unified.check.ok,
-          failedSteps: (unified.check.steps ?? []).filter((s) => !s.ok).map((s) => s.id),
+          failedSteps: (unified.check.steps ?? [])
+            .filter((s) => !s.ok)
+            .map((s) => ({ id: s.id, exitCode: s.exitCode, reproCommand: s.reproCommand })),
           diagnostics: (unified.check.diagnostics ?? []).slice(0, 15),
           failedTests: (unified.check.failedTests ?? []).slice(0, 10).map((t) => ({
             step: t.step,
             name: t.name,
             output: (t.output ?? '').slice(0, 400),
+          })),
+          rawFailures: (unified.check.rawFailures ?? []).slice(0, 5).map((f) => ({
+            step: f.step,
+            exitCode: f.exitCode,
+            reproCommand: f.reproCommand,
+            tail: (f.tail ?? '').slice(0, 400),
           })),
         }
       : null,
@@ -75,8 +191,12 @@ function buildCompactDigest(unified) {
             title: f.title,
             file: f.file,
             line: f.line,
+            reproCommand: f.reproCommand ?? null,
             error: (f.error ?? '').slice(0, 400),
-            consoleErrors: (f.diagnostics?.consoleMessages ?? []).filter((m) => m.type === 'error').map((m) => m.text),
+            consoleErrors: (f.diagnostics?.consoleMessages ?? [])
+              .filter((m) => m.type === 'error')
+              .map((m) => m.text),
+            ...(f.diagnostics?.domState ? { domState: f.diagnostics.domState } : {}),
           })),
         }
       : null,
@@ -96,11 +216,18 @@ function buildCompactDigest(unified) {
               expectedHeight: s.expectedHeight,
               diffPixels: s.diffPixels,
               diffShare: s.diffShare,
+              ...(s.diffBBox ? { diffBBox: s.diffBBox } : {}),
+              ...(s.layout ? { layout: s.layout } : {}),
               message: s.message,
             })),
         }
       : null,
     size: unified.size,
+    hooks: compactWrappedReport(unified.hooks),
+    deny: compactWrappedReport(unified.deny),
+    fuzz: compactFuzzReport(unified.fuzz),
+    reproducible: compactWrappedReport(unified.reproducible),
+    mutants: compactMutantsReport(unified.mutants),
   };
   let json = JSON.stringify(compact, null, 2);
   if (json.length > MAX_DIGEST_CHARS) {
@@ -109,11 +236,105 @@ function buildCompactDigest(unified) {
   return json;
 }
 
+function appendBoundedExcerpt(lines, excerpt, summaryLabel = 'output', indent = '') {
+  if (!excerpt) return;
+  const excerptLines = String(excerpt).split(/\r?\n/).slice(-MAX_EXCERPT_LINES);
+  lines.push(
+    `${indent}<details><summary>${summaryLabel}</summary>`,
+    '',
+    `${indent}\`\`\`text`,
+    ...excerptLines.map((l) => `${indent}${l}`),
+    `${indent}\`\`\``,
+    '',
+    `${indent}</details>`,
+  );
+}
+
+function renderWrappedFailureSection(lines, title, report) {
+  if (!report || report.ok) return;
+  lines.push('', `### ${title}`);
+  if (Array.isArray(report.steps) && report.steps.length > 0) {
+    const failedSteps = report.steps.filter((s) => !s.ok);
+    for (const s of failedSteps) {
+      lines.push(`- **${s.check}** (exit ${s.exitCode})`);
+      if (s.reproCommand) lines.push(`  Repro: \`${s.reproCommand}\``);
+      appendBoundedExcerpt(lines, s.excerpt, 'output', '  ');
+    }
+    return;
+  }
+  if (report.reproCommand) {
+    lines.push(`Repro: \`${report.reproCommand}\``);
+  }
+  appendBoundedExcerpt(lines, report.excerpt);
+}
+
+function renderFuzzFailureSection(lines, fuzz) {
+  if (!fuzz || fuzz.ok) return;
+  lines.push('', '### Fuzz checks failed');
+  for (const t of (fuzz.targets ?? []).filter((entry) => !entry.ok)) {
+    const artNote = t.artifacts?.length ? ` · artifacts: ${t.artifacts.map((a) => `\`${a}\``).join(', ')}` : '';
+    lines.push(`- \`${t.name}\` (exit ${t.exitCode})${artNote}`);
+    if (t.reproCommand) lines.push(`  Repro: \`${t.reproCommand}\``);
+    appendBoundedExcerpt(lines, t.excerpt, 'output', '  ');
+  }
+}
+
+function renderMutantsAdvisory(lines, mutants) {
+  const norm = normalizeMutants(mutants);
+  if (!norm || (norm.ok && norm.missedCount <= 0)) return;
+  const caughtText = norm.caughtCount !== null ? ` (${norm.caughtCount} caught)` : '';
+  const summaryText = norm.missedCount > 0
+    ? `${norm.missedCount} surviving mutant(s) in PR diff${caughtText}.`
+    : 'diff-scoped mutation check exited non-zero (non-blocking).';
+  lines.push(
+    '',
+    `> **Mutation testing (advisory):** ${summaryText}`,
+  );
+  if (norm.reproCommand) {
+    lines.push(`> Repro: \`${norm.reproCommand}\``);
+  }
+  if (norm.missedMutants.length > 0) {
+    lines.push('', `<details><summary>Surviving mutants (${norm.missedCount})</summary>`, '');
+    for (const m of norm.missedMutants) {
+      const loc = m.file ? `\`${m.file}${m.line ? `:${m.line}` : ''}\`` : 'unknown';
+      const fn = m.function ? ` in \`${m.function}\`` : '';
+      const repl = m.replacement ? `: ${escapeCell(m.replacement)}` : '';
+      lines.push(`- ${loc}${fn}${repl}`);
+    }
+    lines.push('', '</details>');
+  } else if (norm.excerpt) {
+    appendBoundedExcerpt(lines, norm.excerpt, 'mutation output');
+  }
+}
+
+function formatVisualChange(s) {
+  let change = s.status === 'missing_baseline'
+    ? `missing baseline (${s.width}x${s.height})`
+    : s.status === 'size_changed'
+      ? `size ${s.expectedWidth}x${s.expectedHeight} -> ${s.width}x${s.height} (${(s.diffShare * 100).toFixed(2)}%)`
+      : s.status === 'diff'
+        ? `${s.diffPixels} px (${(s.diffShare * 100).toFixed(2)}%)`
+        : escapeCell(s.message);
+
+  if (s.diffBBox && typeof s.diffBBox.width === 'number' && typeof s.diffBBox.height === 'number') {
+    change += `<br>bbox (${s.diffBBox.x},${s.diffBBox.y} ${s.diffBBox.width}x${s.diffBBox.height})`;
+  }
+  const overflow = s.layout?.horizontalOverflow;
+  if (overflow) {
+    const extra = typeof overflow === 'number' ? ` (${overflow}px)` : '';
+    change += `<br>**horizontal overflow${extra}**`;
+  }
+  return change;
+}
+
 function renderComment(unified, urls) {
-  const { repo, runId, sha, jobs, check, e2e, visual, size, conformanceNote } = unified;
+  const {
+    repo, runId, sha, jobs, check, e2e, visual, size,
+    hooks, deny, fuzz, reproducible, mutants, conformanceNote,
+  } = unified;
   const runUrl = repo && runId ? `https://github.com/${repo}/actions/runs/${runId}` : null;
   const shortSha = (sha ?? 'unknown').slice(0, 7);
-  const allOk = Object.values(jobs).every((v) => v === 'success' || v === 'skipped');
+  const allOk = Object.entries(jobs).every(([name, v]) => name === 'mutants-diff' || v === 'success' || v === 'skipped');
 
   const lines = [
     MARKER,
@@ -143,13 +364,7 @@ function renderComment(unified, urls) {
         '|---|---|---|---|---|',
       );
       for (const s of failedShots) {
-        const change = s.status === 'missing_baseline'
-          ? `missing baseline (${s.width}x${s.height})`
-          : s.status === 'size_changed'
-            ? `size ${s.expectedWidth}x${s.expectedHeight} -> ${s.width}x${s.height} (${(s.diffShare * 100).toFixed(2)}%)`
-            : s.status === 'diff'
-              ? `${s.diffPixels} px (${(s.diffShare * 100).toFixed(2)}%)`
-              : escapeCell(s.message);
+        const change = formatVisualChange(s);
         lines.push(
           `| \`${s.name}\` | ${change} | ${imgCell(urls[`visual:${s.name}:baseline`], `${s.name} baseline`)} | ${imgCell(urls[`visual:${s.name}:actual`], `${s.name} actual`)} | ${imgCell(urls[`visual:${s.name}:diff`], `${s.name} diff`)} |`,
         );
@@ -173,7 +388,9 @@ function renderComment(unified, urls) {
     if ((e2e.failures ?? []).length > 0) {
       e2e.failures.slice(0, 10).forEach((f, idx) => {
         const loc = f.file ? ` (${f.file}:${f.line ?? 1})` : '';
+        const repro = f.reproCommand ?? (f.file ? `cd e2e && npx playwright test ${f.file}:${f.line ?? 1}` : 'cd e2e && npm test');
         lines.push('', `#### FAIL: ${f.title}${loc}`);
+        lines.push(`Repro: \`${repro}\``);
         lines.push('```text', f.error || 'test failed', '```');
         const consoleErrors = (f.diagnostics?.consoleMessages ?? []).filter((m) => m.type === 'error');
         if (consoleErrors.length > 0) {
@@ -182,6 +399,18 @@ function renderComment(unified, urls) {
         const shotUrl = urls[`e2e:${idx}`];
         if (shotUrl) {
           lines.push('', `<a href="${shotUrl}"><img src="${shotUrl}" alt="Failure screenshot" width="320"></a>`);
+        }
+        const localStorage = f.diagnostics?.localStorage;
+        const hasStorage = localStorage && typeof localStorage === 'object' && Object.keys(localStorage).length > 0;
+        const domState = f.diagnostics?.domState;
+        const hasDomState = domState !== undefined && domState !== null
+          && (typeof domState !== 'object' || Object.keys(domState).length > 0);
+        if (hasStorage || hasDomState) {
+          const statePayload = {};
+          if (hasDomState) statePayload.domState = domState;
+          if (hasStorage) statePayload.localStorage = localStorage;
+          const serialized = JSON.stringify(statePayload, null, 2).slice(0, MAX_STATE_CHARS);
+          lines.push('', '<details><summary>Game state & storage</summary>', '', '```json', serialized, '```', '', '</details>');
         }
         const aria = f.diagnostics?.ariaSnapshot || f.errorContext;
         if (aria) {
@@ -194,6 +423,14 @@ function renderComment(unified, urls) {
   // Rust / policy diagnostics section
   if (check && !check.ok) {
     lines.push('', '### Rust and policy checks');
+    const failedSteps = (check.steps ?? []).filter((s) => !s.ok);
+    if (failedSteps.length > 0) {
+      lines.push('', '| Failed step | Exit | Repro |', '|---|---:|---|');
+      for (const s of failedSteps) {
+        const repro = s.reproCommand ? `\`${s.reproCommand}\`` : '-';
+        lines.push(`| ${s.label} (\`${s.id}\`) | ${s.exitCode} | ${repro} |`);
+      }
+    }
     if ((check.diagnostics ?? []).length > 0) {
       lines.push('', '| Location | Code | Message |', '|---|---|---|');
       for (const d of check.diagnostics.slice(0, 20)) {
@@ -211,7 +448,21 @@ function renderComment(unified, urls) {
         }
       }
     }
+    if ((check.rawFailures ?? []).length > 0) {
+      lines.push('', 'Other Rust failures:');
+      for (const f of check.rawFailures) {
+        lines.push(`- **${f.label}** (\`${f.step}\`, exit ${f.exitCode})`);
+        if (f.reproCommand) lines.push(`  Repro: \`${f.reproCommand}\``);
+        appendBoundedExcerpt(lines, f.tail, 'output', '  ');
+      }
+    }
   }
+
+  // Extra job failure sections
+  renderWrappedFailureSection(lines, 'Hooks check failed', hooks);
+  renderWrappedFailureSection(lines, 'Dependency audit (deny) failed', deny);
+  renderFuzzFailureSection(lines, fuzz);
+  renderWrappedFailureSection(lines, 'Reproducible build failed', reproducible);
 
   // Size budget section
   if (size?.files?.length) {
@@ -220,6 +471,9 @@ function renderComment(unified, urls) {
       lines.push(`| \`${f.file}\` | ${f.raw} | ${f.gzip} | ${f.budget} | ${f.over ? '**OVER BUDGET**' : 'ok'} |`);
     }
   }
+
+  // Mutation testing advisory (non-blocking)
+  renderMutantsAdvisory(lines, mutants);
 
   // Conformance reminder (non-blocking)
   if (conformanceNote) {
@@ -289,6 +543,11 @@ const check = readJson(process.env.CHECK_REPORT_PATH ?? 'artifacts/check-report/
 const e2e = readJson(process.env.E2E_SUMMARY_PATH ?? 'artifacts/site-report/e2e-summary.json');
 const visual = readJson(process.env.VISUAL_REPORT_PATH ?? 'artifacts/visual-linux/report.json');
 const size = readJson(process.env.SIZE_REPORT_PATH ?? 'artifacts/site-report/size-report.json');
+const hooks = readJson(process.env.HOOKS_REPORT_PATH ?? 'artifacts/hooks-report/hooks-report.json');
+const deny = readJson(process.env.DENY_REPORT_PATH ?? 'artifacts/deny-report/deny-report.json');
+const fuzz = readJson(process.env.FUZZ_REPORT_PATH ?? 'artifacts/fuzz-report/fuzz-report.json');
+const reproducible = readJson(process.env.REPRODUCIBLE_REPORT_PATH ?? 'artifacts/reproducible-report/reproducible-report.json');
+const mutants = readJson(process.env.MUTANTS_REPORT_PATH ?? 'artifacts/mutants-report/mutants-report.json');
 const urls = readJson(process.env.ASSET_URLS_PATH ?? 'ci-out/asset-urls.json') ?? {};
 
 const unified = {
@@ -301,6 +560,11 @@ const unified = {
   e2e,
   visual,
   size,
+  hooks,
+  deny,
+  fuzz,
+  reproducible,
+  mutants,
   assetUrls: urls,
   conformanceNote: checkConformance(prBody, changedFiles),
 };

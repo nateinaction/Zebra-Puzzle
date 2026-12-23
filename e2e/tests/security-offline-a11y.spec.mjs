@@ -123,8 +123,8 @@ async function audit(page, label) {
   assert.deepEqual(summary, [], `${label} has accessibility violations`);
 }
 
-test('an automated accessibility audit finds nothing on the main pages, in both themes and languages', async ({ page }) => {
-  for (const [theme, lang] of [['light', 'English'], ['dark', 'Español'], ['light', 'Deutsch'], ['dark', 'Русский']]) {
+for (const [theme, lang] of [['light', 'English'], ['dark', 'Español'], ['light', 'Deutsch'], ['dark', 'Русский']]) {
+  test(`an automated accessibility audit passes in ${theme} mode (${lang})`, async ({ page }) => {
     await page.goto('/');
     await page.getByRole('heading', { name: /puzzle|rompecabezas|rätsel|quebra|головоломка/i, level: 2 }).waitFor();
     await openSettings(page);
@@ -161,8 +161,8 @@ test('an automated accessibility audit finds nothing on the main pages, in both 
     await page.goto('/?help=1');
     await page.locator('.explain-body').first().waitFor();
     await audit(page, `help page (${theme}, ${lang})`);
-  }
-});
+  });
+}
 
 test('an automated accessibility audit finds nothing on Won and Lost states in both themes', async ({ page }) => {
   for (const theme of ['light', 'dark']) {

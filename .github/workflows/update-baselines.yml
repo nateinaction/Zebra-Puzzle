@@ -10,6 +10,11 @@ on:
         description: Pull request number whose Linux baselines should be updated
         required: true
         type: string
+      scenarios:
+        description: Optional space-separated scenario names to update (empty updates all)
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: write
@@ -33,6 +38,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           EVENT_NAME: ${{ github.event_name }}
           COMMENT_ID: ${{ github.event.comment.id }}
+          COMMENT_BODY: ${{ github.event.comment.body }}
+          INPUT_SCENARIOS: ${{ inputs.scenarios }}
           PR_NUMBER: ${{ github.event_name == 'workflow_dispatch' && inputs.pr_number || github.event.issue.number }}
         run: |
           if [ "$EVENT_NAME" = "issue_comment" ]; then
@@ -49,10 +56,37 @@ jobs:
             gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body "PR #${PR_NUMBER} is not open."
             exit 1
           fi
+          scenarios=$(node -e '
+            const eventName = process.env.EVENT_NAME;
+            let raw = "";
+            if (eventName === "issue_comment") {
+              const firstLine = (process.env.COMMENT_BODY || "").split(/\r?\n/, 1)[0].trim();
+              const m = firstLine.match(/^\/update-baselines(?:\s+(.*))?$/);
+              if (!m) {
+                console.error("Comment first line must be \x60/update-baselines\x60 followed by optional space-separated scenario names.");
+                process.exit(2);
+              }
+              raw = (m[1] || "").trim();
+            } else {
+              raw = (process.env.INPUT_SCENARIOS || "").trim();
+            }
+            const tokens = raw ? raw.split(/\s+/) : [];
+            const invalid = tokens.filter((t) => !/^[a-z0-9-]+$/.test(t));
+            if (invalid.length > 0) {
+              console.error("Invalid scenario name(s): " + invalid.map((t) => JSON.stringify(t)).join(", ") + " (must match /^[a-z0-9-]+$/).");
+              process.exit(2);
+            }
+            process.stdout.write([...new Set(tokens)].join(" "));
+          ' 2> /tmp/scenarios.err) || {
+            err=$(cat /tmp/scenarios.err)
+            gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body "${err}"
+            exit 1
+          }
           {
             echo "number=${PR_NUMBER}"
             echo "branch=$(echo "$info" | jq -r '.headRefName')"
             echo "sha=$(echo "$info" | jq -r '.headRefOid')"
+            echo "scenarios=${scenarios}"
           } >> "$GITHUB_OUTPUT"
 
       - name: Find CI run and download visual-linux artifact
@@ -90,35 +124,75 @@ jobs:
           PR_NUMBER: ${{ steps.pr.outputs.number }}
           BRANCH: ${{ steps.pr.outputs.branch }}
           RUN_ID: ${{ steps.download.outputs.run_id }}
+          SCENARIOS: ${{ steps.pr.outputs.scenarios }}
           HAS_BOT_TOKEN: ${{ secrets.CI_BOT_TOKEN != '' && '1' || '0' }}
         run: |
           mkdir -p e2e/visual/baseline/linux
-          node -e '
+          if ! node -e '
             const fs = require("node:fs");
             const path = require("node:path");
             const srcDir = "/tmp/visual-linux";
             const destDir = "e2e/visual/baseline/linux";
             const reportPath = path.join(srcDir, "report.json");
-            const files = [];
+            const available = new Map();
             if (fs.existsSync(reportPath)) {
               const report = JSON.parse(fs.readFileSync(reportPath, "utf8"));
               for (const s of report.scenarios ?? []) {
-                if (s.actual && /^[a-z0-9-]+\.png$/.test(s.actual)) files.push(s.actual);
+                if (s.actual && /^[a-z0-9-]+\.png$/.test(s.actual)) {
+                  const name = typeof s.name === "string" && /^[a-z0-9-]+$/.test(s.name)
+                    ? s.name
+                    : s.actual.slice(0, -4);
+                  available.set(name, s.actual);
+                }
               }
             } else {
               for (const f of fs.readdirSync(srcDir)) {
-                if (/^[a-z0-9-]+\.png$/.test(f)) files.push(f);
+                if (/^[a-z0-9-]+\.png$/.test(f)) {
+                  available.set(f.slice(0, -4), f);
+                }
               }
+            }
+            const raw = (process.env.SCENARIOS || "").trim();
+            const requested = raw ? raw.split(/\s+/) : [];
+            const invalid = requested.filter((t) => !/^[a-z0-9-]+$/.test(t));
+            if (invalid.length > 0) {
+              console.error("Invalid scenario name(s): " + invalid.map((t) => JSON.stringify(t)).join(", "));
+              process.exit(2);
+            }
+            let files;
+            if (requested.length > 0) {
+              const unknown = requested.filter((name) => !available.has(name));
+              if (unknown.length > 0) {
+                const availList = [...available.keys()].sort().join(", ");
+                console.error(
+                  "Unknown scenario name(s): " +
+                  unknown.map((n) => "\x60" + n + "\x60").join(", ") +
+                  ". Available scenarios in CI run " + (process.env.RUN_ID || "") + ": " +
+                  (availList || "(none)")
+                );
+                process.exit(2);
+              }
+              files = requested.map((name) => available.get(name));
+            } else {
+              files = [...available.values()];
             }
             for (const f of files) {
               const src = path.join(srcDir, f);
               if (fs.existsSync(src)) fs.copyFileSync(src, path.join(destDir, f));
             }
             console.log("Copied " + files.length + " baseline image(s).");
-          '
+          ' 2> /tmp/copy.err; then
+            err=$(cat /tmp/copy.err)
+            gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body "${err}"
+            exit 1
+          fi
+          scope=""
+          if [ -n "$SCENARIOS" ]; then
+            scope=" (scenarios: \`${SCENARIOS}\`)"
+          fi
           if git diff --quiet -- e2e/visual/baseline/linux && [ -z "$(git ls-files --others --exclude-standard -- e2e/visual/baseline/linux)" ]; then
             gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" \
-              --body "Linux baselines already match CI run ${RUN_ID}; nothing to commit."
+              --body "Linux baselines already match CI run ${RUN_ID}${scope}; nothing to commit."
             exit 0
           fi
           git config user.name "github-actions[bot]"
@@ -132,4 +206,4 @@ jobs:
             note=" (Note: pushes with the default \`GITHUB_TOKEN\` do not trigger CI automatically; push a follow-up commit or close and reopen the PR to re-run CI, or configure a \`CI_BOT_TOKEN\` secret.)"
           fi
           gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" \
-            --body "Updated ${changed} Linux visual baseline(s) on \`${BRANCH}\` from CI run ${RUN_ID}.${note}"
+            --body "Updated ${changed} Linux visual baseline(s) on \`${BRANCH}\` from CI run ${RUN_ID}${scope}.${note}"
