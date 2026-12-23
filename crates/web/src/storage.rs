@@ -14,7 +14,7 @@ const KEY: &str = "zebra.player";
 /// optional leading `!` when a warning has been shown), and elapsed seconds
 /// while the timer is on. Only the latest puzzle is kept, so none grows.
 const MARKS: &str = "zebra.marks";
-const MOVES: &str = "zebra.moves";
+pub(crate) const MOVES: &str = "zebra.moves";
 const TIME: &str = "zebra.time";
 /// Prefix inside `zebra.moves` marking that a warning was shown during this
 /// puzzle. Kept inside `zebra.moves` so it stays atomic with saved moves and
@@ -149,8 +149,21 @@ fn refused(action: &'static str, error: &JsValue, notice: Notice) -> Notice {
     notice
 }
 
+/// Whether a `<puzzle>|<payload>` entry is corrupt for `puzzle`: either it
+/// lacks a separator entirely, or it belongs to `puzzle` with an unreadable
+/// payload. Entries belonging to another puzzle are normal.
+fn is_malformed_entry(entry: &str, puzzle: &str, parsed_ok: bool) -> bool {
+    if parsed_ok {
+        return false;
+    }
+    match entry.split_once('|') {
+        None => true,
+        Some((id, _)) => id == puzzle,
+    }
+}
+
 /// What kind of problem a document had, without any of its content.
-const fn reason(error: &DataError) -> &'static str {
+pub(crate) const fn reason(error: &DataError) -> &'static str {
     match error {
         DataError::Malformed(_) => "malformed",
         DataError::WrongFormat(_) => "wrong format",
@@ -164,7 +177,15 @@ const fn reason(error: &DataError) -> &'static str {
 #[must_use]
 pub fn load_saved_marks(puzzle: &str, len: usize) -> Option<Vec<bool>> {
     let text = read(MARKS)?;
-    parse_marks(&text, puzzle, len)
+    let parsed = parse_marks(&text, puzzle, len);
+    if is_malformed_entry(&text, puzzle, parsed.is_some()) {
+        tracing::warn!(
+            key = MARKS,
+            reason = "malformed",
+            "stored marks are unreadable"
+        );
+    }
+    parsed
 }
 
 /// The marks saved for `puzzle`, or all unmarked if none or the wrong length.
@@ -183,7 +204,16 @@ pub fn save_marks(puzzle: &str, marks: &[bool]) {
 /// written by `game::encode_step`).
 #[must_use]
 pub fn load_moves(puzzle: &str) -> Option<String> {
-    saved(MOVES, puzzle)
+    let text = read(MOVES)?;
+    let parsed = parse_entry(&text, puzzle).map(str::to_string);
+    if is_malformed_entry(&text, puzzle, parsed.is_some()) {
+        tracing::warn!(
+            key = MOVES,
+            reason = "malformed",
+            "stored moves are unreadable"
+        );
+    }
+    parsed
 }
 
 /// Saves the moves payload for `puzzle`.
@@ -195,7 +225,15 @@ pub fn save_moves(puzzle: &str, text: &str) {
 #[must_use]
 pub fn load_time(puzzle: &str) -> Option<u32> {
     let text = read(TIME)?;
-    parse_time(&text, puzzle)
+    let parsed = parse_time(&text, puzzle);
+    if is_malformed_entry(&text, puzzle, parsed.is_some()) {
+        tracing::warn!(
+            key = TIME,
+            reason = "malformed",
+            "stored time is unreadable"
+        );
+    }
+    parsed
 }
 
 /// Saves the seconds spent on `puzzle`.
@@ -280,7 +318,16 @@ fn parse_setup(text: &str) -> Option<SavedSetup> {
 /// The last form values, if any were saved and still make sense.
 #[must_use]
 pub fn load_setup() -> Option<SavedSetup> {
-    parse_setup(&read(SETUP)?)
+    let text = read(SETUP)?;
+    let parsed = parse_setup(&text);
+    if parsed.is_none() {
+        tracing::warn!(
+            key = SETUP,
+            reason = "malformed",
+            "stored setup is unreadable"
+        );
+    }
+    parsed
 }
 
 /// Remembers the form values. A failed write only means the form starts from
@@ -371,8 +418,8 @@ pub fn commit(data: RwSignal<PlayerData>, notice: RwSignal<Option<Notice>>, next
 #[cfg(test)]
 mod setup_tests {
     use super::{
-        decode_moves_payload, encode_moves_payload, format_moves, parse_marks, parse_moves,
-        parse_setup, parse_time, SavedSetup,
+        decode_moves_payload, encode_moves_payload, format_moves, is_malformed_entry, parse_marks,
+        parse_moves, parse_setup, parse_time, SavedSetup,
     };
     use zebra_core::play::Failure;
 
@@ -443,5 +490,18 @@ mod setup_tests {
         assert_eq!(parse_time(&format!("{id}|42"), id), Some(42));
         assert_eq!(parse_time(&format!("{id}|42"), other), None);
         assert_eq!(parse_time(&format!("{id}|nope"), id), None);
+    }
+
+    #[test]
+    fn malformed_entry_flags_corrupt_entries_and_ignores_other_puzzles() {
+        let id = "3x4/1/warning/v1/00";
+        let other = "3x4/1/quiet/v1/00";
+
+        assert!(!is_malformed_entry(&format!("{id}|101"), id, true));
+        assert!(!is_malformed_entry(&format!("{other}|101"), id, false));
+        assert!(!is_malformed_entry(&format!("{other}|corrupt"), id, false));
+        assert!(is_malformed_entry("no-separator", id, false));
+        assert!(is_malformed_entry(&format!("{id}|nope"), id, false));
+        assert!(is_malformed_entry(&format!("{id}|10x"), id, false));
     }
 }

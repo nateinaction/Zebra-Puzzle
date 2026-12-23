@@ -35,14 +35,23 @@ struct Collected {
     fields: Vec<(String, String)>,
 }
 
-impl Visit for Collected {
-    fn record_debug(&mut self, field: &Field, value: &dyn Debug) {
+impl Collected {
+    fn push(&mut self, field: &Field, value: String) {
         if field.name() == "message" {
-            self.message = format!("{value:?}");
+            self.message = value;
         } else {
-            self.fields
-                .push((field.name().to_string(), format!("{value:?}")));
+            self.fields.push((field.name().to_string(), value));
         }
+    }
+}
+
+impl Visit for Collected {
+    fn record_str(&mut self, field: &Field, value: &str) {
+        self.push(field, value.to_string());
+    }
+
+    fn record_debug(&mut self, field: &Field, value: &dyn Debug) {
+        self.push(field, format!("{value:?}"));
     }
 }
 
@@ -100,22 +109,84 @@ pub fn init() {
 
 #[cfg(test)]
 mod tests {
-    use super::render;
+    use std::sync::{Arc, Mutex};
+
+    use tracing::span::{Attributes, Id, Record};
+    use tracing::{Event, Metadata, Subscriber};
+
+    use super::{render, Collected};
+
+    type CapturedEvent = (String, Vec<(String, String)>);
+
+    struct Capture(Arc<Mutex<Vec<CapturedEvent>>>);
+
+    impl Subscriber for Capture {
+        fn enabled(&self, _: &Metadata<'_>) -> bool {
+            true
+        }
+
+        fn new_span(&self, _: &Attributes<'_>) -> Id {
+            Id::from_u64(1)
+        }
+
+        fn record(&self, _: &Id, _: &Record<'_>) {}
+
+        fn record_follows_from(&self, _: &Id, _: &Id) {}
+
+        fn event(&self, event: &Event<'_>) {
+            let mut collected = Collected::default();
+            event.record(&mut collected);
+            if let Ok(mut guard) = self.0.lock() {
+                guard.push((collected.message, collected.fields));
+            }
+        }
+
+        fn enter(&self, _: &Id) {}
+
+        fn exit(&self, _: &Id) {}
+    }
 
     #[test]
     fn an_event_is_a_target_a_message_and_its_fields() {
         let fields = vec![
-            ("key".to_string(), "\"zebra.marks\"".to_string()),
+            ("key".to_string(), "zebra.marks".to_string()),
             ("error".to_string(), "QuotaExceeded".to_string()),
         ];
         assert_eq!(
             render("zebra_web::storage", "could not remember progress", &fields),
-            "zebra_web::storage: could not remember progress key=\"zebra.marks\" error=QuotaExceeded"
+            "zebra_web::storage: could not remember progress key=zebra.marks error=QuotaExceeded"
         );
     }
 
     #[test]
     fn an_event_without_fields_is_just_the_message() {
         assert_eq!(render("zebra_web", "started", &[]), "zebra_web: started");
+    }
+
+    #[test]
+    fn visitor_records_str_without_quotes_and_debug_with_debug_format() {
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let subscriber = Capture(Arc::clone(&events));
+        tracing::subscriber::with_default(subscriber, || {
+            let detail = Some("QuotaExceeded");
+            tracing::warn!(
+                key = "zebra.marks",
+                reason = "malformed",
+                error = ?detail,
+                "stored marks are unreadable"
+            );
+        });
+        let captured = events.lock().ok().and_then(|g| g.first().cloned());
+        assert_eq!(
+            captured,
+            Some((
+                "stored marks are unreadable".to_string(),
+                vec![
+                    ("key".to_string(), "zebra.marks".to_string()),
+                    ("reason".to_string(), "malformed".to_string()),
+                    ("error".to_string(), "Some(\"QuotaExceeded\")".to_string()),
+                ],
+            ))
+        );
     }
 }

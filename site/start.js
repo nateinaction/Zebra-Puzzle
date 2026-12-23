@@ -21,8 +21,10 @@
         root.dataset.theme = theme;
       }
     }
-  } catch {
+  } catch (error) {
     // Storage may be blocked or corrupt; fall back to the OS theme until boot.
+    // Log only the error name because JSON.parse messages can quote stored text.
+    console.warn('zebra: could not read saved theme:', error?.name ?? 'Error');
   }
 
   const base = document.currentScript ? document.currentScript.src : document.baseURI;
@@ -46,6 +48,7 @@
     .then(([{ default: init }]) => init({ module_or_path: wasmUrl }))
     .then(clearLoading)
     .catch((error) => {
+      console.error('zebra: game could not start:', error);
       domReady.then(() => {
         clearLoading();
         const message = document.createElement('p');
@@ -57,8 +60,9 @@
 
   if ('serviceWorker' in navigator) {
     const register = () => {
-      navigator.serviceWorker.register(swUrl).catch(() => {
+      navigator.serviceWorker.register(swUrl).catch((error) => {
         // Offline play is an extra: without a service worker the game still works online.
+        console.warn('zebra: service worker registration failed:', error?.name ?? 'Error');
       });
     };
     if (document.readyState === 'complete') {

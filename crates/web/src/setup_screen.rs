@@ -2,6 +2,7 @@
 
 use leptos::prelude::*;
 use leptos::wasm_bindgen::JsValue;
+use zebra_core::generate::GenerateError;
 use zebra_core::play::Failure;
 
 use zebra_data::{default_open, PlayerData};
@@ -105,19 +106,52 @@ pub fn SetupScreen(
     };
     let submit = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
+        let (c_text, p_text, o_text) = (
+            categories.get_untracked(),
+            positions.get_untracked(),
+            open.get_untracked(),
+        );
         let outcome: Result<Planned, String> = random_seed()
-            .map_err(|e| format!("[{e}]"))
+            .map_err(|e| {
+                tracing::error!(error = e.as_str(), "could not generate random seed");
+                format!("[{e}]")
+            })
             .and_then(|seed| {
                 build(
-                    &categories.get_untracked(),
-                    &positions.get_untracked(),
-                    &open.get_untracked(),
+                    &c_text,
+                    &p_text,
+                    &o_text,
                     failure.get_untracked(),
                     &data.with_untracked(|d| d.tile_sets.enabled.clone()),
                     seed,
                 )
                 .map_err(|e: SetupError| {
                     let (c, p) = numbers_untracked();
+                    match &e {
+                        SetupError::Generate(GenerateError::NoPuzzleFound) => {
+                            if let Ok(o) = o_text.trim().parse::<u8>() {
+                                tracing::warn!(
+                                    categories = c,
+                                    positions = p,
+                                    open = o,
+                                    "no puzzle fits these settings"
+                                );
+                            } else {
+                                tracing::warn!(
+                                    categories = c,
+                                    positions = p,
+                                    "no puzzle fits these settings"
+                                );
+                            }
+                        }
+                        SetupError::Generate(GenerateError::Unverified(reason)) => {
+                            tracing::error!(
+                                ?reason,
+                                "a generated puzzle failed its own verification"
+                            );
+                        }
+                        SetupError::NotANumber | SetupError::Params(_) | SetupError::Tiles(_) => {}
+                    }
                     let (id, args) = e.message(c, p);
                     say(id, &args)
                 })
@@ -125,9 +159,9 @@ pub fn SetupScreen(
         match outcome {
             Ok(planned) => {
                 save_setup(&SavedSetup {
-                    categories: categories.get_untracked(),
-                    positions: positions.get_untracked(),
-                    open: open_touched.get_untracked().then(|| open.get_untracked()),
+                    categories: c_text,
+                    positions: p_text,
+                    open: open_touched.get_untracked().then_some(o_text),
                     failure: failure.get_untracked(),
                 });
                 let pushed = web_sys::window().is_some_and(|w| {
