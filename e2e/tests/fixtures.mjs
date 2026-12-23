@@ -9,16 +9,114 @@ export const settings = 'c=3&p=4&o=1&seed=11';
 // A puzzle with all four listed kinds of clue, more than one phone screen of them.
 export const allKinds = 'c=4&p=6&o=3&seed=4&failure=warning';
 
+const MAX_CONSOLE_MESSAGES = 40;
+const MAX_CONSOLE_TEXT = 400;
+const MAX_STORAGE_KEYS = 30;
+const MAX_STORAGE_SCAN = 200;
+const MAX_STORAGE_VALUE = 500;
+const MAX_TOASTS = 5;
+const MAX_ANNOUNCER = 3;
+const MAX_DIALOGS = 5;
+const MAX_DIALOG_BUTTONS = 10;
+
+function pushBounded(buffer, item, limit) {
+  if (buffer.length >= limit) buffer.shift();
+  buffer.push(item);
+}
+
+// Runs inside the browser page to snapshot game UI state and zebra.* storage.
+function collectPageDiagnostics({
+  maxStorageKeys,
+  maxStorageScan,
+  maxStorageValue,
+  maxToasts,
+  maxAnnouncer,
+  maxDialogs,
+  maxDialogButtons,
+}) {
+  const isVisible = (el) => el.getClientRects().length > 0;
+  const storage = {};
+  const scanLimit = Math.min(window.localStorage.length, maxStorageScan);
+  let storedCount = 0;
+  for (let i = 0; i < scanLimit && storedCount < maxStorageKeys; i += 1) {
+    const key = window.localStorage.key(i);
+    if (!key || !key.startsWith('zebra.')) continue;
+    const raw = window.localStorage.getItem(key) ?? '';
+    storage[key] = raw.slice(0, maxStorageValue);
+    storedCount += 1;
+  }
+
+  const headings = [...document.querySelectorAll('h2, h1')];
+  const visibleHeading = headings.find(isVisible);
+
+  const cells = {};
+  for (const cell of document.querySelectorAll('[role=gridcell]')) {
+    const state = cell.getAttribute('data-state') ?? 'unknown';
+    cells[state] = (cells[state] ?? 0) + 1;
+  }
+
+  const candidates = {};
+  for (const cand of document.querySelectorAll('.cand')) {
+    const status = cand.getAttribute('data-status') ?? 'unknown';
+    candidates[status] = (candidates[status] ?? 0) + 1;
+  }
+
+  const clueEls = [...document.querySelectorAll('.clue')];
+  const clues = {
+    total: clueEls.length,
+    visible: clueEls.filter(isVisible).length,
+    used: clueEls.filter((el) => el.dataset.used === 'true').length,
+    lit: clueEls.filter((el) => el.dataset.lit === 'true').length,
+    broken: clueEls.filter((el) => el.dataset.broken === 'true').length,
+  };
+
+  const toasts = [...document.querySelectorAll('.toast')]
+    .slice(0, maxToasts)
+    .map((el) => (el.textContent ?? '').trim());
+
+  const announcer = [...document.querySelectorAll('.announcer p')]
+    .slice(-maxAnnouncer)
+    .map((el) => (el.textContent ?? '').trim());
+
+  const dialogs = [...document.querySelectorAll('[role=dialog]')]
+    .slice(0, maxDialogs)
+    .map((dialog) => ({
+      ariaLabel: dialog.getAttribute('aria-label') ?? null,
+      buttons: [...dialog.querySelectorAll('button')]
+        .slice(0, maxDialogButtons)
+        .map((btn) => (btn.textContent ?? btn.getAttribute('aria-label') ?? '').trim()),
+    }));
+
+  return {
+    activeElementId: document.activeElement?.id ?? '',
+    localStorage: storage,
+    domState: {
+      heading: visibleHeading ? (visibleHeading.textContent ?? '').trim() : null,
+      cells,
+      candidates,
+      clues,
+      toasts,
+      announcer,
+      dialogs,
+      statusLost: document.querySelectorAll('.status-lost').length > 0,
+      statusWon: document.querySelectorAll('.status-won').length > 0,
+    },
+  };
+}
+
 export const test = base.extend({
   allowConsoleErrors: [false, { option: true }],
   page: async ({ page, allowConsoleErrors }, use, testInfo) => {
     const pageErrors = [];
     const consoleMessages = [];
+    const consoleErrors = [];
     page.on('pageerror', (e) => pageErrors.push(String(e)));
     page.on('console', (msg) => {
       const type = msg.type();
-      if (type === 'error' || type === 'warning') {
-        consoleMessages.push({ type, text: msg.text() });
+      const text = msg.text().slice(0, MAX_CONSOLE_TEXT);
+      pushBounded(consoleMessages, { type, text }, MAX_CONSOLE_MESSAGES);
+      if (type === 'error') {
+        pushBounded(consoleErrors, text, MAX_CONSOLE_MESSAGES);
       }
     });
 
@@ -27,17 +125,33 @@ export const test = base.extend({
     if (testInfo.status === testInfo.expectedStatus) {
       assert.deepEqual(pageErrors, [], 'uncaught page errors');
       if (!allowConsoleErrors) {
-        const errors = consoleMessages.filter((m) => m.type === 'error').map((m) => m.text);
-        assert.deepEqual(errors, [], 'unexpected console errors');
+        assert.deepEqual(consoleErrors, [], 'unexpected console errors');
       }
     }
 
     if (testInfo.status !== testInfo.expectedStatus || pageErrors.length > 0) {
       let ariaSnapshot = null;
       let activeElementId = null;
+      let localStorage = null;
+      let domState = null;
       try {
         ariaSnapshot = await page.locator('body').ariaSnapshot({ timeout: 2000 });
-        activeElementId = await page.evaluate(() => document.activeElement?.id ?? '');
+      } catch {
+        // Page may already be closed or unresponsive; keep the rest of the diagnostics.
+      }
+      try {
+        const snapshot = await page.evaluate(collectPageDiagnostics, {
+          maxStorageKeys: MAX_STORAGE_KEYS,
+          maxStorageScan: MAX_STORAGE_SCAN,
+          maxStorageValue: MAX_STORAGE_VALUE,
+          maxToasts: MAX_TOASTS,
+          maxAnnouncer: MAX_ANNOUNCER,
+          maxDialogs: MAX_DIALOGS,
+          maxDialogButtons: MAX_DIALOG_BUTTONS,
+        });
+        activeElementId = snapshot.activeElementId;
+        localStorage = snapshot.localStorage;
+        domState = snapshot.domState;
       } catch {
         // Page may already be closed or unresponsive; keep the rest of the diagnostics.
       }
@@ -46,7 +160,9 @@ export const test = base.extend({
         viewport: page.viewportSize(),
         activeElementId,
         pageErrors,
-        consoleMessages: consoleMessages.slice(-20),
+        consoleMessages,
+        localStorage,
+        domState,
         ariaSnapshot: ariaSnapshot ? ariaSnapshot.slice(0, 4000) : null,
       };
       await testInfo.attach('diagnostics.json', {

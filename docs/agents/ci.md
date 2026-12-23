@@ -1,14 +1,56 @@
 # CI diagnostics and visual baselines
 
-CI runs all Rust (`clippy`, `rustdoc`, `cargo-machete`, native/wasm32 tests, benches), policy, fuzz, size-budget, browser E2E, and Linux visual regression checks without short-circuiting, then posts one sticky PR comment (`<!-- zebra-ci-report -->`) and uploads structured artifacts. Docs-only PRs (files under `docs/` or `*.md` other than `GLOSSARY.md`) skip the heavy build/test/browser jobs and still run `hooks` (lint, format, `zizmor`, and commit-range `gitleaks`). Pull request titles are checked by `pr-title.yml` (`cog verify`), and pushes to `master` cut semantic releases via `semantic-release` with the reproducible `zebra-site.tar.gz` archive attached.
+CI runs all Rust (`clippy`, `rustdoc`, `cargo-machete`, native `nextest` and `wasm-bindgen-test`, `crates/policy` ADR tests, benches), `hooks`, `deny`, `fuzz`, `reproducible`, size-budget, advisory `mutants-diff`, browser E2E, and Linux visual regression checks without short-circuiting, then posts one sticky PR comment (`<!-- zebra-ci-report -->`) and uploads structured artifacts. Docs-only PRs (files under `docs/` or `*.md` other than `GLOSSARY.md`) skip the heavy build/test/browser jobs and still run `hooks` (lint, format, `zizmor`, and commit-range `gitleaks`). Pull request titles are checked by `pr-title.yml` (`cog verify`), and pushes to `master` cut semantic releases via `semantic-release` with the reproducible `zebra-site.tar.gz` archive attached.
+
+Nightly CI (`.github/workflows/nightly.yml`) runs heavier verification outside the PR critical path: the exact-minimum oracle, Kani formal proofs, dependency advisories, a 10-minute fuzz run, full mutation testing, and test coverage.
+
+## Single-command local verification
+
+Run `scripts/check.sh` inside the dev shell to match CI checks 1:1:
+
+```sh
+scripts/check.sh --fast    # format, clippy, rustdoc, machete, native nextest, policy ADR tests
+scripts/check.sh --wasm    # wasm32 compile + wasm-bindgen-test
+scripts/check.sh --site    # nix build .#site, size budget, Playwright E2E, visual regression
+scripts/check.sh --all     # --fast + --wasm + --site
+scripts/check.sh --ci      # full CI parity (adds hooks, deny, fuzz, reproducible checks)
+```
+
+## Fast dev-build Playwright loop
+
+For rapid frontend iteration without waiting on `nix build .#site`, run Playwright directly against a dev build (`npm run test:dev` auto-starts and stops `trunk serve`):
+
+```sh
+cd e2e && npm ci
+npm run test:dev -- clues          # run a single spec against trunk serve
+```
+
+To test the production Nix bundle locally (same assets as CI):
+
+```sh
+nix build .#site
+cd e2e && npm ci
+npm test                           # all specs in parallel (serves ../result automatically)
+npx playwright test clues          # run a single spec file against ../result
+npm run visual                     # compare against e2e/visual/baseline/<platform>/
+npm run visual:update              # write baselines for this platform
+```
+
+Set `BASE_URL=http://127.0.0.1:8080` to point Playwright Test at an already-running server instead of `../result`.
 
 ## Reading CI failures on a PR
 
-1. Read the sticky PR comment first (visual diff tables, E2E failures, Rust/policy diagnostics, size table, and a compact JSON digest):
+1. Read the sticky PR comment first:
    ```sh
    gh pr view <number> --comments
    ```
-2. For full structured output across every job (full clippy diagnostics, test outputs, ARIA snapshots, console errors, and visual metrics), download the unified JSON bundle:
+   The sticky comment and unified `ci-report.json` bundle include:
+   - **Job statuses:** `hooks`, `deny`, `fuzz`, `reproducible`, advisory `mutants-diff`, Rust/policy, browser E2E, visual regression, and site size budget.
+   - **Rust and policy checks:** full Rust diagnostics across `clippy`, `rustdoc`, `cargo-machete`, compile errors, `nextest`, `wasm-bindgen-test`, and `crates/policy` ADR tests (glossary terms, view hard-coded text, Fluent message key existence, ADR 0005 network and fingerprinting bans, reduced-motion CSS, core purity).
+   - **Browser E2E failures:** failing test error, console errors, ARIA snapshot, failure screenshot, `localStorage` snapshot, `domState`, and exact single-test repro commands.
+   - **Visual regression:** inline Baseline / Actual / Diff table, pixel diff counts and `diffBBox` bounds, and layout overflow metrics.
+   - **Compact Agent JSON digest** embedded at the bottom of the comment.
+2. For the full un-truncated structured report across every job, download the unified JSON bundle:
    ```sh
    gh run download <run-id> -n ci-diagnostics -D /tmp/ci-diagnostics
    ```
@@ -21,22 +63,15 @@ CI runs all Rust (`clippy`, `rustdoc`, `cargo-machete`, native/wasm32 tests, ben
 
 ## Updating Linux visual baselines
 
-After reviewing the inline Baseline / Actual / Diff table on the PR:
+After reviewing the inline Baseline / Actual / Diff table (and `diffBBox` / layout overflow metrics) on the PR:
 
-- **On GitHub (recommended):** comment `/update-baselines` on the PR. The `update-baselines` workflow downloads the `visual-linux` artifact for the PR's head commit and commits the updated `e2e/visual/baseline/linux/*.png` files onto the PR branch.
+- **PR comment (recommended):**
+  - Comment `/update-baselines` on the PR to accept all changed Linux baselines from the PR head commit's completed CI run.
+  - Comment `/update-baselines <scenario>...` (space-separated scenario names) to selectively update only specific scenarios.
+- **Manual workflow dispatch:**
+  ```sh
+  gh workflow run update-baselines.yml -f pr_number=<N>
+  gh workflow run update-baselines.yml -f pr_number=<N> -f scenarios="scenario-a scenario-b"
+  ```
+- **Re-triggering CI after baseline push:** `update-baselines.yml` pushes with `CI_BOT_TOKEN` if configured; when falling back to the default `GITHUB_TOKEN`, GitHub does not automatically trigger CI on the bot's commit, so push a follow-up commit or close and reopen the PR to re-run CI.
 - **Locally:** download `visual-linux`, inspect the changed PNG files, copy the scenario `.png` files listed in `report.json` into `e2e/visual/baseline/linux/`, and commit.
-
-## Running browser and visual checks locally
-
-Build the site once, then run Playwright Test or visual regression from `e2e/`:
-
-```sh
-nix build .#site
-cd e2e && npm ci
-npm test                           # all specs in parallel (serves ../result automatically)
-npx playwright test clues          # run a single spec file
-npm run visual                     # compare against e2e/visual/baseline/<platform>/
-npm run visual:update              # write baselines for this platform
-```
-
-Set `BASE_URL=http://127.0.0.1:8080` to run Playwright Test against `trunk serve` instead of `../result`.

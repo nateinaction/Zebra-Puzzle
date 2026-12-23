@@ -6,12 +6,13 @@ name: pr-title
 on:
   pull_request:
     types: [opened, edited, synchronize, reopened]
+  merge_group:
 
 permissions: {}
 
 # A new push or title edit supersedes the check still running for the PR.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -22,17 +23,23 @@ jobs:
     permissions:
       contents: read # checks out the repository for flake.lock
     steps:
+      - name: Skip on merge_group (verified on pull_request)
+        if: github.event_name == 'merge_group'
+        run: echo "PR title was already verified on pull_request before entering merge queue."
       - name: Check out
+        if: github.event_name == 'pull_request'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - name: Install Nix
+        if: github.event_name == 'pull_request'
         uses: DeterminateSystems/nix-installer-action@e50d5f73bfe71c2dd0aa4218de8f4afa59f8f81d # v16
       # The same check the commit-msg hook runs, from the cocogitto that
       # flake.lock pins; only cocogitto is fetched, not the dev shell.
       # cog prints the author with the message it verifies and panics when git
       # has no user.name, as on a runner. The values are never used.
       - name: Check the title
+        if: github.event_name == 'pull_request'
         env:
           TITLE: ${{ github.event.pull_request.title }}
         run: |

@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const ANSI_RE = /\u001b\[[0-9;]*m/g;
+const ANSI_RE = /\u001b\[[0-9;?]*[ -/]*[@-~]/g;
 const MAX_FAILURES = 25;
 const MAX_TEXT = 3000;
 
@@ -33,6 +33,12 @@ function readOptionalFile(filePath) {
   } catch {
     return null;
   }
+}
+
+function buildReproCommand(file, line) {
+  if (!file) return 'cd e2e && npm test';
+  const loc = line ? `${file}:${line}` : file;
+  return `cd e2e && npx playwright test ${loc}`;
 }
 
 function extractFailure(spec, parents, result) {
@@ -69,12 +75,15 @@ function extractFailure(spec, parents, result) {
     errorContext = truncate(Buffer.from(errorCtxAttachment.body, 'base64').toString('utf8'), MAX_TEXT);
   }
 
+  const file = spec.file ?? null;
+  const line = spec.line ?? null;
   const titleParts = [...parents.filter((p) => p && !p.endsWith('.spec.mjs')), spec.title];
   return {
     title: titleParts.join(' > '),
-    file: spec.file ?? null,
-    line: spec.line ?? null,
+    file,
+    line,
     column: spec.column ?? null,
+    reproCommand: buildReproCommand(file, line),
     status: result.status ?? 'failed',
     durationMs: result.duration ?? 0,
     error: truncate(err.message ?? 'test failed', 1500),

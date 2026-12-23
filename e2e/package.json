@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "test": "playwright test",
+    "test:dev": "node run-dev.mjs",
     "visual": "node visual.mjs",
     "visual:update": "UPDATE=1 node visual.mjs"
   },

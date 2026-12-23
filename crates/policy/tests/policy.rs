@@ -7,6 +7,7 @@
     reason = "integration-test helpers sit outside #[test] fns, where clippy's test allowance does not reach"
 )]
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -551,6 +552,278 @@ fn view_text_lint_catches_multiline_literals_and_ignores_rust_code() {
     );
 }
 
+fn skip_ws_and_comments(bytes: &[u8], mut i: usize, end: usize) -> usize {
+    while i < end {
+        if bytes[i].is_ascii_whitespace() {
+            i += 1;
+        } else if let Some(next) = skip_rust_comment(bytes, i, end) {
+            i = next;
+        } else {
+            break;
+        }
+    }
+    i
+}
+
+/// If a `#[cfg(test)]` attribute starts at `i`, returns the byte index
+/// immediately after the annotated item (its `{ ... }` block or `;`).
+fn skip_cfg_test_item(source: &str, i: usize, end: usize) -> Option<usize> {
+    let bytes = source.as_bytes();
+    if i + 2 > end || bytes[i] != b'#' || bytes[i + 1] != b'[' {
+        return None;
+    }
+    let attr_close = find_matching_delim(source, i + 1, end);
+    if attr_close >= end {
+        return None;
+    }
+    let inner: String = source[i + 2..attr_close]
+        .chars()
+        .filter(|c| !c.is_ascii_whitespace())
+        .collect();
+    if inner != "cfg(test)" {
+        return None;
+    }
+    let mut j = attr_close + 1;
+    loop {
+        j = skip_ws_and_comments(bytes, j, end);
+        if j + 1 < end && bytes[j] == b'#' && bytes[j + 1] == b'[' {
+            let close = find_matching_delim(source, j + 1, end);
+            j = (close + 1).min(end);
+        } else {
+            break;
+        }
+    }
+    while j < end {
+        if let Some(next) = skip_rust_comment(bytes, j, end) {
+            j = next;
+        } else if let Some((_, next)) = parse_rust_string(source, j, end) {
+            j = next;
+        } else if let Some(next) = skip_rust_char(source, j, end) {
+            j = next;
+        } else if bytes[j] == b'{' {
+            let close = find_matching_delim(source, j, end);
+            return Some((close + 1).min(end));
+        } else if bytes[j] == b';' {
+            return Some(j + 1);
+        } else if matches!(bytes[j], b'(' | b'[') {
+            let close = find_matching_delim(source, j, end);
+            j = (close + 1).min(end);
+        } else {
+            j += 1;
+        }
+    }
+    Some(end)
+}
+
+/// All message IDs defined in a Fluent `.ftl` file (lines starting with ASCII
+/// lowercase followed by ` =`).
+fn fluent_message_ids(ftl: &str) -> BTreeSet<String> {
+    ftl.lines()
+        .filter(|line| line.starts_with(|c: char| c.is_ascii_lowercase()))
+        .filter_map(|line| line.split_once(" =").map(|(id, _)| id.trim().to_string()))
+        .collect()
+}
+
+/// Matches a Fluent lookup call starting at `i` (`say(`, `.say(`, `.message(`,
+/// `.format(`, or `.has_message(`), returning the byte index of the opening `(`.
+fn fluent_call_open_paren(bytes: &[u8], i: usize, start: usize, end: usize) -> Option<usize> {
+    let after_name = if bytes[i] == b'.' {
+        let name_start = skip_ws_and_comments(bytes, i + 1, end);
+        let mut matched = None;
+        for name in ["say", "message", "format", "has_message"] {
+            let nb = name.as_bytes();
+            if name_start + nb.len() <= end
+                && &bytes[name_start..name_start + nb.len()] == nb
+                && (name_start + nb.len() == end || !is_ident_byte(bytes[name_start + nb.len()]))
+            {
+                matched = Some(name_start + nb.len());
+                break;
+            }
+        }
+        matched?
+    } else if (i == start || (!is_ident_byte(bytes[i - 1]) && bytes[i - 1] != b'.'))
+        && i + 3 <= end
+        && &bytes[i..i + 3] == b"say"
+        && (i + 3 == end || !is_ident_byte(bytes[i + 3]))
+    {
+        i + 3
+    } else {
+        return None;
+    };
+    let paren = skip_ws_and_comments(bytes, after_name, end);
+    (paren < end && bytes[paren] == b'(').then_some(paren)
+}
+
+/// Finds the end of the first argument inside `source[arg_start..close_paren]`,
+/// stopping at the first top-level `,` or `close_paren`.
+fn first_arg_end(source: &str, arg_start: usize, close_paren: usize) -> usize {
+    let bytes = source.as_bytes();
+    let mut i = arg_start;
+    while i < close_paren {
+        if let Some(next) = skip_rust_comment(bytes, i, close_paren) {
+            i = next;
+        } else if let Some((_, next)) = parse_rust_string(source, i, close_paren) {
+            i = next;
+        } else if let Some(next) = skip_rust_char(source, i, close_paren) {
+            i = next;
+        } else if matches!(bytes[i], b'(' | b'[' | b'{') {
+            let close = find_matching_delim(source, i, close_paren);
+            i = (close + 1).min(close_paren);
+        } else if bytes[i] == b',' {
+            return i;
+        } else {
+            i += 1;
+        }
+    }
+    close_paren
+}
+
+/// Extracts string-literal message keys from a first-argument expression
+/// (either a direct string literal or `if ... { "..." } else { "..." }`).
+fn extract_literal_keys(
+    source: &str,
+    start: usize,
+    end: usize,
+    depth: usize,
+    out: &mut Vec<(usize, String)>,
+) {
+    if depth > 4 {
+        return;
+    }
+    let bytes = source.as_bytes();
+    let p = skip_ws_and_comments(bytes, start, end);
+    if p >= end {
+        return;
+    }
+    if let Some((text, next)) = parse_rust_string(source, p, end) {
+        if skip_ws_and_comments(bytes, next, end) >= end {
+            out.push((p, text));
+        }
+        return;
+    }
+    if p + 2 <= end && &bytes[p..p + 2] == b"if" && (p + 2 == end || !is_ident_byte(bytes[p + 2])) {
+        let mut j = p + 2;
+        while j < end {
+            if let Some(next) = skip_rust_comment(bytes, j, end) {
+                j = next;
+            } else if let Some((_, next)) = parse_rust_string(source, j, end) {
+                j = next;
+            } else if let Some(next) = skip_rust_char(source, j, end) {
+                j = next;
+            } else if matches!(bytes[j], b'(' | b'[') {
+                let close = find_matching_delim(source, j, end);
+                j = (close + 1).min(end);
+            } else if bytes[j] == b'{' {
+                let then_close = find_matching_delim(source, j, end);
+                extract_literal_keys(source, j + 1, then_close, depth + 1, out);
+                let after_then = skip_ws_and_comments(bytes, (then_close + 1).min(end), end);
+                if after_then + 4 <= end
+                    && &bytes[after_then..after_then + 4] == b"else"
+                    && (after_then + 4 == end || !is_ident_byte(bytes[after_then + 4]))
+                {
+                    let else_start = skip_ws_and_comments(bytes, after_then + 4, end);
+                    if else_start < end && bytes[else_start] == b'{' {
+                        let else_close = find_matching_delim(source, else_start, end);
+                        extract_literal_keys(source, else_start + 1, else_close, depth + 1, out);
+                    } else {
+                        extract_literal_keys(source, else_start, end, depth + 1, out);
+                    }
+                }
+                return;
+            } else {
+                j += 1;
+            }
+        }
+    }
+}
+
+fn find_unknown_fluent_keys(path: &str, source: &str, known: &BTreeSet<String>) -> Vec<String> {
+    let bytes = source.as_bytes();
+    let end = source.len();
+    let mut found = Vec::new();
+    let mut i = 0;
+    while i < end {
+        if let Some(next) = skip_rust_comment(bytes, i, end) {
+            i = next;
+        } else if let Some(next) = skip_cfg_test_item(source, i, end) {
+            i = next;
+        } else if let Some((_, next)) = parse_rust_string(source, i, end) {
+            i = next;
+        } else if let Some(next) = skip_rust_char(source, i, end) {
+            i = next;
+        } else if let Some(open_paren) = fluent_call_open_paren(bytes, i, 0, end) {
+            let close_paren = find_matching_delim(source, open_paren, end);
+            let arg_end = first_arg_end(source, open_paren + 1, close_paren);
+            let mut keys = Vec::new();
+            extract_literal_keys(source, open_paren + 1, arg_end, 0, &mut keys);
+            for (offset, key) in keys {
+                if !known.contains(&key) {
+                    found.push(format!(
+                        "{path}:{}: unknown Fluent key {key:?}",
+                        line_at(source, offset)
+                    ));
+                }
+            }
+            i = open_paren + 1;
+        } else {
+            i += 1;
+        }
+    }
+    found
+}
+
+/// Every literal Fluent message key passed to `say`, `.say`, `.message`,
+/// `.format`, or `.has_message` in `crates/web/src` must exist in `en.ftl`
+/// (ADR 0002 / ADR 0012).
+#[test]
+fn every_literal_fluent_key_in_the_web_crate_exists_in_english() {
+    let known = fluent_message_ids(&read("crates/text/locales/en.ftl"));
+    assert!(known.len() > 50, "en.ftl defines player-facing messages");
+    let mut found = Vec::new();
+    for (path, source) in files("crates/web/src", &["rs"]) {
+        found.extend(find_unknown_fluent_keys(&path, &source, &known));
+    }
+    assert!(
+        found.is_empty(),
+        "unknown Fluent message keys in crates/web/src:\n{}",
+        found.join("\n")
+    );
+}
+
+#[test]
+fn fluent_key_lint_catches_unknown_keys_and_ignores_comments_and_valid_keys() {
+    let known = fluent_message_ids("title = Zebra\naction-hide = Hide\naction-close = Close\n");
+    let sample = r#"
+        // say("commented-out-key", &[])
+        /* i18n.say("block-comment-key", &[]) */
+        fn render(i18n: I18n, hide: bool) {
+            let ok = say("title", &[]);
+            let ok_branch = i18n.say(if hide { "action-hide" } else { "action-close" }, &[]);
+            let bad1 = say("no-such-key", &[]);
+            let bad2 = i18n.say("bad-key", &[]);
+            let bad3 = text.format("missing-format", &[]);
+            let bad4 = text.message("missing-msg");
+            let bad5 = text.has_message("missing-check");
+            let bad6 = say(if hide { "action-hide" } else { "missing-branch" }, &[]);
+            let ignored_str = "say(\"not-a-call\")";
+        }
+        #[cfg(test)]
+        mod tests {
+            fn t() {
+                let _ = say("test-only-key", &[]);
+            }
+        }
+    "#;
+    let found = find_unknown_fluent_keys("sample.rs", sample, &known);
+    assert_eq!(found.len(), 6, "expected 6 unknown keys, got {found:?}");
+    assert!(found.iter().any(|f| f.contains("no-such-key")));
+    assert!(found.iter().any(|f| f.contains("bad-key")));
+    assert!(found.iter().any(|f| f.contains("missing-format")));
+    assert!(found.iter().any(|f| f.contains("missing-msg")));
+    assert!(found.iter().any(|f| f.contains("missing-check")));
+    assert!(found.iter().any(|f| f.contains("missing-branch")));
+}
+
 // ---------------------------------------------------------------- ADR 0003
 
 #[test]
@@ -634,6 +907,228 @@ fn the_site_names_no_other_origin() {
     assert!(page.contains("connect-src 'self'"));
     // 'wasm-unsafe-eval' is needed to run WebAssembly and nothing more.
     assert!(!page.contains("'unsafe-inline'") && !page.contains("'unsafe-eval'"));
+}
+
+const BANNED_FINGERPRINTING_APIS: &[&str] = &[
+    "userAgent",
+    "user_agent",
+    "hardwareConcurrency",
+    "hardware_concurrency",
+    "deviceMemory",
+    "device_memory",
+    "colorDepth",
+    "color_depth",
+    "pixelDepth",
+    "pixel_depth",
+    "toDataURL",
+    "to_data_url",
+    "WebGL",
+    "webgl",
+    "getBattery",
+    "get_battery",
+    "OfflineAudioContext",
+    "createDynamicsCompressor",
+    "navigator.plugins",
+    "navigator.mimeTypes",
+];
+
+fn push_newlines(out: &mut String, slice: &str) {
+    for _ in slice.bytes().filter(|&b| b == b'\n') {
+        out.push('\n');
+    }
+}
+
+/// Removes Rust comments and `#[cfg(test)]` items while preserving string
+/// literals and line numbers.
+fn strip_rust_comments_and_tests(source: &str) -> String {
+    let bytes = source.as_bytes();
+    let end = source.len();
+    let mut out = String::with_capacity(end);
+    let mut i = 0;
+    while i < end {
+        if let Some(next) = skip_rust_comment(bytes, i, end) {
+            push_newlines(&mut out, &source[i..next]);
+            out.push(' ');
+            i = next;
+        } else if let Some(next) = skip_cfg_test_item(source, i, end) {
+            push_newlines(&mut out, &source[i..next]);
+            out.push(' ');
+            i = next;
+        } else if let Some((_, next)) = parse_rust_string(source, i, end) {
+            out.push_str(&source[i..next]);
+            i = next;
+        } else if let Some(next) = skip_rust_char(source, i, end) {
+            out.push_str(&source[i..next]);
+            i = next;
+        } else if let Some(ch) = source[i..].chars().next() {
+            out.push(ch);
+            i += ch.len_utf8();
+        } else {
+            break;
+        }
+    }
+    out
+}
+
+/// Removes JS line (`//`) and block (`/* ... */`) comments while preserving
+/// string/template literals and line numbers.
+fn strip_js_comments(source: &str) -> String {
+    let bytes = source.as_bytes();
+    let end = source.len();
+    let mut out = String::with_capacity(end);
+    let mut i = 0;
+    while i < end {
+        if matches!(bytes[i], b'"' | b'\'' | b'`') {
+            let quote = bytes[i];
+            let start = i;
+            i += 1;
+            while i < end {
+                if bytes[i] == b'\\' && i + 1 < end {
+                    i += 1;
+                    if let Some(ch) = source[i..end].chars().next() {
+                        i += ch.len_utf8();
+                    }
+                } else if bytes[i] == quote {
+                    i += 1;
+                    break;
+                } else if let Some(ch) = source[i..end].chars().next() {
+                    i += ch.len_utf8();
+                } else {
+                    break;
+                }
+            }
+            out.push_str(&source[start..i]);
+        } else if i + 1 < end && bytes[i] == b'/' && bytes[i + 1] == b'/' {
+            let start = i;
+            i += 2;
+            while i < end && bytes[i] != b'\n' {
+                i += 1;
+            }
+            push_newlines(&mut out, &source[start..i]);
+            out.push(' ');
+        } else if i + 1 < end && bytes[i] == b'/' && bytes[i + 1] == b'*' {
+            let start = i;
+            i += 2;
+            while i + 1 < end && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                i += 1;
+            }
+            i = (i + 2).min(end);
+            push_newlines(&mut out, &source[start..i]);
+            out.push(' ');
+        } else if let Some(ch) = source[i..].chars().next() {
+            out.push(ch);
+            i += ch.len_utf8();
+        } else {
+            break;
+        }
+    }
+    out
+}
+
+/// Removes HTML `<!-- ... -->` comments while preserving line numbers.
+fn strip_html_comments(source: &str) -> String {
+    let mut out = String::with_capacity(source.len());
+    let mut rest = source;
+    while let Some(start) = rest.find("<!--") {
+        out.push_str(&rest[..start]);
+        if let Some((comment, after)) = rest[start + 4..].split_once("-->") {
+            push_newlines(&mut out, comment);
+            out.push(' ');
+            rest = after;
+        } else {
+            push_newlines(&mut out, &rest[start..]);
+            rest = "";
+            break;
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+fn find_fingerprinting_apis(path: &str, source: &str) -> Vec<String> {
+    let ext = Path::new(path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase);
+    let cleaned = match ext.as_deref() {
+        Some("rs") => strip_rust_comments_and_tests(source),
+        Some("js") => strip_js_comments(source),
+        Some("html") => strip_html_comments(source),
+        _ => source.to_string(),
+    };
+    let mut found = Vec::new();
+    for api in BANNED_FINGERPRINTING_APIS {
+        for (offset, _) in cleaned.match_indices(api) {
+            found.push(format!(
+                "{path}:{}: uses fingerprinting API `{api}`",
+                line_at(&cleaned, offset)
+            ));
+        }
+    }
+    found
+}
+
+/// ADR 0005: the game reads no device details beyond layout and the language
+/// setting.
+#[test]
+fn no_code_uses_device_fingerprinting_apis() {
+    let mut sources = files("crates/web/src", &["rs"]);
+    sources.extend(files("site", &["js", "html"]));
+    let mut found = Vec::new();
+    for (path, source) in sources {
+        found.extend(find_fingerprinting_apis(&path, &source));
+    }
+    assert!(
+        found.is_empty(),
+        "device fingerprinting APIs found:\n{}",
+        found.join("\n")
+    );
+}
+
+#[test]
+fn fingerprinting_lint_catches_banned_apis_and_ignores_comments_and_tests() {
+    let rust_bad = r#"
+        // navigator.userAgent is banned in comments? No, comments are ignored.
+        /* hardwareConcurrency in a block comment */
+        fn probe() {
+            let _ = nav.user_agent();
+            let _ = canvas.to_data_url();
+            let _ = canvas.get_context("webgl");
+            let _ = nav.hardware_concurrency();
+        }
+        #[cfg(test)]
+        mod tests {
+            fn ignored() {
+                let _ = "OfflineAudioContext";
+            }
+        }
+    "#;
+    let rust_found = find_fingerprinting_apis("probe.rs", rust_bad);
+    assert_eq!(rust_found.len(), 4, "expected 4 Rust hits: {rust_found:?}");
+    assert!(rust_found.iter().any(|f| f.contains("user_agent")));
+    assert!(rust_found.iter().any(|f| f.contains("to_data_url")));
+    assert!(rust_found.iter().any(|f| f.contains("webgl")));
+    assert!(rust_found
+        .iter()
+        .any(|f| f.contains("hardware_concurrency")));
+
+    let js_bad = r"
+        // navigator.userAgent ignored in comment
+        const ua = navigator.userAgent;
+        const plugins = navigator.plugins;
+        const ctx = new OfflineAudioContext(1, 44100, 44100);
+    ";
+    let js_found = find_fingerprinting_apis("probe.js", js_bad);
+    assert_eq!(js_found.len(), 3, "expected 3 JS hits: {js_found:?}");
+    assert!(js_found.iter().any(|f| f.contains("userAgent")));
+    assert!(js_found.iter().any(|f| f.contains("navigator.plugins")));
+    assert!(js_found.iter().any(|f| f.contains("OfflineAudioContext")));
+
+    let clean_js = "navigator.serviceWorker.register('./sw.js');";
+    assert_eq!(
+        find_fingerprinting_apis("start.js", clean_js),
+        Vec::<String>::new()
+    );
 }
 
 // ---------------------------------------------------------------- ADR 0001

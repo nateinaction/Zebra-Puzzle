@@ -4,7 +4,11 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
+import { promisify } from 'node:util';
+
+const execFileAsync = promisify(execFile);
+const PRUNE_CONCURRENCY = 6;
 
 const repo = process.env.GITHUB_REPOSITORY;
 const prNumber = process.env.PR_NUMBER;
@@ -21,6 +25,27 @@ function gh(args, opts = {}) {
     stdio: ['ignore', 'pipe', 'pipe'],
     ...opts,
   });
+}
+
+async function ghAsync(args, opts = {}) {
+  const { stdout } = await execFileAsync('gh', args, {
+    encoding: 'utf8',
+    ...opts,
+  });
+  return stdout;
+}
+
+async function runWithConcurrency(items, limit, worker) {
+  const workerCount = Math.min(limit, items.length);
+  let nextIndex = 0;
+  const workers = Array.from({ length: workerCount }, async () => {
+    while (nextIndex < items.length) {
+      const idx = nextIndex;
+      nextIndex += 1;
+      await worker(items[idx]);
+    }
+  });
+  await Promise.all(workers);
 }
 
 function safeName(raw) {
@@ -85,50 +110,54 @@ function ensureRelease() {
   }
 }
 
-function pruneOldPrAssets() {
+async function pruneOldPrAssets() {
   const prefix = `pr-${prNumber}-`;
   let assets = [];
   try {
-    const json = gh(['release', 'view', releaseTag, '--repo', repo, '--json', 'assets']);
+    const json = await ghAsync(['release', 'view', releaseTag, '--repo', repo, '--json', 'assets']);
     assets = JSON.parse(json).assets ?? [];
   } catch {
     return;
   }
-  for (const asset of assets) {
-    if (!asset.name.startsWith(prefix)) continue;
+  const matching = assets.filter((asset) => typeof asset.name === 'string' && asset.name.startsWith(prefix));
+  await runWithConcurrency(matching, PRUNE_CONCURRENCY, async (asset) => {
     try {
-      gh(['release', 'delete-asset', releaseTag, asset.name, '--repo', repo, '--yes']);
+      await ghAsync(['release', 'delete-asset', releaseTag, asset.name, '--repo', repo, '--yes']);
     } catch {
       // Ignore already-deleted assets during concurrent runs.
     }
-  }
+  });
 }
 
-const urls = {};
-if (repo && prNumber) {
-  const uploads = collectUploads();
-  if (uploads.length > 0) {
-    ensureRelease();
-    pruneOldPrAssets();
-    const stageDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zebra-ci-assets-'));
-    try {
-      const stagedPaths = [];
-      for (const item of uploads) {
-        const dest = path.join(stageDir, item.assetName);
-        fs.copyFileSync(item.src, dest);
-        stagedPaths.push(dest);
-        urls[item.key] = `https://github.com/${repo}/releases/download/${releaseTag}/${encodeURIComponent(item.assetName)}`;
+async function main() {
+  const urls = {};
+  if (repo && prNumber) {
+    const uploads = collectUploads();
+    if (uploads.length > 0) {
+      ensureRelease();
+      await pruneOldPrAssets();
+      const stageDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zebra-ci-assets-'));
+      try {
+        const stagedPaths = [];
+        for (const item of uploads) {
+          const dest = path.join(stageDir, item.assetName);
+          fs.copyFileSync(item.src, dest);
+          stagedPaths.push(dest);
+          urls[item.key] = `https://github.com/${repo}/releases/download/${releaseTag}/${encodeURIComponent(item.assetName)}`;
+        }
+        gh(['release', 'upload', releaseTag, '--repo', repo, '--clobber', ...stagedPaths]);
+        console.log(`Uploaded ${stagedPaths.length} asset(s) to ${releaseTag}`);
+      } finally {
+        fs.rmSync(stageDir, { recursive: true, force: true });
       }
-      gh(['release', 'upload', releaseTag, '--repo', repo, '--clobber', ...stagedPaths]);
-      console.log(`Uploaded ${stagedPaths.length} asset(s) to ${releaseTag}`);
-    } finally {
-      fs.rmSync(stageDir, { recursive: true, force: true });
+    } else {
+      await pruneOldPrAssets();
+      console.log('No failing visual or E2E images to upload.');
     }
-  } else {
-    pruneOldPrAssets();
-    console.log('No failing visual or E2E images to upload.');
   }
+
+  fs.mkdirSync(path.dirname(outputPath), { recursive: true });
+  fs.writeFileSync(outputPath, `${JSON.stringify(urls, null, 2)}\n`);
 }
 
-fs.mkdirSync(path.dirname(outputPath), { recursive: true });
-fs.writeFileSync(outputPath, `${JSON.stringify(urls, null, 2)}\n`);
+await main();

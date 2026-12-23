@@ -1,6 +1,7 @@
 name: ci
 on:
   pull_request:
+  merge_group:
   push:
     branches: [master]
 
@@ -23,6 +24,9 @@ jobs:
     timeout-minutes: 5
     outputs:
       code: ${{ steps.diff.outputs.code }}
+      fuzz: ${{ steps.diff.outputs.fuzz }}
+      reproducible: ${{ steps.diff.outputs.reproducible }}
+      mutants: ${{ steps.diff.outputs.mutants }}
     steps:
       - name: Check out
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -36,21 +40,49 @@ jobs:
           BASE: ${{ github.base_ref }}
         run: |
           if [ "$EVENT" != pull_request ]; then
-            echo "code=true" >> "$GITHUB_OUTPUT"
+            {
+              echo "code=true"
+              echo "fuzz=true"
+              echo "reproducible=true"
+              echo "mutants=false"
+            } >> "$GITHUB_OUTPUT"
             exit 0
           fi
           # A failed diff stops the job (it is not captured in a pipeline), so
           # an error never reads as "docs only".
           files="$(git diff --name-only "origin/$BASE...HEAD")"
           code=false
+          fuzz=false
+          reproducible=false
+          mutants=false
           while IFS= read -r file; do
             case "$file" in
               GLOSSARY.md) code=true ;;
               docs/* | *.md | "") ;;
               *) code=true ;;
             esac
+            case "$file" in
+              crates/core/* | crates/data/* | crates/terminal/* | fuzz/* | Cargo.toml | Cargo.lock | rust-toolchain.toml | flake.nix | flake.lock | scripts/fuzz.sh | .github/workflows/ci.yml)
+                fuzz=true
+                ;;
+            esac
+            case "$file" in
+              flake.nix | flake.lock | Cargo.lock | rust-toolchain.toml | site/* | .github/workflows/ci.yml)
+                reproducible=true
+                ;;
+            esac
+            case "$file" in
+              crates/core/src/* | crates/data/src/* | crates/text/src/*)
+                mutants=true
+                ;;
+            esac
           done <<< "$files"
-          echo "code=$code" >> "$GITHUB_OUTPUT"
+          {
+            echo "code=$code"
+            echo "fuzz=$fuzz"
+            echo "reproducible=$reproducible"
+            echo "mutants=$mutants"
+          } >> "$GITHUB_OUTPUT"
 
   check:
     needs: changes
@@ -63,9 +95,9 @@ jobs:
           persist-credentials: false
       - uses: DeterminateSystems/nix-installer-action@e50d5f73bfe71c2dd0aa4218de8f4afa59f8f81d # v16
       - uses: DeterminateSystems/magic-nix-cache-action@87b14cf437d03d37989d87f0fa5ce4f5dc1a330b # v8
-      - name: Evaluate the dev shell
+      - name: Evaluate the CI dev shell
         run: |
-          nix print-dev-env > "$RUNNER_TEMP/devshell.sh"
+          nix print-dev-env .#ci > "$RUNNER_TEMP/devshell.sh"
           echo "$PWD/scripts" >> "$GITHUB_PATH"
       - name: Cache Cargo target
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
@@ -81,58 +113,13 @@ jobs:
       # clippy, rustdoc, machete, native, policy, bench, and wasm32 failure together.
       - name: Run Rust and policy checks
         shell: devshell-bash {0}
-        run: |
-          mkdir -p ci-out/check
-          run_clippy() {
-            id="$1"
-            shift
-            set +e
-            "$@" --message-format=json -- -D warnings \
-              > "ci-out/check/${id}.jsonl"
-            status=$?
-            set -e
-            echo "$status" > "ci-out/check/${id}.exit"
-            if [ "$status" -ne 0 ]; then
-              node -e '
-                const fs = require("node:fs");
-                for (const line of fs.readFileSync(process.argv[1], "utf8").split("\n")) {
-                  if (!line.startsWith("{")) continue;
-                  try {
-                    const m = JSON.parse(line);
-                    if (m.reason === "compiler-message" && m.message?.rendered) {
-                      process.stdout.write(m.message.rendered);
-                    }
-                  } catch {}
-                }
-              ' "ci-out/check/${id}.jsonl"
-            fi
-          }
-          run_test() {
-            id="$1"
-            shift
-            set +e
-            "$@" 2>&1 | tee "ci-out/check/${id}.log"
-            status=${PIPESTATUS[0]}
-            set -e
-            echo "$status" > "ci-out/check/${id}.exit"
-          }
-          run_clippy clippy_native cargo clippy --workspace --all-targets --target x86_64-unknown-linux-gnu
-          run_clippy clippy_wasm32 cargo clippy -p zebra-core -p zebra-text -p zebra-data -p zebra-web --target wasm32-unknown-unknown
-          run_test rustdoc env RUSTDOCFLAGS=-Dwarnings cargo doc --workspace --no-deps
-          run_test machete cargo machete
-          run_test test_native cargo test --workspace
-          # Each bench runs once, untimed, so one whose input drifted out of range
-          # fails here instead of timing an error path. Timing is manual: see
-          # docs/benchmarks.md.
-          run_test benches cargo test -p zebra-core -p zebra-text -p zebra-data --benches
-          run_test test_wasm32 cargo test -p zebra-core -p zebra-text -p zebra-data --target wasm32-unknown-unknown
-      - name: Summarize Rust checks
+        run: scripts/check.sh --ci --out-dir ci-out/check
+      - name: Write check summary
         if: always()
-        shell: devshell-bash {0}
         run: |
-          node scripts/ci/parse-cargo.mjs \
-            ci-out/check ci-out/check-report.json ci-out/check-summary.md
-          cat ci-out/check-summary.md >> "$GITHUB_STEP_SUMMARY"
+          if [ -f ci-out/check-summary.md ]; then
+            cat ci-out/check-summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Upload check report
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -141,14 +128,6 @@ jobs:
           path: ci-out/check-report.json
           if-no-files-found: ignore
           retention-days: 14
-      - name: Fail if any Rust check failed
-        run: |
-          for f in ci-out/check/*.exit; do
-            if [ "$(cat "$f")" != "0" ]; then
-              echo "Rust check failed: $f"
-              exit 1
-            fi
-          done
 
   hooks:
     # The hooks from flake.nix over the whole tree, plus a commit-range secret
@@ -163,28 +142,81 @@ jobs:
           persist-credentials: false
       - uses: DeterminateSystems/nix-installer-action@e50d5f73bfe71c2dd0aa4218de8f4afa59f8f81d # v16
       - uses: DeterminateSystems/magic-nix-cache-action@87b14cf437d03d37989d87f0fa5ce4f5dc1a330b # v8
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
       # Secrets in the commits this run adds. The installed git hook scans what
       # is staged, but a commit made with --no-verify or in the web editor skips it.
       - name: Scan commits for secrets
+        id: gitleaks
+        continue-on-error: true
         env:
           EVENT: ${{ github.event_name }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          MG_BASE: ${{ github.event.merge_group.base_sha }}
+          MG_HEAD: ${{ github.event.merge_group.head_sha }}
           PUSH_BEFORE: ${{ github.event.before }}
           PUSH_SHA: ${{ github.sha }}
         run: |
           if [ "$EVENT" = "pull_request" ]; then
             range="${PR_BASE}..${PR_HEAD}"
+          elif [ "$EVENT" = "merge_group" ]; then
+            range="${MG_BASE}..${MG_HEAD}"
           elif [ "$PUSH_BEFORE" = "0000000000000000000000000000000000000000" ] || [ -z "$PUSH_BEFORE" ]; then
             range="${PUSH_SHA}^..${PUSH_SHA}"
           else
             range="${PUSH_BEFORE}..${PUSH_SHA}"
           fi
-          nix develop --command gitleaks git --redact --log-opts="$range"
+          node scripts/ci/wrap-job-report.mjs \
+            --job hooks \
+            --check gitleaks \
+            --out ci-out/hooks-report.json \
+            --repro "nix shell --inputs-from . nixpkgs#gitleaks -c gitleaks git --redact" \
+            --append \
+            -- nix shell --inputs-from . nixpkgs#gitleaks -c gitleaks git --redact --log-opts="$range"
       - name: Evaluate flake across systems
-        run: nix flake check --all-systems --no-build
+        id: flake_check
+        continue-on-error: true
+        run: |
+          node scripts/ci/wrap-job-report.mjs \
+            --job hooks \
+            --check flake-check \
+            --out ci-out/hooks-report.json \
+            --repro "nix flake check --all-systems --no-build" \
+            --append \
+            -- nix flake check --all-systems --no-build
       - name: Lint and format
-        run: nix build --print-build-logs .#checks.x86_64-linux.pre-commit
+        id: pre_commit
+        continue-on-error: true
+        run: |
+          node scripts/ci/wrap-job-report.mjs \
+            --job hooks \
+            --check pre-commit \
+            --out ci-out/hooks-report.json \
+            --repro "nix build --print-build-logs .#checks.x86_64-linux.pre-commit" \
+            --append \
+            -- nix build --print-build-logs .#checks.x86_64-linux.pre-commit
+      - name: Upload hooks report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: hooks-report
+          path: ci-out/hooks-report.json
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Fail if any hook check failed
+        env:
+          GITLEAKS_OUTCOME: ${{ steps.gitleaks.outcome }}
+          FLAKE_CHECK_OUTCOME: ${{ steps.flake_check.outcome }}
+          PRE_COMMIT_OUTCOME: ${{ steps.pre_commit.outcome }}
+        run: |
+          if [ "$GITLEAKS_OUTCOME" != "success" ] || \
+             [ "$FLAKE_CHECK_OUTCOME" != "success" ] || \
+             [ "$PRE_COMMIT_OUTCOME" != "success" ]; then
+            echo "Hook check failed (gitleaks=${GITLEAKS_OUTCOME}, flake-check=${FLAKE_CHECK_OUTCOME}, pre-commit=${PRE_COMMIT_OUTCOME})"
+            exit 1
+          fi
 
   deny:
     needs: changes
@@ -197,15 +229,32 @@ jobs:
           persist-credentials: false
       - uses: DeterminateSystems/nix-installer-action@e50d5f73bfe71c2dd0aa4218de8f4afa59f8f81d # v16
       - uses: DeterminateSystems/magic-nix-cache-action@87b14cf437d03d37989d87f0fa5ce4f5dc1a330b # v8
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
       # New advisories run daily in nightly.yml so an overnight CVE does not
       # block unrelated pull requests.
       - name: Licences, bans and sources
-        run: nix develop --command cargo deny check licenses bans sources
+        run: |
+          node scripts/ci/wrap-job-report.mjs \
+            --job deny \
+            --out ci-out/deny-report.json \
+            --repro "nix develop --command cargo deny check licenses bans sources" \
+            -- nix shell --inputs-from . nixpkgs#cargo-deny -c cargo deny check licenses bans sources
+      - name: Upload deny report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: deny-report
+          path: ci-out/deny-report.json
+          if-no-files-found: ignore
+          retention-days: 14
 
-  # A short run on every code change; the long run is in nightly.yml.
+  # A short run on changes that touch fuzzable crates or toolchain; the long run
+  # is in nightly.yml.
   fuzz:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.fuzz == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -214,8 +263,28 @@ jobs:
           persist-credentials: false
       - uses: DeterminateSystems/nix-installer-action@e50d5f73bfe71c2dd0aa4218de8f4afa59f8f81d # v16
       - uses: DeterminateSystems/magic-nix-cache-action@87b14cf437d03d37989d87f0fa5ce4f5dc1a330b # v8
+      - name: Evaluate the CI dev shell
+        run: |
+          nix print-dev-env .#ci > "$RUNNER_TEMP/devshell.sh"
+          echo "$PWD/scripts" >> "$GITHUB_PATH"
+      - name: Cache fuzz target
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: fuzz/target
+          key: cargo-fuzz-${{ runner.os }}-${{ hashFiles('fuzz/Cargo.lock', 'Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: |
+            cargo-fuzz-${{ runner.os }}-
       - name: Short fuzz run
-        run: nix develop --command scripts/fuzz.sh 30
+        shell: devshell-bash {0}
+        run: FUZZ_REPORT_OUT=ci-out/fuzz-report.json scripts/fuzz.sh 30
+      - name: Upload fuzz report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: fuzz-report
+          path: ci-out/fuzz-report.json
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Upload fuzz failure artifacts
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -227,7 +296,7 @@ jobs:
 
   reproducible:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.reproducible == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -236,10 +305,73 @@ jobs:
           persist-credentials: false
       - uses: DeterminateSystems/nix-installer-action@e50d5f73bfe71c2dd0aa4218de8f4afa59f8f81d # v16
       - uses: DeterminateSystems/magic-nix-cache-action@87b14cf437d03d37989d87f0fa5ce4f5dc1a330b # v8
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
       - name: Build the site
         run: nix build .#site -L
       - name: Building again gives identical output
-        run: nix build .#site --rebuild
+        run: |
+          node scripts/ci/wrap-job-report.mjs \
+            --job reproducible \
+            --out ci-out/reproducible-report.json \
+            --repro "nix build .#site --rebuild" \
+            -- nix build .#site --rebuild
+      - name: Upload reproducible report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: reproducible-report
+          path: ci-out/reproducible-report.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # Advisory diff-scoped mutation testing on PRs touching core/data/text sources.
+  mutants-diff:
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.mutants == 'true'
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: DeterminateSystems/nix-installer-action@e50d5f73bfe71c2dd0aa4218de8f4afa59f8f81d # v16
+      - uses: DeterminateSystems/magic-nix-cache-action@87b14cf437d03d37989d87f0fa5ce4f5dc1a330b # v8
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - name: Cache Cargo target
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: target/debug
+          key: cargo-mutants-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: |
+            cargo-mutants-${{ runner.os }}-
+            cargo-check-${{ runner.os }}-
+      - name: Generate PR diff
+        env:
+          BASE: ${{ github.base_ref }}
+        run: |
+          mkdir -p ci-out
+          git diff "origin/$BASE...HEAD" -- crates/core/src crates/data/src crates/text/src > ci-out/pr.diff
+      - name: Run diff-scoped mutation testing
+        run: |
+          node scripts/ci/wrap-job-report.mjs \
+            --job mutants \
+            --out ci-out/mutants-report.json \
+            --repro "cargo mutants --in-diff pr.diff --test-tool nextest" \
+            -- nix develop --command cargo mutants --in-diff ci-out/pr.diff --test-tool nextest --no-shuffle
+      - name: Upload mutants report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mutants-report
+          path: ci-out/mutants-report.json
+          if-no-files-found: ignore
+          retention-days: 14
 
   site:
     needs: changes
@@ -255,9 +387,11 @@ jobs:
       - uses: DeterminateSystems/magic-nix-cache-action@87b14cf437d03d37989d87f0fa5ce4f5dc1a330b # v8
       - name: Build the site
         run: nix build .#site -L
-      - name: Pack site archive for release
+      - name: Pack site archive and Pages bundle
         if: github.event_name == 'push' && github.ref == 'refs/heads/master'
-        run: tar -czf zebra-site.tar.gz -C result .
+        run: |
+          tar -czf zebra-site.tar.gz -C result .
+          cp -rL result _site
       - name: Upload site archive
         if: github.event_name == 'push' && github.ref == 'refs/heads/master'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -266,6 +400,11 @@ jobs:
           path: zebra-site.tar.gz
           if-no-files-found: error
           retention-days: 14
+      - name: Upload Pages artifact
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: _site
       - name: Size report and budget
         id: size
         continue-on-error: true
@@ -344,7 +483,7 @@ jobs:
           fi
 
   report:
-    needs: [changes, check, hooks, deny, fuzz, site, reproducible]
+    needs: [changes, check, hooks, deny, fuzz, site, reproducible, mutants-diff]
     if: always() && github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -384,6 +523,11 @@ jobs:
           POST_COMMENT: ${{ github.event.pull_request.head.repo.full_name == github.repository && '1' || '0' }}
           JOB_STATUSES: ${{ toJSON(needs) }}
           CHECK_REPORT_PATH: artifacts/check-report/check-report.json
+          HOOKS_REPORT_PATH: artifacts/hooks-report/hooks-report.json
+          DENY_REPORT_PATH: artifacts/deny-report/deny-report.json
+          FUZZ_REPORT_PATH: artifacts/fuzz-report/fuzz-report.json
+          REPRODUCIBLE_REPORT_PATH: artifacts/reproducible-report/reproducible-report.json
+          MUTANTS_REPORT_PATH: artifacts/mutants-report/mutants-report.json
           E2E_SUMMARY_PATH: artifacts/site-report/e2e-summary.json
           VISUAL_REPORT_PATH: artifacts/visual-linux/report.json
           SIZE_REPORT_PATH: artifacts/site-report/size-report.json
@@ -462,7 +606,7 @@ jobs:
           fi
           gh release upload "$tag" release-assets/zebra-site.tar.gz --clobber
 
-  # Publishes the verified site archive to GitHub Pages once every check passes
+  # Publishes the verified Pages artifact to GitHub Pages once every check passes
   # on master. For manual redeploys without running CI, use deploy.yml.
   deploy:
     needs: [check, hooks, deny, fuzz, site, reproducible]
@@ -470,7 +614,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
-      contents: read
       pages: write
       id-token: write
     concurrency:
@@ -480,17 +623,5 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - name: Download site archive
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: zebra-site
-          path: release-assets
-      - name: Unpack site archive
-        run: |
-          mkdir -p _site
-          tar -xzf release-assets/zebra-site.tar.gz -C _site
-      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
-        with:
-          path: _site
       - id: deployment
-        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

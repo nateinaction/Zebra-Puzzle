@@ -265,6 +265,21 @@
         checks.pre-commit = hooksFor { withRepo = false; };
         packages.site = site;
         packages.default = site;
+        # Lightweight shell for CI `check` and `fuzz` jobs: excludes Kani (which
+        # pulls a second nightly toolchain), coverage/mutation/dev-only tools,
+        # and pre-commit hooks.
+        devShells.ci = pkgs.mkShell {
+          packages = [
+            rust
+            pkgs.wasm-bindgen-cli
+            pkgs.cargo-machete
+            pkgs.cargo-nextest
+            pkgs.cargo-fuzz
+            pkgs.binaryen
+            pkgs.nodejs
+            pkgs.gh
+          ];
+        };
         devShells.default = pkgs.mkShell {
           packages = [
             rust
