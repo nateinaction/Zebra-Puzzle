@@ -8,7 +8,7 @@ use rand_chacha::rand_core::{RngCore, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 
 use crate::clue::Clue;
-use crate::deduce::{deduce, narrow, solves};
+use crate::deduce::{deduce, filter_clue, narrow, solves};
 use crate::grid::{Board, Grid, Tile};
 use crate::params::Params;
 use crate::puzzle::Puzzle;
@@ -58,6 +58,22 @@ pub fn generate(params: &Params) -> Result<Puzzle, GenerateError> {
     Err(GenerateError::NoPuzzleFound)
 }
 
+/// Rejection-samples a number in `0..n` from `next_u64`, without modulo bias
+/// in practice. Requires `n > 0`.
+fn sample_below(n: usize, mut next_u64: impl FnMut() -> u64) -> usize {
+    let bound = n as u64;
+    let zone = u64::MAX - u64::MAX % bound;
+    let mut draw = next_u64();
+    for _ in 0..MAX_DRAWS {
+        if draw < zone {
+            break;
+        }
+        draw = next_u64();
+    }
+    // The remainder is below `n`, so it fits in `usize`.
+    usize::try_from(draw % bound).unwrap_or_default()
+}
+
 pub(crate) struct Rng(ChaCha8Rng);
 
 impl Rng {
@@ -68,17 +84,7 @@ impl Rng {
 
     /// A number in `0..n`, without modulo bias in practice.
     fn below(&mut self, n: usize) -> usize {
-        let bound = n as u64;
-        let zone = u64::MAX - u64::MAX % bound;
-        let mut draw = self.0.next_u64();
-        for _ in 0..MAX_DRAWS {
-            if draw < zone {
-                break;
-            }
-            draw = self.0.next_u64();
-        }
-        // The remainder is below `n`, so it fits in `usize`.
-        usize::try_from(draw % bound).unwrap_or_default()
+        sample_below(n, || self.0.next_u64())
     }
 
     /// Fisher-Yates.
@@ -201,18 +207,17 @@ fn grow(board: Board, start: Vec<Clue>, pool: &[Clue]) -> Option<Vec<Clue>> {
     let mut clues = start;
     let mut state = deduce(board, &clues);
     for clue in pool {
-        if state.to_grid().is_some() {
+        if state.is_solved() {
             break;
         }
-        clues.push(*clue);
-        let next = narrow(state.clone(), &clues);
-        if next == state {
-            clues.pop();
-        } else {
-            state = next;
+        let mut next = state;
+        if !filter_clue(&mut next, *clue) {
+            continue;
         }
+        clues.push(*clue);
+        state = narrow(next, &clues);
     }
-    state.to_grid().is_some().then_some(clues)
+    state.is_solved().then_some(clues)
 }
 
 /// One greedy removal pass in seeded order: a clue goes if the rest still
@@ -228,7 +233,7 @@ fn prune(board: Board, clues: Vec<Clue>, rng: &mut Rng) -> Vec<Clue> {
     let mut kept = order.clone();
     for clue in &order {
         let without: Vec<Clue> = kept.iter().copied().filter(|c| c != clue).collect();
-        if solves(board, &without).is_some() {
+        if deduce(board, &without).is_solved() {
             kept = without;
         }
     }
@@ -390,10 +395,55 @@ mod tests {
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod properties {
     use super::generate;
+    use crate::clue::Clue;
     use crate::deduce::solves;
-    use crate::params::Params;
+    use crate::params::{recommended_open_cap, Params};
     use crate::solver::count_solutions;
     use proptest::prelude::*;
+
+    fn open_count(clues: &[Clue]) -> usize {
+        clues
+            .iter()
+            .filter(|c| matches!(c, Clue::Open { .. }))
+            .count()
+    }
+
+    #[test]
+    fn larger_boards_and_recommended_open_cap_generate_valid_puzzles() {
+        for (categories, positions, seed_byte) in [(6, 6, 21), (6, 8, 22), (8, 8, 23)] {
+            let cap = recommended_open_cap(categories, positions);
+            for open in [0, cap] {
+                let params = Params::new(categories, positions, open, [seed_byte; 32])
+                    .expect("valid params");
+                let puz = generate(&params).expect("a puzzle at recommended_open_cap");
+                assert_eq!(
+                    solves(puz.board(), puz.clues()).as_ref(),
+                    Some(puz.solution()),
+                    "{categories}x{positions} open={open}"
+                );
+                assert_eq!(
+                    open_count(puz.clues()),
+                    usize::from(open),
+                    "{categories}x{positions} open={open}"
+                );
+                // Spot-check irredundancy on the first, middle and last clue so
+                // debug CI stays fast on 8x8 boards.
+                let len = puz.clues().len();
+                for skip in [0, len / 2, len.saturating_sub(1)] {
+                    let rest: Vec<_> = puz
+                        .clues()
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(i, c)| (i != skip).then_some(*c))
+                        .collect();
+                    assert!(
+                        solves(puz.board(), &rest).is_none(),
+                        "{categories}x{positions} open={open} clue {skip}"
+                    );
+                }
+            }
+        }
+    }
 
     proptest! {
         #![proptest_config(ProptestConfig::with_cases(16))]
@@ -402,13 +452,16 @@ mod properties {
         fn every_generated_puzzle_is_unique_solvable_and_irredundant(
             categories in 3u8..=5,
             positions in 4u8..=6,
-            open in 0u8..=3,
+            open_raw in 0u8..=24,
             seed in any::<[u8; 32]>(),
         ) {
+            let cap = recommended_open_cap(categories, positions);
+            let open = open_raw % (cap + 1);
             let params = Params::new(categories, positions, open, seed).unwrap();
             if let Ok(puz) = generate(&params) {
                 let solved = solves(puz.board(), puz.clues());
                 prop_assert_eq!(solved.as_ref(), Some(puz.solution()));
+                prop_assert_eq!(open_count(puz.clues()), usize::from(open));
                 // Brute force is only affordable on small boards.
                 if u16::from(categories) * u16::from(positions) <= 16 {
                     prop_assert_eq!(count_solutions(puz.board(), puz.clues(), 2), Ok(1));
@@ -420,5 +473,35 @@ mod properties {
                 }
             }
         }
+    }
+}
+
+/// Bounded model checks, run by Kani in the nightly job and before release.
+#[cfg(kani)]
+mod proofs {
+    use super::{sample_below, Rng};
+
+    /// For every non-zero bound and arbitrary `u64` draws (including draws
+    /// that exhaust `MAX_DRAWS`), `sample_below` never panics and always
+    /// returns a value strictly below `n`.
+    #[kani::proof]
+    #[kani::unwind(66)]
+    fn sample_below_is_in_bounds_and_never_panics() {
+        let n: usize = kani::any();
+        kani::assume(n > 0);
+        let result = sample_below(n, || kani::any());
+        assert!(result < n);
+    }
+
+    /// `Rng::below` returns a value strictly below `n` without panicking for
+    /// every board-shuffle bound (`1..=64`).
+    #[kani::proof]
+    #[kani::unwind(70)]
+    fn rng_below_is_in_bounds_for_board_sizes() {
+        let n: usize = kani::any();
+        kani::assume((1..=64).contains(&n));
+        let mut rng = Rng::seeded([7; 32]);
+        let result = rng.below(n);
+        assert!(result < n);
     }
 }

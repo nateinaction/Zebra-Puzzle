@@ -47,7 +47,7 @@ test('after one visit the game reloads and plays offline', async ({ page, contex
     const reg = await navigator.serviceWorker.ready;
     const keys = await caches.keys();
     const files = keys.length ? await (await caches.open(keys[0])).keys() : [];
-    return Boolean(reg.active) && files.length >= 6;
+    return Boolean(reg.active) && files.length >= 8;
   });
   await page.reload();
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
@@ -64,6 +64,51 @@ test('after one visit the game reloads and plays offline', async ({ page, contex
   await page.goto('/');
   await page.getByRole('heading', { name: 'New puzzle' }).waitFor();
   await context.setOffline(false);
+});
+
+test('the shell serves manifest and favicon, applies the saved theme before wasm boots, and clears the loading indicator', async ({ page }) => {
+  const probe = await page.request.get('/start.js');
+  if (!probe.ok()) return; // the development build has no static shell
+  const manifestRes = await page.request.get('/manifest.webmanifest');
+  assert.equal(manifestRes.status(), 200);
+  const manifest = await manifestRes.json();
+  assert.equal(manifest.display, 'standalone');
+  assert.equal(manifest.start_url, './');
+  const iconRes = await page.request.get('/favicon.svg');
+  assert.equal(iconRes.status(), 200);
+
+  // Save dark theme under a light OS preference, then stall wasm on reload to
+  // verify pre-boot theme application and the initial loading indicator.
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.goto('/');
+  await page.getByRole('heading', { name: 'New puzzle' }).waitFor();
+  await openSettings(page);
+  await page.selectOption('#theme', 'dark');
+  await closeSettings(page);
+  // Unregister any service worker installed during the first load so the next
+  // navigation fetches zebra-web_bg.wasm through page.route() instead of SW cache.
+  await page.evaluate(async () => {
+    if ('serviceWorker' in navigator) {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(regs.map((r) => r.unregister()));
+    }
+  });
+
+  let releaseWasm;
+  const wasmHeld = new Promise((resolve) => {
+    releaseWasm = resolve;
+  });
+  await page.route('**/zebra-web_bg.wasm', async (route) => {
+    await wasmHeld;
+    await route.continue();
+  });
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark');
+  assert.equal(await page.locator('#boot-loading').isVisible(), true);
+  releaseWasm();
+  await page.getByRole('heading', { name: 'New puzzle' }).waitFor();
+  assert.equal(await page.locator('#boot-loading').count(), 0);
+  await page.unroute('**/zebra-web_bg.wasm');
 });
 
 // An automated audit of the built page against WCAG 2.2 A and AA. It finds

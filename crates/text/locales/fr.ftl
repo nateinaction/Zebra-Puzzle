@@ -82,7 +82,11 @@ family-yellow = Formes jaunes
 board-label = Plateau
 cell-answered = { $family }, position { $position } : { $tile }.
 cell-given = { $family }, position { $position } : { $tile }, indice ouvert.
-cell-open = { $family }, position { $position } : { $count } candidats.
+cell-open =
+    { $family }, position { $position } : { $count ->
+        [one] { $count } candidat
+       *[other] { $count } candidats
+    }.
 cell-detail = Candidats : { $tiles }. Indices qui s'appliquent : { $clues }.
 cell-detail-none = Il ne reste aucun candidat.
 candidate-open = { $tile }, candidat
@@ -150,7 +154,11 @@ setup-error-number = Saisissez des nombres entiers pour la taille et les indices
 setup-error-too-few-categories = Un plateau a besoin d'au moins { $min } catégories.
 setup-error-too-few-positions = Un plateau a besoin d'au moins { $min } positions.
 setup-error-too-large = Un plateau peut avoir au plus { $max } catégories et { $max } positions.
-setup-error-too-many-open = Au plus { $max } indices ouverts tiennent dans cette taille de plateau.
+setup-error-too-many-open =
+    { $max ->
+        [one] Au plus { $max } indice ouvert tient dans cette taille de plateau.
+       *[other] Au plus { $max } indices ouverts tiennent dans cette taille de plateau.
+    }
 setup-error-no-puzzle = Aucun puzzle n'a été trouvé avec ces réglages. Essayez moins d'indices ouverts.
 setup-error-internal = Un problème est survenu lors de la création du puzzle. Essayez d'autres réglages.
 
@@ -158,11 +166,22 @@ data-heading = Vos données
 data-local-only = Vos données sont stockées uniquement sur cet appareil, dans votre navigateur. Rien n'est envoyé nulle part. Effacer les données du navigateur les supprime.
 data-totals = Totaux
 data-totals-empty = Aucun puzzle terminé pour l'instant. Les puzzles abandonnés ne sont pas comptés.
-data-totals-row = { $kind } : { $wins } gagnés, { $losses } perdus
+data-totals-row =
+    { $kind } : { $wins ->
+        [one] { $wins } gagné
+       *[other] { $wins } gagnés
+    }, { $losses ->
+        [one] { $losses } perdu
+       *[other] { $losses } perdus
+    }
 data-times = Temps de jeu
 data-times-empty = Aucun puzzle chronométré résolu pour l'instant.
 data-times-note = Chaque ligne commence par la taille du plateau, le nombre d'indices ouverts et l'effet d'un mauvais coup.
-data-times-row = { $kind } : moyenne { $average }, résolus { $count }, total { $total }
+data-times-row =
+    { $kind } : moyenne { $average }, { $count ->
+        [one] { $count } résolu
+       *[other] { $count } résolus
+    }, total { $total }
 data-difficulty = Difficulté de départ
 data-frozen = Garder tel quel mon nombre de départ d'indices ouverts
 data-tilesets = Jeux de tuiles
@@ -176,7 +195,23 @@ data-import = Importer
 data-import-label = Collez ici un fichier exporté
 data-import-preview = Aperçu
 data-import-apply = Remplacer mes données par ce fichier
-data-import-summary = Ce fichier contient { $wins } victoires, { $losses } défaites, { $sizes } tailles de plateau mémorisées, { $sets } jeux de tuiles et { $tips } conseils masqués. Puzzles chronométrés : { $timed }. L'appliquer remplace vos données actuelles.
+data-import-summary =
+    Ce fichier contient { $wins ->
+        [one] { $wins } victoire
+       *[other] { $wins } victoires
+    }, { $losses ->
+        [one] { $losses } défaite
+       *[other] { $losses } défaites
+    }, { $sizes ->
+        [one] { $sizes } taille de plateau mémorisée
+       *[other] { $sizes } tailles de plateau mémorisées
+    }, { $sets ->
+        [one] { $sets } jeu de tuiles
+       *[other] { $sets } jeux de tuiles
+    } et { $tips ->
+        [one] { $tips } conseil masqué
+       *[other] { $tips } conseils masqués
+    }. Puzzles chronométrés : { $timed }. L'appliquer remplace vos données actuelles.
 data-import-done = Vos données ont été remplacées.
 data-error-malformed = Ce n'est pas un fichier de données valide : { $detail }
 data-error-format = Ce fichier n'est pas un fichier de données du Puzzle du zèbre.

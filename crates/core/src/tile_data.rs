@@ -202,7 +202,7 @@ const EMOJI: &[EmojiRow] = &[
     (COOK, ["cook", "cocinero|m", "cuisinier|m", "Koch|m", "cozinheiro|m", "повар|m||повара||поваром"]),
     (ASTRONAUT, ["astronaut", "astronauta|m", "astronaute|m'", "Astronaut|m|||Astronauten", "astronauta|m", "космонавт|m||космонавта||космонавтом"]),
     (DOCTOR, ["doctor", "médico|m", "médecin|m", "Arzt|m", "médico|m", "врач|m||врача||врачом"]),
-    (FARMER, ["farmer", "agricultor|m", "fermier|m", "Bauer|m", "fazendeiro|m", "фермер|m||фермера||фермером"]),
+    (FARMER, ["farmer", "agricultor|m", "fermier|m", "Bauer|m|||Bauern", "fazendeiro|m", "фермер|m||фермера||фермером"]),
     (TEACHER, ["teacher", "maestro|m", "professeur|m", "Lehrer|m", "professor|m", "учитель|m||учителя||учителем"]),
     (MECHANIC, ["mechanic", "mecánico|m", "mécanicien|m", "Mechaniker|m", "mecânico|m", "механик|m||механика||механиком"]),
     (ARTIST, ["artist", "artista|m", "artiste|m'", "Künstler|m", "artista|m", "художник|m||художника||художником"]),
@@ -276,7 +276,7 @@ const EMOJI: &[EmojiRow] = &[
     ("⛄", ["snowman", "muñeco de nieve|m", "bonhomme de neige|m", "Schneemann|m", "boneco de neve|m", "снеговик|m||снеговика||снеговиком"]),
     ("🎁", ["gift", "regalo|m", "cadeau|m", "Geschenk|n", "presente|m", "подарок|m||подарка||подарком"]),
     ("🔔", ["bell", "campana|f", "cloche|f", "Glocke|f", "sino|m", "колокольчик|m||колокольчика||колокольчиком"]),
-    ("🌟", ["glowing star", "estrella brillante|f", "étoile brillante|f'", "leuchtender Stern|m|||leuchtenden Stern", "estrela brilhante|f", "сияющая звезда|f||сияющей звезды||сияющей звездой"]),
+    ("🌟", ["glowing star", "estrella brillante|f", "étoile brillante|f'", "leuchtender Stern|m|leuchtende Stern||leuchtenden Stern", "estrela brilhante|f", "сияющая звезда|f||сияющей звезды||сияющей звездой"]),
     // Winter
     ("🛷", ["sled", "trineo|m", "luge|f", "Schlitten|m", "trenó|m", "тобогган|m||тобоггана||тобогганом"]),
     ("⛸️", ["ice skate", "patín de hielo|m", "patin à glace|m", "Schlittschuh|m", "patim de gelo|m", "конёк|m||конька||коньком"]),
@@ -296,11 +296,11 @@ const EMOJI: &[EmojiRow] = &[
     // Moon phases
     ("🌑", ["new moon", "luna nueva|f", "nouvelle lune|f", "Neumond|m", "lua nova|f", "новолуние|n||новолуния||новолунием"]),
     ("🌒", ["waxing crescent", "luna creciente|f", "premier croissant|m", "zunehmende Sichel|f|||zunehmenden Sichel", "lua crescente|f", "растущий серп|m||растущего серпа||растущим серпом"]),
-    ("🌓", ["first quarter", "cuarto creciente|m", "premier quartier|m", "erstes Viertel|n|||ersten Viertel", "quarto crescente|m", "первая четверть|f||первой четверти||первой четвертью"]),
-    ("🌔", ["waxing gibbous", "gibosa creciente|f", "gibbeuse croissante|f", "zunehmender Mond|m|||zunehmenden Mond", "gibosa crescente|f", "растущая луна|f||растущей луны||растущей луной"]),
+    ("🌓", ["first quarter", "cuarto creciente|m", "premier quartier|m", "erstes Viertel|n|erste Viertel||ersten Viertel", "quarto crescente|m", "первая четверть|f||первой четверти||первой четвертью"]),
+    ("🌔", ["waxing gibbous", "gibosa creciente|f", "gibbeuse croissante|f", "zunehmender Mond|m|zunehmende Mond||zunehmenden Mond", "gibosa crescente|f", "растущая луна|f||растущей луны||растущей луной"]),
     ("🌕", ["full moon", "luna llena|f", "pleine lune|f", "Vollmond|m", "lua cheia|f", "полнолуние|n||полнолуния||полнолунием"]),
-    ("🌖", ["waning gibbous", "gibosa menguante|f", "gibbeuse décroissante|f", "abnehmender Mond|m|||abnehmenden Mond", "gibosa minguante|f", "убывающая луна|f||убывающей луны||убывающей луной"]),
-    ("🌗", ["last quarter", "cuarto menguante|m", "dernier quartier|m", "letztes Viertel|n|||letzten Viertel", "quarto minguante|m", "последняя четверть|f||последней четверти||последней четвертью"]),
+    ("🌖", ["waning gibbous", "gibosa menguante|f", "gibbeuse décroissante|f", "abnehmender Mond|m|abnehmende Mond||abnehmenden Mond", "gibosa minguante|f", "убывающая луна|f||убывающей луны||убывающей луной"]),
+    ("🌗", ["last quarter", "cuarto menguante|m", "dernier quartier|m", "letztes Viertel|n|letzte Viertel||letzten Viertel", "quarto minguante|m", "последняя четверть|f||последней четверти||последней четвертью"]),
     ("🌘", ["waning crescent", "luna menguante|f", "dernier croissant|m", "abnehmende Sichel|f|||abnehmenden Sichel", "lua minguante|f", "убывающий серп|m||убывающего серпа||убывающим серпом"]),
     // Vegetables
     ("🥕", ["carrot", "zanahoria|f", "carotte|f", "Karotte|f", "cenoura|f", "морковь|f||моркови||морковью"]),
@@ -310,7 +310,7 @@ const EMOJI: &[EmojiRow] = &[
     ("🥔", ["potato", "patata|f", "pomme de terre|f", "Kartoffel|f", "batata|f", "картофель|m||картофеля||картофелем"]),
     ("🍆", ["aubergine", "berenjena|f", "aubergine|f'", "Aubergine|f", "berinjela|f", "баклажан|m||баклажана||баклажаном"]),
     ("🥒", ["cucumber", "pepino|m", "concombre|m", "Gurke|f", "pepino|m", "огурец|m||огурца||огурцом"]),
-    ("🧅", ["onion", "cebolla|f", "oignon|m'", "Zwiebel|f", "cebola|f", "лук|m||лука||луком"]),
+    ("🧅", ["onion", "cebolla|f", "oignon|m'", "Zwiebel|f", "cebola|f", "луковица|f||луковицы||луковицей"]),
     // Drinks
     ("☕", ["coffee", "café|m", "café|m", "Kaffee|m", "café|m", "кофе|m"]),
     ("🍵", ["tea", "té|m", "thé|m", "Tee|m", "chá|m", "чай|m||чая||чаем"]),
@@ -367,7 +367,7 @@ const EMOJI: &[EmojiRow] = &[
     ("💻", ["laptop", "portátil|m", "ordinateur portable|m'", "Laptop|m", "notebook|m", "ноутбук|m||ноутбука||ноутбуком"]),
     ("📱", ["phone", "teléfono|m", "téléphone|m", "Handy|n", "celular|m", "телефон|m||телефона||телефоном"]),
     ("⌨️", ["keyboard", "teclado|m", "clavier|m", "Tastatur|f", "teclado|m", "клавиатура|f||клавиатуры||клавиатурой"]),
-    ("🖱️", ["computer mouse", "ratón|m", "souris d'ordinateur|f", "Computermaus|f", "mouse|m", "компьютерная мышь|f||компьютерной мыши||компьютерной мышью"]),
+    ("🖱️", ["computer mouse", "ratón de ordenador|m", "souris d'ordinateur|f", "Computermaus|f", "mouse|m", "компьютерная мышь|f||компьютерной мыши||компьютерной мышью"]),
     ("🎮", ["game controller", "mando|m", "manette|f", "Controller|m", "controle|m", "геймпад|m||геймпада||геймпадом"]),
     ("📷", ["camera", "cámara|f", "appareil photo|m'", "Kamera|f", "câmera|f", "фотоаппарат|m||фотоаппарата||фотоаппаратом"]),
     ("🔋", ["battery", "batería|f", "pile|f", "Batterie|f", "bateria|f", "батарейка|f||батарейки||батарейкой"]),
@@ -421,6 +421,46 @@ const THEMES: &[(&str, [&str; 8])] = &[
     ("music", ["🎸", "🎹", "🥁", "🎺", "🎻", "🎷", "🎤", "🎵"]),
     ("technology", ["💻", "📱", "⌨️", "🖱️", "🎮", "📷", "🔋", "🤖"]),
     ("health", ["💊", "💉", "🩺", "🩹", "🌡️", "🦷", "🦴", "❤️"]),
+];
+
+/// Identifiers of every built-in tile set, in display order: themed emoji sets
+/// followed by the colored shapes set.
+pub(crate) const BUILTIN_IDS: &[&str] = &[
+    "animals",
+    "fruit",
+    "food",
+    "vehicles",
+    "plants",
+    "weather",
+    "objects",
+    "sea",
+    "clothes",
+    "weapons",
+    "birds",
+    "occupations",
+    "flags",
+    "bugs",
+    "farm",
+    "wildlife",
+    "ungulates",
+    "herbivores",
+    "carnivores",
+    "mythical",
+    "halloween",
+    "christmas",
+    "winter",
+    "astronomy",
+    "moon-phases",
+    "vegetables",
+    "drinks",
+    "desserts",
+    "breakfast",
+    "handheld",
+    "sports",
+    "music",
+    "technology",
+    "health",
+    "shapes",
 ];
 
 fn emoji_tile(glyph: &str) -> Option<TileDef> {
@@ -488,6 +528,15 @@ const HUES: [Hue; 6] = [
     Hue { color: Color::Yellow, family: "yellow", english: "yellow", spanish: ("amarillo", "amarilla"), french: ("jaune", "jaune"), german: "gelb", portuguese: ("amarelo", "amarela"), russian: ("жёлт", false) },
 ];
 
+fn plain_forms(text: &str) -> Forms {
+    Forms {
+        nominative: text.to_string(),
+        genitive: text.to_string(),
+        dative: text.to_string(),
+        instrumental: text.to_string(),
+    }
+}
+
 /// A noun and its adjective after it, the adjective agreeing in gender
 /// (Spanish, French, Portuguese).
 fn noun_then_adjective(noun: &Name, (masculine, feminine): (&str, &str)) -> Name {
@@ -496,8 +545,10 @@ fn noun_then_adjective(noun: &Name, (masculine, feminine): (&str, &str)) -> Name
     } else {
         masculine
     };
+    let text = format!("{} {adjective}", noun.text);
     Name {
-        text: format!("{} {adjective}", noun.text),
+        forms: plain_forms(&text),
+        text,
         ..noun.clone()
     }
 }
@@ -511,14 +562,15 @@ fn german_shape(noun: &Name, stem: &str) -> Name {
         Gender::Feminine => "e",
         Gender::Neuter => "es",
     };
-    let with = |ending: &str| format!("{stem}{ending} {}", noun.text);
+    let text = format!("{stem}{strong} {}", noun.text);
     Name {
-        text: with(strong),
         forms: Forms {
-            nominative: with("e"),
-            dative: with("en"),
-            ..noun.forms.clone()
+            nominative: format!("{stem}e {}", noun.forms.nominative),
+            genitive: text.clone(),
+            dative: format!("{stem}en {}", noun.forms.dative),
+            instrumental: text.clone(),
         },
+        text,
         ..noun.clone()
     }
 }
@@ -549,9 +601,11 @@ fn russian_shape(noun: &Name, (stem, soft): (&str, bool)) -> Name {
 
 fn shape_names(specs: &Specs, hue: &Hue) -> Names {
     let [english, spanish, french, german, portuguese, russian] = specs.map(spec);
+    let english_text = format!("{} {}", hue.english, english.text);
     Names {
         english: Name {
-            text: format!("{} {}", hue.english, english.text),
+            forms: plain_forms(&english_text),
+            text: english_text,
             ..english
         },
         spanish: noun_then_adjective(&spanish, hue.spanish),

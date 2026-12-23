@@ -167,10 +167,10 @@
           installPhase = ''
             runHook preInstall
             mkdir -p $out
-            cp site/index.html site/start.js site/_headers $out/
+            cp site/index.html site/start.js site/manifest.webmanifest site/favicon.svg site/_headers $out/
             cp crates/web/style.css $out/style.css
             cp out/zebra-web.js out/zebra-web_bg.wasm $out/
-            version=$(cat $out/index.html $out/start.js $out/style.css $out/zebra-web.js $out/zebra-web_bg.wasm | sha256sum | cut -c1-16)
+            version=$(cat $out/index.html $out/start.js $out/manifest.webmanifest $out/favicon.svg $out/style.css $out/zebra-web.js $out/zebra-web_bg.wasm | sha256sum | cut -c1-16)
             sed "s/__VERSION__/$version/" site/sw.js > $out/sw.js
             runHook postInstall
           '';

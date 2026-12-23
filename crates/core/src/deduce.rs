@@ -16,17 +16,23 @@ use crate::clue::Clue;
 use crate::grid::{Board, Grid, Tile, MAX_DIMENSION};
 
 // Position masks are one bit per position in a `u8`.
+const MAX_DIM: usize = 8;
 const _: () = assert!(MAX_DIMENSION <= 8);
 
 /// Upper bound on sweeps: every sweep that changes anything clears at least
 /// one of at most `categories * positions * positions` candidate bits.
 const MAX_SWEEPS: usize = 8 * 8 * 8 + 1;
 
+/// Bitmask for a single position, or `0` if out of range.
+fn pos_bit(position: u8) -> u8 {
+    1u8.checked_shl(u32::from(position)).unwrap_or(0)
+}
+
 /// For every tile, the set of positions it could still take.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Candidates {
     board: Board,
-    masks: Vec<Vec<u8>>,
+    masks: [[u8; MAX_DIM]; MAX_DIM],
 }
 
 impl Candidates {
@@ -34,17 +40,24 @@ impl Candidates {
     #[must_use]
     pub fn new(board: Board) -> Self {
         let all = u8::MAX >> (MAX_DIMENSION - board.positions());
-        let row = vec![all; usize::from(board.positions())];
-        Self {
-            board,
-            masks: vec![row; usize::from(board.categories())],
+        let mut masks = [[0u8; MAX_DIM]; MAX_DIM];
+        let cats = usize::from(board.categories());
+        let pos = usize::from(board.positions());
+        for row in masks.iter_mut().take(cats) {
+            for slot in row.iter_mut().take(pos) {
+                *slot = all;
+            }
         }
+        Self { board, masks }
     }
 
     /// The positions a tile may still take, one bit each (bit 0 is the first
     /// position). A tile not on the board has none.
     #[must_use]
     pub fn mask(&self, tile: Tile) -> u8 {
+        if tile.category >= self.board.categories() || tile.index >= self.board.positions() {
+            return 0;
+        }
         self.masks
             .get(usize::from(tile.category))
             .and_then(|row| row.get(usize::from(tile.index)))
@@ -56,19 +69,47 @@ impl Candidates {
     /// each other.
     #[must_use]
     pub fn is_contradiction(&self) -> bool {
-        self.masks.iter().flatten().any(|&m| m == 0)
+        let cats = usize::from(self.board.categories());
+        let pos = usize::from(self.board.positions());
+        self.masks
+            .iter()
+            .take(cats)
+            .any(|row| row.iter().take(pos).any(|&m| m == 0))
+    }
+
+    /// True when every tile is down to one distinct position, so [`Self::to_grid`]
+    /// would return `Some`.
+    #[must_use]
+    pub fn is_solved(&self) -> bool {
+        let cats = usize::from(self.board.categories());
+        let pos = usize::from(self.board.positions());
+        let all = u8::MAX >> (MAX_DIMENSION - self.board.positions());
+        self.masks.iter().take(cats).all(|row| {
+            let mut seen = 0u8;
+            for &m in row.iter().take(pos) {
+                if !m.is_power_of_two() {
+                    return false;
+                }
+                seen |= m;
+            }
+            seen == all
+        })
     }
 
     /// The solved grid, if every tile is down to one position.
     #[must_use]
     pub fn to_grid(&self) -> Option<Grid> {
+        let cats = usize::from(self.board.categories());
+        let pos = usize::from(self.board.positions());
         let cells = self
             .masks
             .iter()
+            .take(cats)
             .map(|row| {
+                let active = row.get(..pos)?;
                 (0..self.board.positions())
                     .map(|p| {
-                        let at = row.iter().position(|&m| m == 1u8 << p)?;
+                        let at = active.iter().position(|&m| m == 1u8 << p)?;
                         u8::try_from(at).ok()
                     })
                     .collect::<Option<Vec<u8>>>()
@@ -77,23 +118,36 @@ impl Candidates {
         Grid::new(self.board, cells).ok()
     }
 
+    /// Bit mask for `position`, or `0` when `position` is not on the board.
+    fn position_bit(&self, position: u8) -> u8 {
+        if position < self.board.positions() {
+            1u8.checked_shl(u32::from(position)).unwrap_or(0)
+        } else {
+            0
+        }
+    }
+
     /// Assumes `tile` sits at `position`.
     #[must_use]
     pub fn with_tile_at(mut self, tile: Tile, position: u8) -> Self {
-        self.restrict(tile, 1u8 << position);
+        let bit = self.position_bit(position);
+        self.restrict(tile, bit);
         self
     }
 
     /// Assumes `tile` does not sit at `position`.
     #[must_use]
     pub fn without_tile_at(mut self, tile: Tile, position: u8) -> Self {
-        let keep = !(1u8 << position);
+        let keep = !self.position_bit(position);
         self.restrict(tile, keep);
         self
     }
 
     /// Removes positions outside `keep` from a tile. True if anything changed.
     fn restrict(&mut self, tile: Tile, keep: u8) -> bool {
+        if tile.category >= self.board.categories() || tile.index >= self.board.positions() {
+            return false;
+        }
         let slot = self
             .masks
             .get_mut(usize::from(tile.category))
@@ -137,96 +191,117 @@ pub fn solves(board: Board, clues: &[Clue]) -> Option<Grid> {
     deduce(board, clues).to_grid()
 }
 
-fn positions_in(mask: u8) -> Vec<u8> {
-    (0..MAX_DIMENSION)
-        .filter(|p| (mask >> p) & 1 == 1)
-        .collect()
-}
-
-/// Every choice of one position per domain.
-fn product(domains: &[Vec<u8>]) -> Vec<Vec<u8>> {
-    domains.iter().fold(vec![Vec::new()], |acc, domain| {
-        acc.iter()
-            .flat_map(|prefix| {
-                domain.iter().map(move |&p| {
-                    let mut next = prefix.clone();
-                    next.push(p);
-                    next
-                })
-            })
-            .collect()
-    })
-}
-
-/// No two tiles of one category share a position.
-fn distinct_within_category(tiles: &[Tile], combo: &[u8]) -> bool {
-    tiles.iter().zip(combo).enumerate().all(|(i, (a, pa))| {
-        tiles
-            .iter()
-            .zip(combo)
-            .skip(i + 1)
-            .all(|(b, pb)| a.category != b.category || pa != pb)
-    })
-}
-
-fn filter_clue(state: &mut Candidates, clue: Clue) -> bool {
-    let tiles = clue.tiles();
-    let domains: Vec<Vec<u8>> = tiles.iter().map(|&t| positions_in(state.mask(t))).collect();
-    let mut support = vec![0u8; tiles.len()];
-    for combo in product(&domains) {
-        if !distinct_within_category(&tiles, &combo) {
-            continue;
-        }
-        let place = |t: Tile| {
-            let i = tiles.iter().position(|&x| x == t)?;
-            combo.get(i).copied()
-        };
-        if clue.eval(place) == Some(true) {
-            for (s, &p) in support.iter_mut().zip(&combo) {
-                *s |= 1u8 << p;
+/// Restricts each tile named by `clue` to the positions that still participate
+/// in at least one valid assignment for `clue`. Returns true if any candidate
+/// bit was cleared.
+pub(crate) fn filter_clue(state: &mut Candidates, clue: Clue) -> bool {
+    match clue {
+        Clue::Open { tile, position } => state.restrict(tile, pos_bit(position)),
+        Clue::Vertical(a, b) => {
+            let (ma, mb) = (state.mask(a), state.mask(b));
+            if a.category == b.category {
+                let keep = if a == b && ma.count_ones() >= 2 {
+                    ma
+                } else {
+                    0
+                };
+                return state.restrict(a, keep) | state.restrict(b, keep);
             }
+            let common = ma & mb;
+            state.restrict(a, common) | state.restrict(b, common)
+        }
+        Clue::Near(a, b) => {
+            let (ma, mb) = (state.mask(a), state.mask(b));
+            if a == b {
+                return state.restrict(a, 0);
+            }
+            let keep_a = (mb << 1) | (mb >> 1);
+            let keep_b = (ma << 1) | (ma >> 1);
+            state.restrict(a, keep_a) | state.restrict(b, keep_b)
+        }
+        Clue::Directional { left, right } => {
+            let (ml, mr) = (state.mask(left), state.mask(right));
+            if ml == 0 || mr == 0 || left == right {
+                return state.restrict(left, 0) | state.restrict(right, 0);
+            }
+            let max_r = 7 - mr.leading_zeros();
+            let keep_l = (1u8 << max_r) - 1;
+            let keep_r = u8::MAX.checked_shl(ml.trailing_zeros() + 1).unwrap_or(0);
+            state.restrict(left, keep_l) | state.restrict(right, keep_r)
+        }
+        Clue::Between { middle, a, b } => {
+            let (mm, ma, mb) = (state.mask(middle), state.mask(a), state.mask(b));
+            if middle == a || middle == b || a == b {
+                return state.restrict(middle, 0) | state.restrict(a, 0) | state.restrict(b, 0);
+            }
+            let mid_fwd = mm & (ma << 1) & (mb >> 1);
+            let mid_rev = mm & (mb << 1) & (ma >> 1);
+            let keep_m = mid_fwd | mid_rev;
+            let keep_a = (mid_fwd >> 1) | (mid_rev << 1);
+            let keep_b = (mid_fwd << 1) | (mid_rev >> 1);
+            state.restrict(middle, keep_m) | state.restrict(a, keep_a) | state.restrict(b, keep_b)
         }
     }
-    let mut changed = false;
-    for (&tile, &keep) in tiles.iter().zip(&support) {
-        changed |= state.restrict(tile, keep);
-    }
-    changed
 }
 
 fn apply_singles(state: &mut Candidates) -> bool {
+    let cats = usize::from(state.board.categories());
     let positions = state.board.positions();
+    let pos = usize::from(positions);
     let mut changed = false;
-    for row in &mut state.masks {
-        // Naked single.
-        let solved: Vec<(usize, u8)> = row
-            .iter()
-            .copied()
-            .enumerate()
-            .filter(|&(_, m)| m.is_power_of_two())
-            .collect();
-        for (at, bit) in solved {
-            for (other, mask) in row.iter_mut().enumerate() {
-                if other != at && *mask & bit != 0 {
-                    *mask &= !bit;
+    for row in state.masks.iter_mut().take(cats) {
+        // Naked single: collect every single-bit mask before mutating so two
+        // tiles pinned to the same position both clear to 0 (contradiction).
+        let mut single_once = 0u8;
+        let mut single_twice = 0u8;
+        for &m in row.iter().take(pos) {
+            if m.is_power_of_two() {
+                single_twice |= single_once & m;
+                single_once |= m;
+            }
+        }
+        if single_once != 0 {
+            for mask in row.iter_mut().take(pos) {
+                let clear = if mask.is_power_of_two() && (*mask & single_twice == 0) {
+                    single_once & !*mask
+                } else {
+                    single_once
+                };
+                if *mask & clear != 0 {
+                    *mask &= !clear;
                     changed = true;
                 }
             }
         }
-        // Hidden single.
-        for p in 0..positions {
-            let bit = 1u8 << p;
-            let holders: Vec<usize> = row
-                .iter()
-                .enumerate()
-                .filter(|&(_, &m)| m & bit != 0)
-                .map(|(i, _)| i)
-                .collect();
-            if let [only] = holders[..] {
-                if let Some(mask) = row.get_mut(only) {
-                    if *mask != bit {
-                        *mask = bit;
-                        changed = true;
+        // Hidden single: skip the per-position scan when no bit appears once.
+        let mut seen_once = 0u8;
+        let mut seen_twice = 0u8;
+        for &m in row.iter().take(pos) {
+            seen_twice |= seen_once & m;
+            seen_once |= m;
+        }
+        if seen_once & !seen_twice != 0 {
+            for p in 0..positions {
+                let bit = 1u8 << p;
+                let mut only: Option<usize> = None;
+                let mut multiple = false;
+                for (i, &m) in row.iter().take(pos).enumerate() {
+                    if m & bit != 0 {
+                        if only.is_some() {
+                            multiple = true;
+                            break;
+                        }
+                        only = Some(i);
+                    }
+                }
+                if !multiple {
+                    if let Some(i) = only {
+                        if let Some(mask) = row.get_mut(i) {
+                            if *mask != bit {
+                                *mask = bit;
+                                changed = true;
+                            }
+                        }
                     }
                 }
             }
@@ -376,5 +451,381 @@ mod tests {
             },
         ];
         assert!(deduce(board(3, 4), &clues).is_contradiction());
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn out_of_range_positions_never_panic_or_wrap() {
+        let start = Candidates::new(board(3, 4));
+        for position in [4u8, 7, 8, 9, 255] {
+            let placed = start.with_tile_at(tile(0, 0), position);
+            assert_eq!(mask(&placed, 0, 0), 0, "with_tile_at({position})");
+            assert!(placed.is_contradiction(), "with_tile_at({position})");
+            assert_eq!(mask(&placed, 0, 1), 0b1111);
+
+            let ruled_out = start.without_tile_at(tile(0, 0), position);
+            assert_eq!(ruled_out, start, "without_tile_at({position})");
+        }
+
+        // Valid positions still narrow as expected.
+        let fixed = start.with_tile_at(tile(1, 2), 3);
+        assert_eq!(mask(&fixed, 1, 2), 0b1000);
+        let removed = start.without_tile_at(tile(1, 2), 0);
+        assert_eq!(mask(&removed, 1, 2), 0b1110);
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn out_of_range_positions_do_not_overflow_shifts() {
+        let b = board(3, 4);
+        let c = Candidates::new(b);
+        let with_far = c.with_tile_at(tile(0, 0), 8);
+        assert_eq!(with_far.mask(tile(0, 0)), 0);
+        assert!(with_far.is_contradiction());
+        let without_far = c.without_tile_at(tile(0, 0), 8);
+        assert_eq!(without_far, c);
+        let with_max = c.with_tile_at(tile(0, 0), u8::MAX);
+        assert_eq!(with_max.mask(tile(0, 0)), 0);
+    }
+
+    /// Reference implementation of `filter_clue` via `Clue::eval` over the
+    /// Cartesian product of candidate domains.
+    pub(super) fn ref_filter_clue(state: &mut Candidates, clue: Clue) -> bool {
+        let tiles = clue.tiles();
+        let domains: Vec<Vec<u8>> = tiles
+            .iter()
+            .map(|&t| {
+                let m = state.mask(t);
+                (0..crate::grid::MAX_DIMENSION)
+                    .filter(|p| (m >> p) & 1 == 1)
+                    .collect()
+            })
+            .collect();
+        let combos = domains.iter().fold(vec![Vec::new()], |acc, domain| {
+            acc.iter()
+                .flat_map(|prefix| {
+                    domain.iter().map(move |&p| {
+                        let mut next = prefix.clone();
+                        next.push(p);
+                        next
+                    })
+                })
+                .collect()
+        });
+        let mut support = vec![0u8; tiles.len()];
+        for combo in combos {
+            let distinct = tiles.iter().zip(&combo).enumerate().all(|(i, (a, pa))| {
+                tiles
+                    .iter()
+                    .zip(&combo)
+                    .skip(i + 1)
+                    .all(|(b, pb)| a.category != b.category || pa != pb)
+            });
+            if !distinct {
+                continue;
+            }
+            let place = |t: crate::grid::Tile| {
+                let i = tiles.iter().position(|&x| x == t)?;
+                combo.get(i).copied()
+            };
+            if clue.eval(place) == Some(true) {
+                for (s, &p) in support.iter_mut().zip(&combo) {
+                    *s |= 1u8 << p;
+                }
+            }
+        }
+        let mut changed = false;
+        for (&t, &keep) in tiles.iter().zip(&support) {
+            changed |= state.restrict(t, keep);
+        }
+        changed
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn bitmask_filter_matches_reference_exhaustively_on_small_board() {
+        let b = board(3, 4);
+        let sample_masks = [0u8, 0b0001, 0b0010, 0b0100, 0b1000, 0b0101, 0b1010, 0b1111];
+        let t0 = tile(0, 0);
+        let t1 = tile(1, 0);
+        let t2 = tile(2, 0);
+        let same_cat = tile(0, 1);
+        for &m0 in &sample_masks {
+            for &m1 in &sample_masks {
+                let mut base = Candidates::new(b);
+                base.restrict(t0, m0);
+                base.restrict(t1, m1);
+                base.restrict(same_cat, m1);
+                let clues = [
+                    Clue::Open {
+                        tile: t0,
+                        position: 0,
+                    },
+                    Clue::Open {
+                        tile: t0,
+                        position: 3,
+                    },
+                    Clue::Open {
+                        tile: t0,
+                        position: 9,
+                    },
+                    Clue::Vertical(t0, t1),
+                    Clue::Vertical(t0, same_cat),
+                    Clue::Vertical(t0, t0),
+                    Clue::Near(t0, t1),
+                    Clue::Near(t0, same_cat),
+                    Clue::Near(t0, t0),
+                    Clue::Directional {
+                        left: t0,
+                        right: t1,
+                    },
+                    Clue::Directional {
+                        left: t0,
+                        right: same_cat,
+                    },
+                    Clue::Directional {
+                        left: t0,
+                        right: t0,
+                    },
+                ];
+                for clue in clues {
+                    let mut fast = base;
+                    let mut reference = base;
+                    let fast_changed = super::filter_clue(&mut fast, clue);
+                    let ref_changed = ref_filter_clue(&mut reference, clue);
+                    assert_eq!((fast_changed, fast), (ref_changed, reference), "{clue:?}");
+                }
+                for &m2 in &sample_masks {
+                    let mut base3 = base;
+                    base3.restrict(t2, m2);
+                    for clue in [
+                        Clue::Between {
+                            middle: t0,
+                            a: t1,
+                            b: t2,
+                        },
+                        Clue::Between {
+                            middle: t0,
+                            a: same_cat,
+                            b: t2,
+                        },
+                        Clue::Between {
+                            middle: t0,
+                            a: t0,
+                            b: t2,
+                        },
+                    ] {
+                        let mut fast = base3;
+                        let mut reference = base3;
+                        let fast_changed = super::filter_clue(&mut fast, clue);
+                        let ref_changed = ref_filter_clue(&mut reference, clue);
+                        assert_eq!((fast_changed, fast), (ref_changed, reference), "{clue:?}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod properties {
+    use super::tests::ref_filter_clue;
+    use super::{filter_clue, Candidates};
+    use crate::clue::Clue;
+    use crate::grid::{Board, Tile, MAX_DIMENSION};
+    use proptest::prelude::*;
+
+    proptest! {
+        #[test]
+        fn bitmask_filter_matches_reference_for_all_boards_and_masks(
+            cats in 2u8..=MAX_DIMENSION,
+            pos in 2u8..=MAX_DIMENSION,
+            m0 in any::<u8>(),
+            m1 in any::<u8>(),
+            m2 in any::<u8>(),
+            c0 in 0u8..MAX_DIMENSION,
+            c1 in 0u8..MAX_DIMENSION,
+            c2 in 0u8..MAX_DIMENSION,
+            i0 in 0u8..MAX_DIMENSION,
+            i1 in 0u8..MAX_DIMENSION,
+            i2 in 0u8..MAX_DIMENSION,
+            open_pos in 0u8..12,
+        ) {
+            let board = Board::new(cats, pos).unwrap();
+            let t0 = Tile { category: c0 % cats, index: i0 % pos };
+            let t1 = Tile { category: c1 % cats, index: i1 % pos };
+            let t2 = Tile { category: c2 % cats, index: i2 % pos };
+            let all = u8::MAX >> (MAX_DIMENSION - pos);
+            let mut state = Candidates::new(board);
+            for (t, m) in [(t0, m0 & all), (t1, m1 & all), (t2, m2 & all)] {
+                for p in 0..pos {
+                    if m & (1u8 << p) == 0 {
+                        state = state.without_tile_at(t, p);
+                    }
+                }
+            }
+            let clues = [
+                Clue::Open { tile: t0, position: open_pos },
+                Clue::Vertical(t0, t1),
+                Clue::Near(t0, t1),
+                Clue::Directional { left: t0, right: t1 },
+                Clue::Between { middle: t0, a: t1, b: t2 },
+            ];
+            for clue in clues {
+                let mut fast = state;
+                let mut reference = state;
+                let fc = filter_clue(&mut fast, clue);
+                let rc = ref_filter_clue(&mut reference, clue);
+                prop_assert_eq!(fc, rc);
+                prop_assert_eq!(fast, reference);
+                prop_assert_eq!(fast.is_solved(), fast.to_grid().is_some());
+            }
+        }
+    }
+}
+
+/// Bounded model checks, run by Kani in the nightly job and before release.
+#[cfg(kani)]
+mod proofs {
+    use super::{filter_clue, Candidates};
+    use crate::clue::Clue;
+    use crate::grid::{Board, Tile};
+
+    fn distinct_within_category(tiles: &[Tile], positions: &[u8]) -> bool {
+        for (i, (&ti, &pi)) in tiles.iter().zip(positions).enumerate() {
+            for (&tj, &pj) in tiles.iter().zip(positions).skip(i + 1) {
+                if ti.category == tj.category && ti.index != tj.index && pi == pj {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
+    fn any_tile() -> Tile {
+        Tile {
+            category: kani::any(),
+            index: kani::any(),
+        }
+    }
+
+    fn any_clue() -> Clue {
+        let kind: u8 = kani::any();
+        match kind % 5 {
+            0 => Clue::Near(any_tile(), any_tile()),
+            1 => Clue::Directional {
+                left: any_tile(),
+                right: any_tile(),
+            },
+            2 => Clue::Vertical(any_tile(), any_tile()),
+            3 => Clue::Between {
+                middle: any_tile(),
+                a: any_tile(),
+                b: any_tile(),
+            },
+            _ => Clue::Open {
+                tile: any_tile(),
+                position: kani::any(),
+            },
+        }
+    }
+
+    /// `with_tile_at` and `without_tile_at` never panic for any tile or
+    /// position, even out of range, and update the tile's bit accurately.
+    #[kani::proof]
+    #[kani::unwind(10)]
+    fn with_and_without_tile_at_never_panic() {
+        let categories: u8 = kani::any();
+        let positions: u8 = kani::any();
+        kani::assume((1..=4).contains(&categories) && (1..=4).contains(&positions));
+        let Ok(board) = Board::new(categories, positions) else {
+            return;
+        };
+        let tile = any_tile();
+        let position: u8 = kani::any();
+
+        let base = Candidates::new(board);
+        let with = base.with_tile_at(tile, position);
+        let without = base.without_tile_at(tile, position);
+
+        if tile.category < categories && tile.index < positions && position < positions {
+            let bit = 1u8 << position;
+            assert_eq!(with.mask(tile), bit);
+            assert_eq!(without.mask(tile) & bit, 0);
+        }
+    }
+
+    /// Soundness of `filter_clue`: if a valid assignment for the clue's tiles
+    /// satisfies `Clue::eval` and is present in the candidate masks, then
+    /// `filter_clue` never clears any bit of that assignment.
+    #[kani::proof]
+    #[kani::unwind(32)]
+    fn filter_clue_never_clears_a_valid_assignment() {
+        let Ok(board) = Board::new(3, 3) else {
+            return;
+        };
+        let clue = any_clue();
+        kani::assume(clue.is_well_formed(board));
+
+        let tiles = clue.tiles();
+        let mut state = Candidates::new(board);
+        let mut assigned = Vec::with_capacity(tiles.len());
+        for &tile in &tiles {
+            let keep = kani::any::<u8>() & 0b111;
+            state.restrict(tile, keep);
+            let pos: u8 = kani::any();
+            kani::assume(pos < board.positions());
+            kani::assume((state.mask(tile) >> pos) & 1 == 1);
+            assigned.push(pos);
+        }
+        kani::assume(distinct_within_category(&tiles, &assigned));
+
+        let place = |t: Tile| {
+            let i = tiles.iter().position(|&x| x == t)?;
+            assigned.get(i).copied()
+        };
+        kani::assume(clue.eval(place) == Some(true));
+
+        let before: Vec<u8> = tiles.iter().map(|&t| state.mask(t)).collect();
+        let _ = filter_clue(&mut state, clue);
+
+        for ((&tile, &pos), &prev) in tiles.iter().zip(&assigned).zip(&before) {
+            let after = state.mask(tile);
+            assert!((after >> pos) & 1 == 1);
+            assert_eq!(after & !prev, 0);
+        }
+    }
+
+    /// Equivalence between `filter_clue` and `Clue::eval`: when every tile
+    /// mentioned by a well-formed clue is pinned to a single valid position,
+    /// `filter_clue` avoids contradiction if and only if `Clue::eval` holds.
+    #[kani::proof]
+    #[kani::unwind(16)]
+    fn filter_clue_agrees_with_clue_eval() {
+        let Ok(board) = Board::new(3, 4) else {
+            return;
+        };
+        let clue = any_clue();
+        kani::assume(clue.is_well_formed(board));
+
+        let tiles = clue.tiles();
+        let mut state = Candidates::new(board);
+        let mut assigned = Vec::with_capacity(tiles.len());
+        for &tile in &tiles {
+            let pos: u8 = kani::any();
+            kani::assume(pos < board.positions());
+            state = state.with_tile_at(tile, pos);
+            assigned.push(pos);
+        }
+        kani::assume(distinct_within_category(&tiles, &assigned));
+
+        let place = |t: Tile| {
+            let i = tiles.iter().position(|&x| x == t)?;
+            assigned.get(i).copied()
+        };
+        let eval_holds = clue.eval(place);
+
+        let _ = filter_clue(&mut state, clue);
+        assert_eq!(eval_holds, Some(!state.is_contradiction()));
     }
 }

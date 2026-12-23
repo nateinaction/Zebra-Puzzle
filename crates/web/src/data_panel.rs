@@ -2,8 +2,9 @@
 //! export, import and erase. Written plainly: the data is only on this device.
 
 use leptos::prelude::*;
-use zebra_core::tiles::{builtin, Art};
+use zebra_core::tiles::{builtin_sets, Art};
 use zebra_data::{all_tile_sets, from_json, preview, to_json, DataError, PlayerData, Preview};
+use zebra_text::Arg;
 
 use crate::dom::focus_soon;
 use crate::i18n::I18n;
@@ -37,15 +38,20 @@ fn set_all_tile_sets(data: RwSignal<PlayerData>, notice: RwSignal<Option<Notice>
     commit(data, notice, next);
 }
 
-fn error_message(error: &DataError) -> (&'static str, Vec<(&'static str, String)>) {
+fn error_message(error: &DataError) -> (&'static str, Vec<(&'static str, Arg<'static>)>) {
     match error {
-        DataError::Malformed(detail) => ("data-error-malformed", vec![("detail", detail.clone())]),
-        DataError::WrongFormat(_) => ("data-error-format", vec![]),
-        DataError::UnknownVersion { section, .. } => (
-            "data-error-version",
-            vec![("section", (*section).to_string())],
+        DataError::Malformed(detail) => (
+            "data-error-malformed",
+            vec![("detail", Arg::from(detail.clone()))],
         ),
-        DataError::Invalid(detail) => ("data-error-invalid", vec![("detail", detail.clone())]),
+        DataError::WrongFormat(_) => ("data-error-format", vec![]),
+        DataError::UnknownVersion { section, .. } => {
+            ("data-error-version", vec![("section", Arg::from(*section))])
+        }
+        DataError::Invalid(detail) => (
+            "data-error-invalid",
+            vec![("detail", Arg::from(detail.clone()))],
+        ),
     }
 }
 
@@ -69,7 +75,7 @@ pub fn DataPanel(
     /// The screen being shown, so Back can return to the puzzle.
     screen: RwSignal<Screen>,
 ) -> impl IntoView {
-    let say = move |id: &str, args: &[(&str, &str)]| i18n.say(id, args);
+    let say = move |id: &str, args: &[(&str, Arg<'_>)]| i18n.say(id, args);
     let import_text = RwSignal::new(String::new());
     let pending = RwSignal::new(None::<PlayerData>);
     let feedback = RwSignal::new(String::new());
@@ -85,9 +91,9 @@ pub fn DataPanel(
                 let line = say(
                     "data-totals-row",
                     &[
-                        ("kind", kind),
-                        ("wins", &t.wins.to_string()),
-                        ("losses", &t.losses.to_string()),
+                        ("kind", Arg::from(kind)),
+                        ("wins", Arg::from(t.wins)),
+                        ("losses", Arg::from(t.losses)),
                     ],
                 );
                 view! { <li>{line}</li> }
@@ -109,10 +115,10 @@ pub fn DataPanel(
                 let line = say(
                     "data-times-row",
                     &[
-                        ("kind", kind),
-                        ("average", &clock(t.average().unwrap_or(0))),
-                        ("count", &t.solved.to_string()),
-                        ("total", &clock(t.seconds)),
+                        ("kind", Arg::from(kind)),
+                        ("average", Arg::from(clock(t.average().unwrap_or(0)))),
+                        ("count", Arg::from(t.solved)),
+                        ("total", Arg::from(clock(t.seconds))),
                     ],
                 );
                 view! { <li>{line}</li> }
@@ -125,11 +131,12 @@ pub fn DataPanel(
         .into_any()
     };
 
-    let tile_set_boxes = builtin()
-        .into_iter()
+    let tile_set_boxes = builtin_sets()
+        .iter()
         .map(|set| {
             let id = set.id.clone();
             let checked_id = id.clone();
+            let label_for = format!("ts-{}", set.id);
             let key = if id == "shapes" { "tileset-shapes".to_string() } else { format!("family-{id}") };
             let label = say(&key, &[]);
             let preview: String = set
@@ -151,7 +158,7 @@ pub fn DataPanel(
                             }
                             commit(data, notice, next);
                         } />
-                    <label for=format!("ts-{}", set.id)><span aria-hidden="true">{preview}</span>" "{label}</label>
+                    <label for=label_for><span aria-hidden="true">{preview}</span>" "{label}</label>
                 </p>
             }
         })
@@ -165,19 +172,18 @@ pub fn DataPanel(
                 feedback.set(say(
                     "data-import-summary",
                     &[
-                        ("wins", &p.wins.to_string()),
-                        ("losses", &p.losses.to_string()),
-                        ("sizes", &p.sizes.to_string()),
-                        ("sets", &p.tile_sets.to_string()),
-                        ("tips", &p.tips.to_string()),
-                        ("timed", &p.timed.to_string()),
+                        ("wins", Arg::from(p.wins)),
+                        ("losses", Arg::from(p.losses)),
+                        ("sizes", Arg::from(p.sizes)),
+                        ("sets", Arg::from(p.tile_sets)),
+                        ("tips", Arg::from(p.tips)),
+                        ("timed", Arg::from(p.timed)),
                     ],
                 ));
                 pending.set(Some(parsed));
             }
             Err(e) => {
                 let (id, args) = error_message(&e);
-                let args: Vec<(&str, &str)> = args.iter().map(|(k, v)| (*k, v.as_str())).collect();
                 feedback.set(say(id, &args));
             }
         }

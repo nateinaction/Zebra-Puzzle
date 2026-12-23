@@ -86,7 +86,11 @@ family-yellow = Gelbe Formen
 board-label = Brett
 cell-answered = { $family }, Position { $position }: { $tile }.
 cell-given = { $family }, Position { $position }: { $tile }, offener Hinweis.
-cell-open = { $family }, Position { $position }: { $count } Kandidaten.
+cell-open =
+    { $family }, Position { $position }: { $count ->
+        [one] { $count } Kandidat
+       *[other] { $count } Kandidaten
+    }.
 cell-detail = Kandidaten: { $tiles }. Zutreffende Hinweise: { $clues }.
 cell-detail-none = Keine Kandidaten mehr.
 candidate-open = { $tile }, Kandidat
@@ -154,7 +158,11 @@ setup-error-number = Bitte gib ganze Zahlen für die Größe und die offenen Hin
 setup-error-too-few-categories = Ein Brett braucht mindestens { $min } Kategorien.
 setup-error-too-few-positions = Ein Brett braucht mindestens { $min } Positionen.
 setup-error-too-large = Ein Brett kann höchstens { $max } Kategorien und { $max } Positionen haben.
-setup-error-too-many-open = Bei dieser Brettgröße passen höchstens { $max } offene Hinweise.
+setup-error-too-many-open =
+    { $max ->
+        [one] Bei dieser Brettgröße passt höchstens { $max } offener Hinweis.
+       *[other] Bei dieser Brettgröße passen höchstens { $max } offene Hinweise.
+    }
 setup-error-no-puzzle = Mit diesen Einstellungen wurde kein Rätsel gefunden. Versuche weniger offene Hinweise.
 setup-error-internal = Beim Erstellen des Rätsels ist etwas schiefgelaufen. Bitte versuche andere Einstellungen.
 
@@ -180,7 +188,23 @@ data-import = Importieren
 data-import-label = Füge hier eine exportierte Datei ein
 data-import-preview = Vorschau
 data-import-apply = Meine Daten durch diese Datei ersetzen
-data-import-summary = Diese Datei enthält { $wins } Siege, { $losses } Niederlagen, { $sizes } gemerkte Brettgrößen, { $sets } Kachelsätze und { $tips } ausgeblendete Tipps. Rätsel mit gemessener Zeit: { $timed }. Wenn du sie anwendest, werden deine aktuellen Daten ersetzt.
+data-import-summary =
+    Diese Datei enthält { $wins ->
+        [one] { $wins } Sieg
+       *[other] { $wins } Siege
+    }, { $losses ->
+        [one] { $losses } Niederlage
+       *[other] { $losses } Niederlagen
+    }, { $sizes ->
+        [one] { $sizes } gemerkte Brettgröße
+       *[other] { $sizes } gemerkte Brettgrößen
+    }, { $sets ->
+        [one] { $sets } Kachelsatz
+       *[other] { $sets } Kachelsätze
+    } und { $tips ->
+        [one] { $tips } ausgeblendeten Tipp
+       *[other] { $tips } ausgeblendete Tipps
+    }. Rätsel mit gemessener Zeit: { $timed }. Wenn du sie anwendest, werden deine aktuellen Daten ersetzt.
 data-import-done = Deine Daten wurden ersetzt.
 data-error-malformed = Das ist keine gültige Datendatei: { $detail }
 data-error-format = Diese Datei ist keine Datendatei des Zebrarätsels.

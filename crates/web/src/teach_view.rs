@@ -7,8 +7,9 @@
 
 use leptos::prelude::*;
 use zebra_core::grid::Tile;
-use zebra_core::tiles::{builtin, Family, Name};
+use zebra_core::tiles::{builtin_sets, Family, Name};
 use zebra_data::PlayerData;
+use zebra_text::Arg;
 
 use crate::art::art_view;
 use crate::clues;
@@ -20,7 +21,7 @@ use crate::toolbar::Screen;
 
 /// The animals, fruit and food families the examples draw from.
 fn example_families() -> Vec<Family> {
-    let sets = builtin();
+    let sets = builtin_sets();
     ["animals", "fruit", "food"]
         .iter()
         .filter_map(|id| {
@@ -85,8 +86,8 @@ fn body(topic: Topic, i18n: I18n, heading_id: Option<&'static str>) -> AnyView {
                 i18n.say(
                     "help-position-line",
                     &[
-                        ("tile", &tile_name),
-                        ("position", &(position + 1).to_string()),
+                        ("tile", Arg::from(&tile_name)),
+                        ("position", Arg::from(position + 1)),
                     ],
                 )
             })
@@ -144,7 +145,7 @@ pub fn HelpButton(
     let label = move || {
         let (title_id, _) = topic.messages();
         let title = i18n.say(&title_id, &[]);
-        i18n.say("help-label", &[("topic", &title)])
+        i18n.say("help-label", &[("topic", Arg::from(&title))])
     };
     view! {
         <button type="button" class="help" id=format!("help-{}", topic.id())
@@ -199,7 +200,7 @@ pub fn Explainer(
                             _ => {}
                         }
                     }>
-                    <button type="button" id="explain-close" aria-label=move || i18n.say("help-close", &[]) on:click=move |_| close()></button>
+                    <button type="button" id="explain-close" class="dialog-close" aria-label=move || i18n.say("help-close", &[]) on:click=move |_| close()></button>
                     <div class="explain-scroll">
                         {move || open.get().map(|topic| body(topic, i18n, Some("explain-title")))}
                     </div>
@@ -266,7 +267,9 @@ pub fn Note(
                 <span>{move || i18n.say(message, &[])}</span>
                 <button type="button" on:click=move |_| {
                     let mut next = data.get_untracked();
-                    next.tips.dismissed.push(id.to_string());
+                    if !next.tips.dismissed.iter().any(|d| d == id) {
+                        next.tips.dismissed.push(id.to_string());
+                    }
                     commit(data, notice, next);
                 }>{move || i18n.say("note-dismiss", &[])}</button>
             </aside>

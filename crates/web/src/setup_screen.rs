@@ -1,15 +1,17 @@
 //! The new-puzzle form.
 
 use leptos::prelude::*;
+use leptos::wasm_bindgen::JsValue;
 use zebra_core::play::Failure;
 
 use zebra_data::{default_open, PlayerData};
 
 use crate::i18n::I18n;
-use crate::setup::{open_cap, plan, presets, SetupError};
+use crate::setup::{build, open_cap, presets, Planned, SetupError};
 use crate::storage::{load_setup, save_setup, Notice, SavedSetup};
 use crate::teach::Topic;
 use crate::teach_view::HelpButton;
+use zebra_text::Arg;
 
 fn seed() -> Result<[u8; 32], String> {
     let crypto = web_sys::window()
@@ -46,8 +48,10 @@ pub fn SetupScreen(
     notice: RwSignal<Option<Notice>>,
     /// The open explanation, shared across the page.
     help: RwSignal<Option<Topic>>,
+    /// Starts the generated puzzle in-app without reloading the page.
+    on_start: Callback<Planned>,
 ) -> impl IntoView {
-    let say = move |id: &str, args: &[(&str, &str)]| i18n.say(id, args);
+    let say = move |id: &str, args: &[(&str, Arg<'_>)]| i18n.say(id, args);
     let saved = load_setup();
     let categories = RwSignal::new(
         saved
@@ -97,9 +101,9 @@ pub fn SetupScreen(
 
     let submit = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
-        let outcome: Result<String, String> =
+        let outcome: Result<Planned, String> =
             seed().map_err(|e| format!("[{e}]")).and_then(|seed| {
-                plan(
+                build(
                     &categories.get(),
                     &positions.get(),
                     &open.get(),
@@ -110,22 +114,31 @@ pub fn SetupScreen(
                 .map_err(|e: SetupError| {
                     let (c, p) = numbers();
                     let (id, args) = e.message(c, p);
-                    let args: Vec<(&str, &str)> =
-                        args.iter().map(|(k, v)| (*k, v.as_str())).collect();
                     say(id, &args)
                 })
             });
         match outcome {
-            Ok(query) => {
+            Ok(planned) => {
                 save_setup(&SavedSetup {
                     categories: categories.get_untracked(),
                     positions: positions.get_untracked(),
                     open: open_touched.get_untracked().then(|| open.get_untracked()),
                     failure: failure.get_untracked(),
                 });
-                if let Some(w) = web_sys::window() {
-                    // A failed navigation leaves the form on screen.
-                    if let Err(e) = w.location().set_search(&query) {
+                let pushed = web_sys::window().is_some_and(|w| {
+                    w.history()
+                        .and_then(|h| {
+                            h.push_state_with_url(&JsValue::NULL, "", Some(&planned.query))
+                        })
+                        .map_err(|e| {
+                            tracing::warn!(error = ?e, "could not update the page address");
+                        })
+                        .is_ok()
+                });
+                if pushed {
+                    on_start.run(planned);
+                } else if let Some(w) = web_sys::window() {
+                    if let Err(e) = w.location().set_search(&planned.query) {
                         tracing::warn!(error = ?e, "could not start the puzzle");
                     }
                 }
@@ -187,7 +200,7 @@ pub fn SetupScreen(
                                 open.set(event_target_value(&ev));
                             } />
                     </p>
-                    <p class="help" id="open-help">{move || say("setup-open-help", &[("max", &cap().to_string())])}</p>
+                    <p class="help" id="open-help">{move || say("setup-open-help", &[("max", Arg::from(cap()))])}</p>
                     <div role="group" aria-label=move || say("setup-preset-label", &[])>
                         <button type="button" on:click=move |_| preset(0)>{move || say("setup-preset-many", &[])}</button>
                         <button type="button" on:click=move |_| preset(1)>{move || say("setup-preset-some", &[])}</button>

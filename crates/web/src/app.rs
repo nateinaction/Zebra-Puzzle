@@ -8,15 +8,17 @@
 use std::time::Duration;
 
 use leptos::prelude::*;
+use leptos::wasm_bindgen::closure::Closure;
 use leptos::wasm_bindgen::JsCast;
 use zebra_core::clue::Clue;
 use zebra_core::generate::{generate, GenerateError};
 use zebra_core::grid::Tile;
 use zebra_core::params::Params;
-use zebra_core::play::{Action, CellContent, CellId, Failure, Outcome, Play, Status};
-use zebra_core::tiles::{builtin, draw_families, Family, Name};
+use zebra_core::play::{Action, CellContent, CellId, CellView, Failure, Outcome, Play, Status};
+use zebra_core::tiles::{builtin_sets, draw_families, Family, Name};
 
 use zebra_data::{record, record_time, time_key, ClueView, GameResult, PlayerData};
+use zebra_text::Arg;
 
 use crate::art::art_view;
 use crate::clue_dock::ClueDock;
@@ -27,10 +29,11 @@ use crate::dom::{focus_id, focus_soon, is_portrait};
 use crate::feedback::Feedback;
 use crate::game;
 use crate::game::{
-    candidate_id, cell_id, cell_state, parse_id, step_cell, tile_status, Focused, Step, TileStatus,
+    candidate_id, cell_id, parse_id, reach_attr, step_cell, tile_status, Focused, Step, TileStatus,
 };
 use crate::i18n::{initial_language, I18n, Texts};
 use crate::settings::SettingsScreen;
+use crate::setup::{family_key, Planned};
 use crate::setup_screen::SetupScreen;
 use crate::sound::{self, Cue};
 use crate::storage::{self, commit, Notice};
@@ -66,6 +69,25 @@ fn lost_at(action: Action) -> Option<(usize, usize, Option<usize>)> {
             Some(usize::from(tile)),
         )),
         Action::Restore { .. } | Action::Clear { .. } => None,
+    }
+}
+
+/// The sound cue for a single move outcome, or `None` when the move stays
+/// silent (under `Quiet`, for a refusal, or when taking a move back).
+const fn move_cue(action: Action, outcome: Outcome, failure: Failure) -> Option<Cue> {
+    match outcome {
+        Outcome::Applied => {
+            let judged = matches!(action, Action::Choose { .. } | Action::Hide { .. });
+            if judged && !matches!(failure, Failure::Quiet) {
+                Some(Cue::Correct)
+            } else {
+                None
+            }
+        }
+        Outcome::Warning { .. } => Some(Cue::Wrong),
+        Outcome::Refused(_) => None,
+        Outcome::Won => Some(Cue::Win),
+        Outcome::Lost { .. } => Some(Cue::Loss),
     }
 }
 
@@ -116,14 +138,10 @@ fn setup(enabled: &[String]) -> Result<Setup, String> {
         }
         format!("{e:?}")
     })?;
-    let key = config
-        .seed
-        .iter()
-        .take(8)
-        .fold(0u64, |acc, &b| (acc << 8) | u64::from(b));
-    let sets = builtin();
+    let key = family_key(&config.seed);
+    let sets = builtin_sets();
     let ids: Vec<&str> = enabled.iter().map(String::as_str).collect();
-    let families = draw_families(&sets, &ids, config.categories, key)
+    let families = draw_families(sets, &ids, config.categories, key)
         .map_err(|e| format!("{e:?}"))?
         .into_iter()
         .map(|f| f.family.clone())
@@ -135,11 +153,30 @@ fn setup(enabled: &[String]) -> Result<Setup, String> {
     })
 }
 
+/// Which main view sits behind the settings, data, and help overlays.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Page {
+    Setup,
+    Game(u32),
+    Error(u32),
+}
+
+fn query_wants_help(query: &str) -> bool {
+    query
+        .trim_start_matches('?')
+        .split('&')
+        .any(|p| p == "help=1")
+}
+
 /// The whole page: a puzzle, or the reason one could not start.
 #[component]
 #[allow(
     clippy::must_use_candidate,
     reason = "the component macro generates this signature"
+)]
+#[allow(
+    clippy::too_many_lines,
+    reason = "wires initial route, popstate, and in-app start transition"
 )]
 pub fn App() -> impl IntoView {
     let query = web_sys::window()
@@ -168,28 +205,95 @@ pub fn App() -> impl IntoView {
     let i18n = I18n::new(texts, lang, turned);
     apply_to_document(i18n, data);
     let open = RwSignal::new(None::<Topic>);
-    let wants_help = query
-        .trim_start_matches('?')
-        .split('&')
-        .any(|p| p == "help=1");
+    let wants_help = query_wants_help(&query);
     let screen = RwSignal::new(if wants_help {
         Screen::Help
     } else {
         Screen::Play
     });
-    // The puzzle (or the form that starts one) stays mounted behind the settings
-    // and help pages, so coming back finds it as it was.
-    let page = if wants_help || query.trim_start_matches('?').is_empty() {
-        view! { <SetupScreen i18n data notice help=open /> }.into_any()
+    let (initial_page, initial_pending) = if wants_help || query.trim_start_matches('?').is_empty()
+    {
+        (Page::Setup, None)
     } else {
         match setup(&enabled) {
-            Ok(setup) => view! { <Game setup i18n data notice open screen /> }.into_any(),
-            Err(e) => view! { <p role="alert">{e}</p> }.into_any(),
+            Ok(s) => (Page::Game(1), Some(Ok(s))),
+            Err(e) => (Page::Error(1), Some(Err(e))),
+        }
+    };
+    let page = RwSignal::new(initial_page);
+    let pending = StoredValue::new(initial_pending);
+    let next_gen = StoredValue::new(1u32);
+    let bump = move || {
+        let n = next_gen.get_value().wrapping_add(1);
+        next_gen.set_value(n);
+        n
+    };
+    let on_start = Callback::new(move |planned: Planned| {
+        let setup = Setup {
+            play: Play::new(planned.puzzle, planned.config.failure),
+            config: planned.config,
+            families: planned.families,
+        };
+        pending.set_value(Some(Ok(setup)));
+        screen.set(Screen::Play);
+        page.set(Page::Game(bump()));
+    });
+    // Handle browser back/forward after pushState transitions.
+    if let Some(window) = web_sys::window() {
+        let on_popstate = Closure::<dyn FnMut(web_sys::Event)>::new(move |_: web_sys::Event| {
+            let search = web_sys::window()
+                .and_then(|w| w.location().search().ok())
+                .unwrap_or_default();
+            let help = query_wants_help(&search);
+            if help || search.trim_start_matches('?').is_empty() {
+                pending.set_value(None);
+                page.set(Page::Setup);
+                screen.set(if help { Screen::Help } else { Screen::Play });
+            } else {
+                let enabled = data.with_untracked(|d| d.tile_sets.enabled.clone());
+                match setup(&enabled) {
+                    Ok(s) => {
+                        pending.set_value(Some(Ok(s)));
+                        screen.set(Screen::Play);
+                        page.set(Page::Game(bump()));
+                    }
+                    Err(e) => {
+                        pending.set_value(Some(Err(e)));
+                        screen.set(Screen::Play);
+                        page.set(Page::Error(bump()));
+                    }
+                }
+            }
+        });
+        if let Err(e) = window
+            .add_event_listener_with_callback("popstate", on_popstate.as_ref().unchecked_ref())
+        {
+            tracing::warn!(error = ?e, "could not listen for browser history navigation");
+        }
+        // The listener lives as long as the page.
+        on_popstate.forget();
+    }
+    // The puzzle (or the form that starts one) stays mounted behind the settings
+    // and help pages, so coming back finds it as it was.
+    let content = move || match page.get() {
+        Page::Setup => view! { <SetupScreen i18n data notice help=open on_start /> }.into_any(),
+        Page::Game(_) => match pending.try_update_value(Option::take).flatten() {
+            Some(Ok(setup)) => view! { <Game setup i18n data notice open screen /> }.into_any(),
+            Some(Err(e)) => view! { <p role="alert">{e}</p> }.into_any(),
+            None => view! { <SetupScreen i18n data notice help=open on_start /> }.into_any(),
+        },
+        Page::Error(_) => {
+            let msg = pending
+                .try_update_value(Option::take)
+                .flatten()
+                .and_then(Result::err)
+                .unwrap_or_default();
+            view! { <p role="alert">{msg}</p> }.into_any()
         }
     };
     view! {
         <TopBar i18n screen />
-        <div hidden=move || screen.get() != Screen::Play>{page}</div>
+        <div hidden=move || screen.get() != Screen::Play>{content}</div>
         <Show when=move || screen.get() == Screen::Settings>
             <SettingsScreen i18n data notice screen />
         </Show>
@@ -203,6 +307,40 @@ pub fn App() -> impl IntoView {
         <Feedback i18n />
     }
     .into_any()
+}
+
+/// Compact `Copy` summary of one cell's state so per-cell memos avoid cloning
+/// `CellView` (`Vec<u8>`) and skip DOM updates on unchanged cells.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CellSummary {
+    Given(u8),
+    Answered(u8),
+    Open(u8),
+}
+
+impl CellSummary {
+    fn of(cv: &CellView) -> Self {
+        match &cv.content {
+            CellContent::Given(t) => Self::Given(*t),
+            CellContent::Answered(t) => Self::Answered(*t),
+            CellContent::Open(open) => Self::Open(small(open.len())),
+        }
+    }
+
+    const fn state(self) -> &'static str {
+        match self {
+            Self::Given(_) => "given",
+            Self::Answered(_) => "answered",
+            Self::Open(_) => "open",
+        }
+    }
+
+    fn answer(self) -> Option<usize> {
+        match self {
+            Self::Given(t) | Self::Answered(t) => Some(usize::from(t)),
+            Self::Open(_) => None,
+        }
+    }
 }
 
 /// What the popover is open for.
@@ -306,13 +444,6 @@ fn Game(
         move || steps.with_value(|s| !s.is_empty()),
         Memo::new(move |_| on_screen.get() && view.with(|v| v.status == Status::InProgress)),
     );
-    // The kind of puzzle its time is averaged with.
-    let kind_of_puzzle = StoredValue::new(time_key(
-        config.categories,
-        config.positions,
-        config.open,
-        config.failure,
-    ));
     // A finished puzzle is recorded once. Abandoning records nothing.
     // A puzzle restored as finished was recorded when it finished.
     let recorded = StoredValue::new(finished_on_load);
@@ -329,18 +460,35 @@ fn Game(
         } else {
             GameResult::Loss
         };
-        let next = record(
+        let next = match record(
             &data.get_untracked(),
             config.categories,
             config.positions,
             config.failure,
             result,
-        );
+        ) {
+            Ok(next) => next,
+            Err(e) => {
+                tracing::error!(error = ?e, "finished puzzle could not be recorded");
+                return;
+            }
+        };
         // Only a solved puzzle has a time worth averaging: a loss can come at once.
         let next = match (status, elapsed.get_untracked()) {
-            (Status::Won, Some(seconds)) => {
-                kind_of_puzzle.with_value(|key| record_time(&next, key, seconds))
-            }
+            (Status::Won, Some(seconds)) => match record_time(
+                &next,
+                config.categories,
+                config.positions,
+                config.open,
+                config.failure,
+                seconds,
+            ) {
+                Ok(timed) => timed,
+                Err(e) => {
+                    tracing::error!(error = ?e, "play time could not be recorded");
+                    next
+                }
+            },
             _ => next,
         };
         commit(data, notice, next);
@@ -375,17 +523,17 @@ fn Game(
             popover.set(None);
         }
     });
-    let clue_table = StoredValue::new(view.with_untracked(|v| {
-        v.clues
-            .iter()
-            .map(|cv| (cv.index, cv.clue))
-            .collect::<Vec<_>>()
-    }));
-    let lit = move |test: &dyn Fn(&Clue) -> bool| {
+    // Indexed directly by clue index for O(1) lookup on highlight and undo.
+    let clue_table = StoredValue::new(
+        view.with_untracked(|v| v.clues.iter().map(|cv| cv.clue).collect::<Vec<_>>()),
+    );
+    let highlighted_clue = Memo::new(move |_| {
         highlight
             .get()
-            .is_some_and(|i| clue_table.with_value(|t| t.iter().any(|(n, c)| *n == i && test(c))))
-    };
+            .and_then(|i| clue_table.with_value(|t| t.get(i).copied()))
+    });
+    let lit_open_cell =
+        Memo::new(move |_| highlighted_clue.get().and_then(|cl| clues::open_cell(&cl)));
     let log = RwSignal::new(Vec::<(u32, String)>::new());
     let next_id = RwSignal::new(0u32);
     let positions = usize::from(config.positions);
@@ -393,8 +541,23 @@ fn Game(
     let columns = (1..=positions).find(|c| c * c >= positions).unwrap_or(1);
     let candidate_rows = positions.div_ceil(columns);
     let categories = usize::from(config.categories);
+    // One Memo per (category, tile) shared across every cell in that row so
+    // toggling a clue highlight updates only the 2-3 tiles it mentions.
+    let lit_tile: Vec<Vec<Memo<bool>>> = (0..categories)
+        .map(|r| {
+            (0..positions)
+                .map(|t| {
+                    Memo::new(move |_| {
+                        highlighted_clue
+                            .get()
+                            .is_some_and(|cl| clues::mentions(&cl, small(r), small(t)))
+                    })
+                })
+                .collect()
+        })
+        .collect();
 
-    let say = move |id: &str, args: &[(&str, &str)]| i18n.say(id, args);
+    let say = move |id: &str, args: &[(&str, Arg<'_>)]| i18n.say(id, args);
     let tile_name = move |r: usize, t: usize| -> String {
         families.with_value(|f| {
             f.get(r)
@@ -445,31 +608,37 @@ fn Game(
                 &[
                     (
                         "tile",
-                        &tile_name(usize::from(cell.category), usize::from(tile)),
+                        Arg::from(tile_name(usize::from(cell.category), usize::from(tile))),
                     ),
-                    ("family", &family_label(usize::from(cell.category))),
-                    ("position", &(cell.position + 1).to_string()),
+                    (
+                        "family",
+                        Arg::from(family_label(usize::from(cell.category))),
+                    ),
+                    ("position", Arg::from(cell.position + 1)),
                 ],
             ),
             Action::Hide { cell, tile } => say(
                 "announce-hidden",
                 &[(
                     "tile",
-                    &tile_name(usize::from(cell.category), usize::from(tile)),
+                    Arg::from(tile_name(usize::from(cell.category), usize::from(tile))),
                 )],
             ),
             Action::Restore { cell, tile } => say(
                 "announce-restored",
                 &[(
                     "tile",
-                    &tile_name(usize::from(cell.category), usize::from(tile)),
+                    Arg::from(tile_name(usize::from(cell.category), usize::from(tile))),
                 )],
             ),
             Action::Clear { cell } => say(
                 "announce-cleared",
                 &[
-                    ("family", &family_label(usize::from(cell.category))),
-                    ("position", &(cell.position + 1).to_string()),
+                    (
+                        "family",
+                        Arg::from(family_label(usize::from(cell.category))),
+                    ),
+                    ("position", Arg::from(cell.position + 1)),
                 ],
             ),
         }
@@ -509,9 +678,8 @@ fn Game(
             Step::Move(action) => describe(action),
             Step::Clue { index, hidden } => {
                 let sentence = clue_table.with_value(|t| {
-                    t.iter()
-                        .find(|(n, _)| *n == usize::from(index))
-                        .map(|(_, clue)| clue_sentence(clue))
+                    t.get(usize::from(index))
+                        .map(clue_sentence)
                         .unwrap_or_default()
                 });
                 let id = if hidden {
@@ -519,7 +687,7 @@ fn Game(
                 } else {
                     "announce-clue-shown"
                 };
-                say(id, &[("clue", &sentence)])
+                say(id, &[("clue", Arg::from(&sentence))])
             }
         }
     };
@@ -564,12 +732,15 @@ fn Game(
         clue_pop.set(None);
         // Shown as well as announced: what changed can be anywhere on the page.
         show(
-            say("announce-undone", &[("what", &describe_step(own))]),
+            say(
+                "announce-undone",
+                &[("what", Arg::from(describe_step(own)))],
+            ),
             false,
         );
     };
 
-    let apply_one = move |action: Action, auto: bool| -> Outcome {
+    let apply_one = move |action: Action, auto: bool| -> (Outcome, Option<Cue>) {
         let (next, outcome) = play.get_untracked().step(action);
         play.set(next);
         if matches!(
@@ -590,15 +761,8 @@ fn Game(
                 } else {
                     announce(describe(action));
                 }
-                // Under Quiet nothing marks a single move, or it would say
-                // whether the move was right.
-                let judged = matches!(action, Action::Choose { .. } | Action::Hide { .. });
-                if judged && config.failure != Failure::Quiet {
-                    cue(Cue::Correct);
-                }
             }
             Outcome::Warning { broken: clue } => {
-                cue(Cue::Wrong);
                 warned.set(true);
                 broken.set(clue);
                 // Generic on purpose: naming the clue would give the answer away. The
@@ -607,12 +771,10 @@ fn Game(
             }
             Outcome::Refused(_) => show(say("announce-refused", &[]), false),
             Outcome::Won => {
-                cue(Cue::Win);
                 broken.set(None);
                 show(say("won", &[]), false);
             }
             Outcome::Lost { broken: clue } => {
-                cue(Cue::Loss);
                 failed.set(lost_at(action));
                 let text = if clue.is_some() {
                     say("lost", &[])
@@ -624,7 +786,7 @@ fn Game(
                 announce(text);
             }
         }
-        outcome
+        (outcome, move_cue(action, outcome, config.failure))
     };
 
     // A move can leave a cell with one candidate; that cell is then answered,
@@ -634,30 +796,43 @@ fn Game(
     // and answering the cell again at once would undo the reset.
     let apply = move |action: Action| {
         undone.set(Vec::new());
-        let mut outcome = apply_one(action, false);
-        if matches!(action, Action::Clear { .. } | Action::Restore { .. }) {
-            return;
-        }
-        let cells = view.with_untracked(|v| v.cells.iter().map(Vec::len).sum::<usize>());
-        for _ in 0..cells {
-            if outcome != Outcome::Applied {
-                break;
+        let (mut outcome, mut chosen_cue) = apply_one(action, false);
+        if !matches!(action, Action::Clear { .. } | Action::Restore { .. }) {
+            let cells = view.with_untracked(|v| v.cells.iter().map(Vec::len).sum::<usize>());
+            for _ in 0..cells {
+                if outcome != Outcome::Applied {
+                    break;
+                }
+                let Some(next) = play.get_untracked().forced() else {
+                    break;
+                };
+                let (next_outcome, next_cue) = apply_one(next, true);
+                outcome = next_outcome;
+                chosen_cue = sound::prefer(chosen_cue, next_cue);
             }
-            let Some(next) = play.get_untracked().forced() else {
-                break;
-            };
-            outcome = apply_one(next, true);
+        }
+        // Play at most one cue per player action so forced-move cascades do
+        // not stack oscillators or overlap Correct with Win/Loss.
+        if let Some(which) = chosen_cue {
+            cue(which);
         }
     };
 
-    let cell_at =
-        move |r: usize, c: usize| view.with(|v| v.cells.get(r).and_then(|row| row.get(c)).cloned());
+    let with_cell_untracked = move |r: usize, c: usize, f: &dyn Fn(&CellView) -> bool| {
+        view.with_untracked(|v| v.cells.get(r).and_then(|row| row.get(c)).is_some_and(f))
+    };
 
     let open_popover = move |r: usize, c: usize, t: Option<usize>| {
-        if let (Some(cv), Some(t)) = (cell_at(r, c), t) {
-            if tile_status(&cv, u8::try_from(t).unwrap_or(u8::MAX)) == TileStatus::RuledOut {
+        if let Some(t) = t {
+            let ruled_out = with_cell_untracked(r, c, &|cv| {
+                tile_status(cv, small(t)) == TileStatus::RuledOut
+            });
+            if ruled_out {
                 show(
-                    say("candidate-ruled-out", &[("tile", &tile_name(r, t))]),
+                    say(
+                        "candidate-ruled-out",
+                        &[("tile", Arg::from(tile_name(r, t)))],
+                    ),
                     false,
                 );
                 return;
@@ -706,7 +881,7 @@ fn Game(
         view.with_untracked(|v| {
             indices
                 .iter()
-                .filter_map(|i| v.clues.iter().find(|cv| cv.index == *i))
+                .filter_map(|&i| v.clues.get(i))
                 .map(|cv| clue_sentence(&cv.clue))
                 .collect::<Vec<_>>()
                 .join(" ")
@@ -714,25 +889,30 @@ fn Game(
     };
 
     let detail = move |r: usize, c: usize| {
-        let Some(cv) = cell_at(r, c) else { return };
-        let text_out = match &cv.content {
-            CellContent::Open(open) if !open.is_empty() => say(
-                "cell-detail",
-                &[
-                    (
-                        "tiles",
-                        &open
-                            .iter()
-                            .map(|&t| tile_name(r, usize::from(t)))
-                            .collect::<Vec<_>>()
-                            .join(", "),
-                    ),
-                    ("clues", &applicable_clues(&cv.clues)),
-                ],
-            ),
-            _ => say("cell-detail-none", &[]),
-        };
-        announce(text_out);
+        let text_out = view.with_untracked(|v| {
+            let cv = v.cells.get(r).and_then(|row| row.get(c))?;
+            Some(match &cv.content {
+                CellContent::Open(open) if !open.is_empty() => say(
+                    "cell-detail",
+                    &[
+                        (
+                            "tiles",
+                            Arg::from(
+                                open.iter()
+                                    .map(|&t| tile_name(r, usize::from(t)))
+                                    .collect::<Vec<_>>()
+                                    .join(", "),
+                            ),
+                        ),
+                        ("clues", Arg::from(applicable_clues(&cv.clues))),
+                    ],
+                ),
+                _ => say("cell-detail-none", &[]),
+            })
+        });
+        if let Some(text_out) = text_out {
+            announce(text_out);
+        }
     };
 
     let on_grid_key = move |ev: web_sys::KeyboardEvent| {
@@ -751,9 +931,15 @@ fn Game(
                     }
                     "Enter" | " " => {
                         ev.prevent_default();
-                        match cell_at(r, c).map(|cv| cv.content) {
-                            Some(CellContent::Open(_)) => focus_id(&candidate_id(r, c, 0)),
-                            Some(CellContent::Answered(_)) => open_popover(r, c, None),
+                        let summary = view.with_untracked(|v| {
+                            v.cells
+                                .get(r)
+                                .and_then(|row| row.get(c))
+                                .map(CellSummary::of)
+                        });
+                        match summary {
+                            Some(CellSummary::Open(_)) => focus_id(&candidate_id(r, c, 0)),
+                            Some(CellSummary::Answered(_)) => open_popover(r, c, None),
                             _ => {}
                         }
                         return;
@@ -821,52 +1007,64 @@ fn Game(
     let say_plain = move |id: &str| say(id, &[]);
 
     let cell = move |r: usize, c: usize| {
-        let content = move || cell_at(r, c).map(|cv| cv.content);
-        let answer = move || match content() {
-            Some(CellContent::Given(t) | CellContent::Answered(t)) => Some(usize::from(t)),
-            _ => None,
-        };
-        let brief = move || match content() {
-            Some(CellContent::Given(t)) => say(
+        let summary = Memo::new(move |_| {
+            view.with(|v| {
+                v.cells
+                    .get(r)
+                    .and_then(|row| row.get(c))
+                    .map_or(CellSummary::Open(0), CellSummary::of)
+            })
+        });
+        let answer = Memo::new(move |_| summary.get().answer());
+        let hover_line = Memo::new(move |_| {
+            let h = hover.get();
+            (reach_attr(game::reach(h, r, c)), game::band(h, r, c))
+        });
+        let cell_lit = Memo::new(move |_| lit_open_cell.get() == Some((small(r), small(c))));
+        let brief = move || match summary.get() {
+            CellSummary::Given(t) => say(
                 "cell-given",
                 &[
-                    ("family", &family_label(r)),
-                    ("position", &(c + 1).to_string()),
-                    ("tile", &tile_name(r, usize::from(t))),
+                    ("family", Arg::from(family_label(r))),
+                    ("position", Arg::from(c + 1)),
+                    ("tile", Arg::from(tile_name(r, usize::from(t)))),
                 ],
             ),
-            Some(CellContent::Answered(t)) => say(
+            CellSummary::Answered(t) => say(
                 "cell-answered",
                 &[
-                    ("family", &family_label(r)),
-                    ("position", &(c + 1).to_string()),
-                    ("tile", &tile_name(r, usize::from(t))),
+                    ("family", Arg::from(family_label(r))),
+                    ("position", Arg::from(c + 1)),
+                    ("tile", Arg::from(tile_name(r, usize::from(t)))),
                 ],
             ),
-            Some(CellContent::Open(open)) => say(
+            CellSummary::Open(count) => say(
                 "cell-open",
                 &[
-                    ("family", &family_label(r)),
-                    ("position", &(c + 1).to_string()),
-                    ("count", &open.len().to_string()),
+                    ("family", Arg::from(family_label(r))),
+                    ("position", Arg::from(c + 1)),
+                    ("count", Arg::from(count)),
                 ],
             ),
-            None => String::new(),
         };
         let candidates = (0..positions)
             .map(|t| {
-                let status = move || {
-                    cell_at(r, c).map_or(TileStatus::RuledOut, |cv| {
-                        tile_status(&cv, u8::try_from(t).unwrap_or(u8::MAX))
+                let status = Memo::new(move |_| {
+                    view.with(|v| {
+                        v.cells
+                            .get(r)
+                            .and_then(|row| row.get(c))
+                            .map_or(TileStatus::RuledOut, |cv| tile_status(cv, small(t)))
                     })
-                };
+                });
+                let tile_lit = lit_tile.get(r).and_then(|row| row.get(t)).copied();
                 let label = move || {
-                    let id = match status() {
+                    let id = match status.get() {
                         TileStatus::Candidate => "candidate-open",
                         TileStatus::Hidden => "candidate-hidden",
                         TileStatus::RuledOut => "candidate-ruled-out",
                     };
-                    say(id, &[("tile", &tile_name(r, t))])
+                    say(id, &[("tile", Arg::from(tile_name(r, t)))])
                 };
                 let art = families.with_value(|f| {
                     f.get(r).and_then(|fam| fam.tiles.get(t)).map(|d| art_view(&d.art))
@@ -877,12 +1075,12 @@ fn Game(
                         id=candidate_id(r, c, t)
                         class="cand"
                         tabindex="-1"
-                        data-status=move || status().attr()
-                        data-lit=move || bool_attr(lit(&|c| clues::mentions(c, small(r), small(t))))
+                        data-status=move || status.get().attr()
+                        data-lit=move || bool_attr(tile_lit.is_some_and(|m| m.get()))
                         data-failed=move || bool_attr(failed.get() == Some((r, c, Some(t))))
                         data-undone=move || bool_attr(undone.with(|u| game::undone_at(u, r, c, Some(t))))
                         aria-label=label
-                        aria-disabled=move || if status() == TileStatus::RuledOut { "true" } else { "false" }
+                        aria-disabled=move || if status.get() == TileStatus::RuledOut { "true" } else { "false" }
                         on:click=move |_| {
                             if popover.get_untracked() == Some(Pop { r, c, t: Some(t) }) {
                                 popover.set(None);
@@ -897,7 +1095,7 @@ fn Game(
             })
             .collect_view();
         let answer_view = move || {
-            answer().map(|t| {
+            answer.get().map(|t| {
                 let art = families.with_value(|f| {
                     f.get(r)
                         .and_then(|fam| fam.tiles.get(t))
@@ -914,12 +1112,12 @@ fn Game(
                 class="cell"
                 tabindex=move || if cursor.get() == (r, c) { "0" } else { "-1" }
                 aria-label=brief
-                data-state=move || cell_at(r, c).map_or("open", |cv| cell_state(&cv))
-                data-lit=move || bool_attr(lit(&|cl| clues::open_cell(cl) == Some((small(r), small(c)))))
+                data-state=move || summary.get().state()
+                data-lit=move || bool_attr(cell_lit.get())
                 data-failed=move || bool_attr(failed.get().is_some_and(|(fr, fc, _)| fr == r && fc == c))
                 data-undone=move || bool_attr(undone.with(|u| game::undone_at(u, r, c, None)))
-                data-glow=move || game::reach(hover.get(), r, c).to_string()
-                data-band=move || game::band(hover.get(), r, c)
+                data-glow=move || hover_line.get().0
+                data-band=move || hover_line.get().1
                 on:focusin=move |_| cursor.set((r, c))
                 on:mouseenter=move |_| hover.set(Some((r, c)))
                 on:mouseleave=move |_| hover.set(None)
@@ -930,20 +1128,20 @@ fn Game(
                         .target()
                         .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
                         .is_some_and(|e| e.closest("[role=dialog]").ok().flatten().is_some());
-                    if !inside_popover && matches!(cell_at(r, c).map(|cv| cv.content), Some(CellContent::Answered(_))) {
+                    if !inside_popover && matches!(summary.get_untracked(), CellSummary::Answered(_)) {
                         open_popover(r, c, None);
                     }
                 }
             >
-                <div class="answer" hidden=move || answer().is_none()>{answer_view}</div>
-                <div class="candidates" role="group" data-cols=columns hidden=move || answer().is_some()>{candidates}</div>
+                <div class="answer" hidden=move || answer.get().is_none()>{answer_view}</div>
+                <div class="candidates" role="group" data-cols=columns hidden=move || answer.get().is_some()>{candidates}</div>
                 <Show when=move || popover_here().is_some()>
                     <div
                         role="dialog"
                         class="popover"
                         aria-label=move || {
                             popover_here()
-                                .and_then(|p| p.t.or_else(answer))
+                                .and_then(|p| p.t.or_else(|| answer.get()))
                                 .map_or_else(String::new, |t| tile_name(r, t))
                         }
                         on:keydown=move |ev: web_sys::KeyboardEvent| {
@@ -956,7 +1154,12 @@ fn Game(
                         {move || {
                             let p = popover_here()?;
                             let status = p.t.and_then(|t| {
-                                cell_at(r, c).map(|cv| tile_status(&cv, u8::try_from(t).unwrap_or(u8::MAX)))
+                                view.with(|v| {
+                                    v.cells
+                                        .get(r)
+                                        .and_then(|row| row.get(c))
+                                        .map(|cv| tile_status(cv, small(t)))
+                                })
                             });
                             let (first, second) = match (p.t, status) {
                                 (None, _) => (PopAction::Clear, "action-clear"),
@@ -967,7 +1170,7 @@ fn Game(
                             // A hidden candidate has one way out: show it again. Re-clicking it closes the popover.
                             let has_second = !matches!(first, PopAction::Restore);
                             // The tile the buttons act on, drawn first so the choice is clear.
-                            let art = p.t.or_else(answer).and_then(|t| {
+                            let art = p.t.or_else(|| answer.get()).and_then(|t| {
                                 families.with_value(|f| {
                                     f.get(r).and_then(|fam| fam.tiles.get(t)).map(|d| art_view(&d.art))
                                 })
@@ -1008,15 +1211,21 @@ fn Game(
     };
     let time_text = move || {
         let time = clock(u64::from(elapsed.get().unwrap_or(0)));
-        say("timer-value", &[("time", &time)])
+        say("timer-value", &[("time", Arg::from(&time))])
     };
     // The average waits for the win, so it is never something to race against.
+    let kind_of_puzzle = StoredValue::new(time_key(
+        config.categories,
+        config.positions,
+        config.open,
+        config.failure,
+    ));
     let average_text = move || {
         let won = view.with(|v| v.status == Status::Won);
         data.with(|d| kind_of_puzzle.with_value(|key| d.times.by_kind.get(key).copied()))
             .filter(|_| won)
             .and_then(|tally| tally.average())
-            .map(|average| say("timer-average", &[("time", &clock(average))]))
+            .map(|average| say("timer-average", &[("time", Arg::from(clock(average)))]))
     };
     let status_class = move || match view.with(|v| v.status) {
         Status::InProgress => "",
@@ -1058,5 +1267,112 @@ fn Game(
                 <clues::Panel items=clue_items mode=clue_mode used=clues_used broken highlight popup=clue_pop undone=undone_clue on_toggle=Callback::new(toggle_clue) say=say_plain open />
             </ClueDock>
         </main>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use zebra_core::play::{Action, CellId, Failure, Outcome, Refusal};
+
+    use super::move_cue;
+    use crate::sound::{self, Cue};
+
+    const CELL: CellId = CellId {
+        category: 0,
+        position: 0,
+    };
+
+    #[test]
+    fn quiet_mode_stays_silent_on_single_moves_but_sounds_on_finish() {
+        let choose = Action::Choose {
+            cell: CELL,
+            tile: 0,
+        };
+        assert_eq!(move_cue(choose, Outcome::Applied, Failure::Quiet), None);
+        assert_eq!(
+            move_cue(choose, Outcome::Won, Failure::Quiet),
+            Some(Cue::Win)
+        );
+        assert_eq!(
+            move_cue(choose, Outcome::Lost { broken: None }, Failure::Quiet),
+            Some(Cue::Loss)
+        );
+    }
+
+    #[test]
+    fn clear_restore_and_refusal_are_silent() {
+        assert_eq!(
+            move_cue(
+                Action::Clear { cell: CELL },
+                Outcome::Applied,
+                Failure::WarningOnly
+            ),
+            None
+        );
+        assert_eq!(
+            move_cue(
+                Action::Restore {
+                    cell: CELL,
+                    tile: 0
+                },
+                Outcome::Applied,
+                Failure::WarningOnly
+            ),
+            None
+        );
+        assert_eq!(
+            move_cue(
+                Action::Choose {
+                    cell: CELL,
+                    tile: 0
+                },
+                Outcome::Refused(Refusal::Finished),
+                Failure::WarningOnly
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn forced_cascade_reduces_to_single_highest_priority_cue() {
+        let choose = Action::Choose {
+            cell: CELL,
+            tile: 0,
+        };
+        let mut cue = move_cue(choose, Outcome::Applied, Failure::WarningOnly);
+        cue = sound::prefer(
+            cue,
+            move_cue(choose, Outcome::Applied, Failure::WarningOnly),
+        );
+        cue = sound::prefer(cue, move_cue(choose, Outcome::Won, Failure::WarningOnly));
+        assert_eq!(cue, Some(Cue::Win));
+
+        let hide = Action::Hide {
+            cell: CELL,
+            tile: 1,
+        };
+        assert_eq!(
+            move_cue(hide, Outcome::Applied, Failure::WarningOnly),
+            Some(Cue::Correct)
+        );
+        assert_eq!(
+            move_cue(
+                hide,
+                Outcome::Warning { broken: Some(0) },
+                Failure::WarningOnly
+            ),
+            Some(Cue::Wrong)
+        );
+
+        let mut loss_cue = move_cue(choose, Outcome::Applied, Failure::LossOnFail);
+        loss_cue = sound::prefer(
+            loss_cue,
+            move_cue(
+                choose,
+                Outcome::Lost { broken: Some(0) },
+                Failure::LossOnFail,
+            ),
+        );
+        assert_eq!(loss_cue, Some(Cue::Loss));
     }
 }

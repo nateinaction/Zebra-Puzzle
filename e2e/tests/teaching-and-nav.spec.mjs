@@ -155,6 +155,13 @@ test('a feedback button at the top right opens notes that persist across reloads
   assert.ok(b.height >= 44, 'a touch-sized target');
   await page.locator('#feedback-button').click();
   await page.waitForFunction(() => document.activeElement?.id === 'feedback-notes');
+  const close = await page.locator('#feedback-close').boundingBox();
+  assert.ok(close.width >= 44 && close.height >= 44, `close is ${close.width}x${close.height}`);
+  // Tab stays inside the dialog, cycling between the notes and the close button.
+  await page.keyboard.press('Tab');
+  assert.equal(await page.evaluate(() => document.activeElement?.id), 'feedback-close');
+  await page.keyboard.press('Tab');
+  assert.equal(await page.evaluate(() => document.activeElement?.id), 'feedback-notes');
   await page.locator('#feedback-notes').fill('the clue text is too small');
   // Escape closes the dialog and gives focus back.
   await page.keyboard.press('Escape');

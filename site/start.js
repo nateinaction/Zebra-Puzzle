@@ -1,18 +1,70 @@
-// Loads the game and registers the offline service worker. Kept as its own
-// file so the page needs no inline script under its Content Security Policy.
-import init from './zebra-web.js';
+// Applies the saved theme before first paint, loads the game, and registers
+// the offline service worker. Kept as its own file so the page needs no inline
+// script under its Content Security Policy.
+(() => {
+  'use strict';
 
-init({ module_or_path: './zebra-web_bg.wasm' }).catch((error) => {
-  const message = document.createElement('p');
-  message.setAttribute('role', 'alert');
-  message.textContent = `The game could not start: ${error}`;
-  document.body.append(message);
-});
+  const root = document.documentElement;
+  // Marks that scripting is active so the initial loading message shows while
+  // WebAssembly boots, while staying hidden if JavaScript is disabled.
+  root.dataset.js = '';
 
-if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').catch(() => {
-      // Offline play is an extra: without a service worker the game still works online.
+  // Read the saved light/dark theme synchronously before body paints so reloads
+  // do not flash the OS theme while WebAssembly loads.
+  try {
+    const raw = window.localStorage.getItem('zebra.player');
+    if (raw) {
+      const doc = JSON.parse(raw);
+      const settings = doc && doc.format === 'zebra-player-data' ? doc.sections?.settings : null;
+      const theme = settings?.version === 1 ? settings.data?.theme : null;
+      if (theme === 'light' || theme === 'dark') {
+        root.dataset.theme = theme;
+      }
+    }
+  } catch {
+    // Storage may be blocked or corrupt; fall back to the OS theme until boot.
+  }
+
+  const base = document.currentScript ? document.currentScript.src : document.baseURI;
+  const moduleUrl = new URL('./zebra-web.js', base).href;
+  const wasmUrl = new URL('./zebra-web_bg.wasm', base).href;
+  const swUrl = new URL('./sw.js', base).href;
+
+  const moduleReady = import(moduleUrl);
+  const domReady =
+    document.readyState === 'loading'
+      ? new Promise((resolve) => {
+          document.addEventListener('DOMContentLoaded', resolve, { once: true });
+        })
+      : Promise.resolve();
+
+  const clearLoading = () => {
+    document.getElementById('boot-loading')?.remove();
+  };
+
+  Promise.all([moduleReady, domReady])
+    .then(([{ default: init }]) => init({ module_or_path: wasmUrl }))
+    .then(clearLoading)
+    .catch((error) => {
+      domReady.then(() => {
+        clearLoading();
+        const message = document.createElement('p');
+        message.setAttribute('role', 'alert');
+        message.textContent = `The game could not start: ${error}`;
+        document.body.append(message);
+      });
     });
-  });
-}
+
+  if ('serviceWorker' in navigator) {
+    const register = () => {
+      navigator.serviceWorker.register(swUrl).catch(() => {
+        // Offline play is an extra: without a service worker the game still works online.
+      });
+    };
+    if (document.readyState === 'complete') {
+      register();
+    } else {
+      window.addEventListener('load', register, { once: true });
+    }
+  }
+})();

@@ -8,9 +8,11 @@ use zebra_core::params::{
     recommended_open_cap, Params, ParamsError, MIN_CATEGORIES, MIN_POSITIONS,
 };
 use zebra_core::play::Failure;
-use zebra_core::tiles::{builtin, draw_families, DrawError};
+use zebra_core::puzzle::Puzzle;
+use zebra_core::tiles::{builtin_sets, draw_families, DrawError, Family};
+use zebra_text::Arg;
 
-use crate::config::seed_hex;
+use crate::config::{seed_hex, Config};
 
 /// Why the form could not start a puzzle.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -47,8 +49,8 @@ impl SetupError {
         &self,
         categories: u8,
         positions: u8,
-    ) -> (&'static str, Vec<(&'static str, String)>) {
-        let min = |n: u8| vec![("min", n.to_string())];
+    ) -> (&'static str, Vec<(&'static str, Arg<'static>)>) {
+        let min = |n: u8| vec![("min", Arg::from(n))];
         match self {
             Self::NotANumber => ("setup-error-number", vec![]),
             Self::Params(
@@ -59,18 +61,18 @@ impl SetupError {
             ) => ("setup-error-too-few-positions", min(MIN_POSITIONS)),
             Self::Params(ParamsError::Board(_)) => (
                 "setup-error-too-large",
-                vec![("max", MAX_DIMENSION.to_string())],
+                vec![("max", Arg::from(MAX_DIMENSION))],
             ),
             Self::Params(ParamsError::TooManyOpenClues) => (
                 "setup-error-too-many-open",
-                vec![("max", open_cap(categories, positions).to_string())],
+                vec![("max", Arg::from(open_cap(categories, positions)))],
             ),
             Self::Generate(GenerateError::NoPuzzleFound) => ("setup-error-no-puzzle", vec![]),
             Self::Tiles(DrawError::NotEnoughFamilies { needed, available }) => (
                 "setup-error-tiles",
                 vec![
-                    ("needed", needed.to_string()),
-                    ("available", available.to_string()),
+                    ("needed", Arg::from(*needed)),
+                    ("available", Arg::from(*available)),
                 ],
             ),
             Self::Params(_) | Self::Generate(GenerateError::Unverified(_)) => {
@@ -82,6 +84,72 @@ impl SetupError {
 
 fn number(text: &str) -> Result<u8, SetupError> {
     text.trim().parse().map_err(|_| SetupError::NotANumber)
+}
+
+/// A validated, generated puzzle ready to play, together with the query string
+/// that reproduces it.
+#[derive(Clone, Debug)]
+pub struct Planned {
+    /// The query string (`?c=...&p=...&o=...&failure=...&seed=...`).
+    pub query: String,
+    /// The parsed configuration.
+    pub config: Config,
+    /// The generated puzzle.
+    pub puzzle: Puzzle,
+    /// The tile families drawn for each category.
+    pub families: Vec<Family>,
+}
+
+/// Deterministic key derived from the seed for drawing tile families.
+#[must_use]
+pub(crate) fn family_key(seed: &[u8; 32]) -> u64 {
+    seed.iter()
+        .take(8)
+        .fold(0u64, |acc, &b| (acc << 8) | u64::from(b))
+}
+
+/// Validates the form, draws tile families, generates the puzzle once, and
+/// returns everything needed to start playing without regenerating on reload.
+///
+/// # Errors
+/// Returns a [`SetupError`] for a field that is not a number, settings the
+/// core refuses, too few enabled tile sets, or settings for which no puzzle
+/// exists.
+pub fn build(
+    categories: &str,
+    positions: &str,
+    open: &str,
+    failure: Failure,
+    enabled: &[String],
+    seed: [u8; 32],
+) -> Result<Planned, SetupError> {
+    let (c, p, o) = (number(categories)?, number(positions)?, number(open)?);
+    let params = Params::new(c, p, o, seed).map_err(SetupError::Params)?;
+    let ids: Vec<&str> = enabled.iter().map(String::as_str).collect();
+    let families = draw_families(builtin_sets(), &ids, c, family_key(&seed))
+        .map_err(SetupError::Tiles)?
+        .into_iter()
+        .map(|f| f.family.clone())
+        .collect();
+    let puzzle = generate(&params).map_err(SetupError::Generate)?;
+    let query = format!(
+        "?c={c}&p={p}&o={o}&failure={}&seed={}",
+        failure.token(),
+        seed_hex(&seed)
+    );
+    let config = Config {
+        categories: c,
+        positions: p,
+        open: o,
+        failure,
+        seed,
+    };
+    Ok(Planned {
+        query,
+        config,
+        puzzle,
+        families,
+    })
 }
 
 /// Turns the form into the address query for a puzzle, after proving that a
@@ -99,16 +167,7 @@ pub fn plan(
     enabled: &[String],
     seed: [u8; 32],
 ) -> Result<String, SetupError> {
-    let (c, p, o) = (number(categories)?, number(positions)?, number(open)?);
-    let params = Params::new(c, p, o, seed).map_err(SetupError::Params)?;
-    let ids: Vec<&str> = enabled.iter().map(String::as_str).collect();
-    draw_families(&builtin(), &ids, c, 0).map_err(SetupError::Tiles)?;
-    generate(&params).map_err(SetupError::Generate)?;
-    Ok(format!(
-        "?c={c}&p={p}&o={o}&failure={}&seed={}",
-        failure.token(),
-        seed_hex(&seed)
-    ))
+    build(categories, positions, open, failure, enabled, seed).map(|p| p.query)
 }
 
 #[cfg(test)]
@@ -117,6 +176,7 @@ mod tests {
     use crate::config::parse_query;
     use zebra_core::params::ParamsError;
     use zebra_core::play::Failure;
+    use zebra_text::Arg;
 
     fn both() -> Vec<String> {
         zebra_data::all_tile_sets()
@@ -147,14 +207,19 @@ mod tests {
 
     #[test]
     fn a_good_form_gives_an_address_that_reproduces_the_puzzle() {
+        let planned =
+            super::build("3", "4", "1", Failure::LossOnFail, &both(), [9; 32]).expect("build");
         let query = plan("3", "4", "1", Failure::LossOnFail, &both(), [9; 32]).expect("plan");
+        assert_eq!(planned.query, query);
         let config = parse_query(&query, || Err("no randomness".into())).expect("config");
+        assert_eq!(planned.config, config);
         assert_eq!(
             (config.categories, config.positions, config.open),
             (3, 4, 1)
         );
         assert_eq!(config.failure, Failure::LossOnFail);
         assert_eq!(config.seed, [9; 32]);
+        assert_eq!(planned.families.len(), 3);
     }
 
     #[test]
@@ -170,7 +235,7 @@ mod tests {
         let too_many =
             plan("3", "4", "13", Failure::Quiet, &both(), [1; 32]).expect_err("too many");
         assert_eq!(too_many.message(3, 4).0, "setup-error-too-many-open");
-        assert_eq!(too_many.message(3, 4).1, vec![("max", "4".to_string())]);
+        assert_eq!(too_many.message(3, 4).1, vec![("max", Arg::from(4_u8))]);
         let none = plan("3", "4", "12", Failure::Quiet, &both(), [1; 32]).expect_err("no puzzle");
         assert_eq!(none.message(3, 4).0, "setup-error-no-puzzle");
         let large = plan("9", "4", "0", Failure::Quiet, &both(), [1; 32]).expect_err("large");

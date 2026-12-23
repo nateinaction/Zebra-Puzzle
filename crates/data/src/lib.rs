@@ -8,7 +8,7 @@
 //! Not stored, by design: games in progress and the seeds of past games.
 //! Nothing here goes into a puzzle's parameters.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use zebra_core::grid::MAX_DIMENSION;
@@ -97,9 +97,9 @@ pub struct TileSets {
 /// The identifiers of every built-in tile set: what a new player has enabled.
 #[must_use]
 pub fn all_tile_sets() -> Vec<String> {
-    zebra_core::tiles::builtin()
-        .into_iter()
-        .map(|s| s.id)
+    zebra_core::tiles::builtin_ids()
+        .iter()
+        .map(|&id| id.to_string())
         .collect()
 }
 
@@ -110,9 +110,9 @@ fn migrate_tile_sets(enabled: Vec<String>) -> Vec<String> {
         return enabled;
     }
     let mut next: Vec<String> = enabled.into_iter().filter(|id| id != "emoji").collect();
-    for id in all_tile_sets() {
-        if id != "shapes" && !next.contains(&id) {
-            next.push(id);
+    for &id in zebra_core::tiles::builtin_ids() {
+        if id != "shapes" && !next.iter().any(|e| e == id) {
+            next.push(id.to_string());
         }
     }
     next
@@ -301,28 +301,60 @@ fn version_ok(section: &'static str, found: u8) -> Result<(), DataError> {
     }
 }
 
-fn size_key_ok(key: &str) -> bool {
-    let Some((c, p)) = key.split_once('x') else {
-        return false;
-    };
-    matches!(
-        (c.parse::<u8>(), p.parse::<u8>()),
-        (Ok(c), Ok(p)) if (MIN_CATEGORIES..=MAX_DIMENSION).contains(&c)
-            && (MIN_POSITIONS..=MAX_DIMENSION).contains(&p)
-    )
+/// Parses a canonical base-10 `u8`: ASCII digits only, no leading `+`, and no
+/// leading `0` except `"0"` itself.
+fn parse_canonical_u8(s: &str) -> Option<u8> {
+    if s.is_empty() || !s.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    if s.len() > 1 && s.starts_with('0') {
+        return None;
+    }
+    s.parse().ok()
 }
 
-/// Whether `key` reads `<size>/<open clues>/<failure>` with values in range.
+fn dimensions_ok(categories: u8, positions: u8) -> bool {
+    (MIN_CATEGORIES..=MAX_DIMENSION).contains(&categories)
+        && (MIN_POSITIONS..=MAX_DIMENSION).contains(&positions)
+}
+
+fn parse_size_key(key: &str) -> Option<(u8, u8)> {
+    let (c, p) = key.split_once('x')?;
+    let c = parse_canonical_u8(c)?;
+    let p = parse_canonical_u8(p)?;
+    dimensions_ok(c, p).then_some((c, p))
+}
+
+/// Whether `key` reads `<size>/<open clues>/<failure>` with canonical numbers
+/// and values in range for that board size.
 fn time_key_ok(key: &str) -> bool {
-    let parts: Vec<&str> = key.split('/').collect();
-    let [size, open, failure] = parts.as_slice() else {
+    let mut parts = key.split('/');
+    let (Some(size), Some(open), Some(failure), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
         return false;
     };
-    size_key_ok(size)
-        && open
-            .parse::<u8>()
-            .is_ok_and(|open| open <= MAX_DIMENSION * MAX_DIMENSION)
+    let Some((categories, positions)) = parse_size_key(size) else {
+        return false;
+    };
+    let Some(open) = parse_canonical_u8(open) else {
+        return false;
+    };
+    u16::from(open) <= u16::from(categories) * u16::from(positions)
         && Failure::from_token(failure).is_some()
+}
+
+fn validate_tile_sets_raw(enabled: &[String]) -> Result<(), DataError> {
+    let mut seen = BTreeSet::new();
+    for id in enabled {
+        if id.is_empty() {
+            return Err(DataError::Invalid("empty tile set id".to_string()));
+        }
+        if !seen.insert(id.as_str()) {
+            return Err(DataError::Invalid(format!("duplicate tile set {id:?}")));
+        }
+    }
+    Ok(())
 }
 
 fn validate(data: &PlayerData) -> Result<(), DataError> {
@@ -331,28 +363,53 @@ fn validate(data: &PlayerData) -> Result<(), DataError> {
         return bad(format!("volume {} is above 100", data.settings.volume));
     }
     for (key, &open) in &data.difficulty.open_by_size {
-        let Some((c, p)) = key.split_once('x') else {
+        let Some((c, p)) = parse_size_key(key) else {
             return bad(format!("board size {key:?}"));
         };
-        if !size_key_ok(key) {
-            return bad(format!("board size {key:?}"));
-        }
-        let cap = recommended_open_cap(c.parse().unwrap_or(0), p.parse().unwrap_or(0));
+        let cap = recommended_open_cap(c, p);
         if open > cap {
             return bad(format!("{open} given positions for {key} is above {cap}"));
         }
     }
+    let known_sets = all_tile_sets();
+    let mut seen_sets = BTreeSet::new();
+    for id in &data.tile_sets.enabled {
+        if id.is_empty() {
+            return bad("empty tile set id".to_string());
+        }
+        if !known_sets.iter().any(|k| k == id) {
+            return bad(format!("unknown tile set {id:?}"));
+        }
+        if !seen_sets.insert(id.as_str()) {
+            return bad(format!("duplicate tile set {id:?}"));
+        }
+    }
     for key in data.totals.by_kind.keys() {
         let ok = key.split_once('/').is_some_and(|(size, failure)| {
-            size_key_ok(size) && Failure::from_token(failure).is_some()
+            parse_size_key(size).is_some() && Failure::from_token(failure).is_some()
         });
         if !ok {
             return bad(format!("totals key {key:?}"));
         }
     }
-    for key in data.times.by_kind.keys() {
+    let mut seen_tips = BTreeSet::new();
+    for id in &data.tips.dismissed {
+        if id.is_empty() || id.chars().any(char::is_whitespace) {
+            return bad(format!("tip id {id:?}"));
+        }
+        if !seen_tips.insert(id.as_str()) {
+            return bad(format!("duplicate tip {id:?}"));
+        }
+    }
+    for (key, tally) in &data.times.by_kind {
         if !time_key_ok(key) {
             return bad(format!("play time key {key:?}"));
+        }
+        if tally.solved == 0 && tally.seconds > 0 {
+            return bad(format!(
+                "play time {key:?} has {} seconds with 0 solved",
+                tally.seconds
+            ));
         }
     }
     Ok(())
@@ -383,6 +440,7 @@ pub fn from_json(text: &str) -> Result<PlayerData, DataError> {
         }
         None => Times::default(),
     };
+    validate_tile_sets_raw(&s.tile_sets.data.enabled)?;
     let data = PlayerData {
         settings: s.settings.data,
         difficulty: s.difficulty.data,
@@ -469,14 +527,22 @@ pub enum GameResult {
 /// default. Only an unaided Win lowers the default (a harder next puzzle);
 /// a Loss raises it by one, up to the cap. An aided Win changes nothing.
 /// Abandoning a puzzle is simply never recorded.
-#[must_use]
+///
+/// # Errors
+/// Returns [`DataError::Invalid`] if `categories` or `positions` is outside
+/// the supported board size range.
 pub fn record(
     data: &PlayerData,
     categories: u8,
     positions: u8,
     failure: Failure,
     result: GameResult,
-) -> PlayerData {
+) -> Result<PlayerData, DataError> {
+    if !dimensions_ok(categories, positions) {
+        return Err(DataError::Invalid(format!(
+            "board size {categories}x{positions}"
+        )));
+    }
     let mut next = data.clone();
     let tally = next
         .totals
@@ -495,9 +561,9 @@ pub fn record(
         let current = default_open(data, categories, positions);
         let cap = recommended_open_cap(categories, positions);
         let stepped = match result {
-            GameResult::Win { unaided: true } => Some(current.saturating_sub(1)),
+            GameResult::Win { unaided: true } => Some(current.saturating_sub(1).min(cap)),
             GameResult::Win { unaided: false } => None,
-            GameResult::Loss => Some((current + 1).min(cap)),
+            GameResult::Loss => Some(current.saturating_add(1).min(cap)),
         };
         if let Some(open) = stepped {
             next.difficulty
@@ -505,7 +571,7 @@ pub fn record(
                 .insert(size_key(categories, positions), open);
         }
     }
-    next
+    Ok(next)
 }
 
 /// The key play times are kept under for one kind of puzzle.
@@ -520,15 +586,36 @@ pub fn time_key(categories: u8, positions: u8, open: u8, failure: Failure) -> St
 
 /// Adds a solved puzzle's time to its kind. With the timer off nothing is
 /// recorded.
-#[must_use]
-pub fn record_time(data: &PlayerData, key: &str, seconds: u32) -> PlayerData {
+///
+/// # Errors
+/// Returns [`DataError::Invalid`] if the board size is out of range or `open`
+/// exceeds the board's cell count.
+pub fn record_time(
+    data: &PlayerData,
+    categories: u8,
+    positions: u8,
+    open: u8,
+    failure: Failure,
+    seconds: u32,
+) -> Result<PlayerData, DataError> {
+    if !dimensions_ok(categories, positions) {
+        return Err(DataError::Invalid(format!(
+            "board size {categories}x{positions}"
+        )));
+    }
+    if u16::from(open) > u16::from(categories) * u16::from(positions) {
+        return Err(DataError::Invalid(format!(
+            "{open} open clues for {categories}x{positions}"
+        )));
+    }
     let mut next = data.clone();
     if data.times.enabled {
-        let tally = next.times.by_kind.entry(key.to_string()).or_default();
+        let key = time_key(categories, positions, open, failure);
+        let tally = next.times.by_kind.entry(key).or_default();
         tally.solved = tally.solved.saturating_add(1);
         tally.seconds = tally.seconds.saturating_add(u64::from(seconds));
     }
-    next
+    Ok(next)
 }
 
 #[cfg(test)]
@@ -552,7 +639,8 @@ mod tests {
             5,
             Failure::Quiet,
             GameResult::Win { unaided: true },
-        );
+        )
+        .expect("valid");
         assert_eq!(from_json(&to_json(&played).expect("json")), Ok(played));
     }
 
@@ -568,7 +656,8 @@ mod tests {
             5,
             Failure::WarningOnly,
             GameResult::Win { unaided: false },
-        );
+        )
+        .expect("valid");
         assert_eq!(default_open(&aided, 4, 5), base);
         let unaided = record(
             &start,
@@ -576,7 +665,8 @@ mod tests {
             5,
             Failure::WarningOnly,
             GameResult::Win { unaided: true },
-        );
+        )
+        .expect("valid");
         assert_eq!(default_open(&unaided, 4, 5), base - 1);
     }
 
@@ -585,7 +675,7 @@ mod tests {
     fn a_loss_raises_the_default_up_to_the_cap() {
         let mut data = PlayerData::default();
         for _ in 0..20 {
-            data = record(&data, 4, 5, Failure::LossOnFail, GameResult::Loss);
+            data = record(&data, 4, 5, Failure::LossOnFail, GameResult::Loss).expect("valid");
         }
         assert_eq!(default_open(&data, 4, 5), 7);
         assert_eq!(
@@ -608,11 +698,12 @@ mod tests {
                 4,
                 Failure::Quiet,
                 GameResult::Win { unaided: true },
-            );
+            )
+            .expect("valid");
         }
         assert_eq!(default_open(&data, 3, 4), 0);
         data.difficulty.frozen = true;
-        let after = record(&data, 3, 4, Failure::Quiet, GameResult::Loss);
+        let after = record(&data, 3, 4, Failure::Quiet, GameResult::Loss).expect("valid");
         assert_eq!(default_open(&after, 3, 4), 0);
         assert_eq!(after.totals.by_kind["3x4/quiet"].losses, 1);
     }
@@ -627,15 +718,17 @@ mod tests {
             5,
             Failure::WarningOnly,
             GameResult::Win { unaided: false },
-        );
+        )
+        .expect("valid");
         data = record(
             &data,
             4,
             5,
             Failure::Quiet,
             GameResult::Win { unaided: true },
-        );
-        data = record(&data, 3, 4, Failure::Quiet, GameResult::Loss);
+        )
+        .expect("valid");
+        data = record(&data, 3, 4, Failure::Quiet, GameResult::Loss).expect("valid");
         assert_eq!(data.totals.by_kind.len(), 3);
         let p = preview(&data);
         assert_eq!((p.wins, p.losses), (2, 1));
@@ -692,7 +785,7 @@ mod tests {
             assert!(!on(&fresh), "{name} is on by default");
         }
         // Off means not computed: nothing is recorded and nothing is written out.
-        let played = record_time(&fresh, "4x5/3/warning", 90);
+        let played = record_time(&fresh, 4, 5, 3, Failure::WarningOnly, 90).expect("valid");
         assert_eq!(played, fresh);
         assert!(!json().contains("times"));
     }
@@ -705,8 +798,8 @@ mod tests {
         let easy = time_key(4, 5, 3, Failure::WarningOnly);
         let hard = time_key(4, 5, 1, Failure::WarningOnly);
         assert_eq!(easy, "4x5/3/warning");
-        for (key, seconds) in [(&easy, 60), (&easy, 91), (&hard, 600)] {
-            data = record_time(&data, key, seconds);
+        for (open, seconds) in [(3, 60), (3, 91), (1, 600)] {
+            data = record_time(&data, 4, 5, open, Failure::WarningOnly, seconds).expect("valid");
         }
         assert_eq!(data.times.by_kind[&easy].average(), Some(75));
         assert_eq!(data.times.by_kind[&hard].average(), Some(600));
@@ -721,9 +814,19 @@ mod tests {
         for key in [
             "4x5/warning",
             "4x5/300/warning",
+            "3x4/13/warning",
+            "3x4/64/warning",
+            "4x5/21/warning",
             "1x5/3/loss",
             "4x5/3/nope",
             "4x5/3/loss/x",
+            "+4x5/3/warning",
+            "04x5/3/warning",
+            "4x05/3/warning",
+            "4x5/+3/warning",
+            "4x5/+03/warning",
+            "4x5/03/warning",
+            "4x5/00/warning",
         ] {
             let mut data = PlayerData::default();
             data.times.by_kind.insert(key.into(), TimeTally::default());
@@ -733,6 +836,147 @@ mod tests {
                 "{key}"
             );
         }
+        // Boundary valid open counts (0 and full cell count) still import.
+        for key in ["3x4/0/warning", "3x4/12/warning", "8x8/64/quiet"] {
+            let mut data = PlayerData::default();
+            data.times.by_kind.insert(
+                key.into(),
+                TimeTally {
+                    solved: 1,
+                    seconds: 0,
+                },
+            );
+            let text = to_json(&data).expect("json");
+            assert!(from_json(&text).is_ok(), "{key}");
+        }
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn import_refuses_non_canonical_size_and_totals_keys() {
+        for size in ["+4x5", "4x+5", "04x5", "4x05", "+4x05", "4x5 ", " 4x5"] {
+            let mut data = PlayerData::default();
+            data.difficulty.open_by_size.insert(size.into(), 1);
+            let text = to_json(&data).expect("json");
+            assert!(
+                matches!(from_json(&text), Err(DataError::Invalid(_))),
+                "difficulty {size:?}"
+            );
+
+            let mut data = PlayerData::default();
+            data.totals
+                .by_kind
+                .insert(format!("{size}/warning"), Tally::default());
+            let text = to_json(&data).expect("json");
+            assert!(
+                matches!(from_json(&text), Err(DataError::Invalid(_))),
+                "totals {size:?}"
+            );
+        }
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn import_validates_tile_sets_tips_and_time_tallies() {
+        // Tile sets: empty id, unknown id, duplicates (including legacy emoji).
+        for bad_sets in [
+            vec![""],
+            vec!["not-a-real-set"],
+            vec!["shapes", "shapes"],
+            vec!["emoji", "emoji"],
+            vec!["emoji", "not-a-real-set"],
+        ] {
+            let mut data = PlayerData::default();
+            data.tile_sets.enabled = bad_sets.into_iter().map(str::to_string).collect();
+            let text = to_json(&data).expect("json");
+            assert!(matches!(from_json(&text), Err(DataError::Invalid(_))));
+        }
+        // Empty enabled list is valid (player turned all sets off).
+        let mut none_enabled = PlayerData::default();
+        none_enabled.tile_sets.enabled.clear();
+        assert!(from_json(&to_json(&none_enabled).expect("json")).is_ok());
+
+        // Tips: empty, whitespace-only, embedded whitespace, duplicates.
+        for bad_tips in [
+            vec![""],
+            vec!["   "],
+            vec!["\t"],
+            vec![" first-board"],
+            vec!["first board"],
+            vec!["first-board", "first-board"],
+        ] {
+            let mut data = PlayerData::default();
+            data.tips.dismissed = bad_tips.into_iter().map(str::to_string).collect();
+            let text = to_json(&data).expect("json");
+            assert!(matches!(from_json(&text), Err(DataError::Invalid(_))));
+        }
+        let mut good_tips = PlayerData::default();
+        good_tips.tips.dismissed = vec!["first-board".into(), "first-warning".into()];
+        assert!(from_json(&to_json(&good_tips).expect("json")).is_ok());
+
+        // TimeTally: nonzero seconds with zero solved is impossible.
+        let mut data = PlayerData::default();
+        data.times.enabled = true;
+        data.times.by_kind.insert(
+            "4x5/3/warning".into(),
+            TimeTally {
+                solved: 0,
+                seconds: 1,
+            },
+        );
+        let text = to_json(&data).expect("json");
+        assert!(matches!(from_json(&text), Err(DataError::Invalid(_))));
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn record_and_record_time_reject_out_of_range_inputs_and_saturate() {
+        let mut data = PlayerData::default();
+        data.times.enabled = true;
+
+        for (c, p) in [(0, 4), (2, 4), (3, 3), (9, 4), (4, 9), (255, 255)] {
+            assert!(
+                matches!(
+                    record(&data, c, p, Failure::Quiet, GameResult::Loss),
+                    Err(DataError::Invalid(_))
+                ),
+                "record {c}x{p}"
+            );
+            assert!(
+                matches!(
+                    record_time(&data, c, p, 0, Failure::Quiet, 10),
+                    Err(DataError::Invalid(_))
+                ),
+                "record_time {c}x{p}"
+            );
+        }
+
+        // Open count above categories * positions is refused even when timer is off.
+        let off = PlayerData::default();
+        assert!(matches!(
+            record_time(&off, 3, 4, 13, Failure::WarningOnly, 10),
+            Err(DataError::Invalid(_))
+        ));
+        assert!(matches!(
+            record_time(&data, 3, 4, 13, Failure::WarningOnly, 10),
+            Err(DataError::Invalid(_))
+        ));
+        assert!(record_time(&data, 3, 4, 12, Failure::WarningOnly, 10).is_ok());
+
+        // A crafted u8::MAX stored open count never overflows on Loss or stays above cap.
+        let mut maxed = PlayerData::default();
+        maxed.difficulty.open_by_size.insert("4x5".into(), u8::MAX);
+        let after_loss = record(&maxed, 4, 5, Failure::Quiet, GameResult::Loss).expect("valid");
+        assert_eq!(default_open(&after_loss, 4, 5), 7);
+        let after_win = record(
+            &maxed,
+            4,
+            5,
+            Failure::Quiet,
+            GameResult::Win { unaided: true },
+        )
+        .expect("valid");
+        assert_eq!(default_open(&after_win, 4, 5), 7);
     }
 
     #[test]

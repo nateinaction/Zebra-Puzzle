@@ -4,6 +4,8 @@
 //! tile set is a list of tile families; each category on a board is drawn
 //! from one family, and no two categories share a family.
 
+use std::sync::OnceLock;
+
 use crate::language::Language;
 use crate::tile_data;
 
@@ -166,8 +168,10 @@ pub struct TileSet {
 pub enum TileSetError {
     /// The set names a schema version this build does not know.
     UnknownVersion(u8),
-    /// The set or a family has an empty identifier.
+    /// The set or a family has an empty or blank identifier.
     EmptyId,
+    /// The set contains no families.
+    NoFamilies,
     /// Two families in the set share an identifier.
     DuplicateFamily(String),
     /// A family has fewer than [`MIN_FAMILY_SIZE`] tiles.
@@ -178,8 +182,27 @@ pub enum TileSetError {
     DuplicateEmoji(String),
     /// Two tiles in a family have the same shape.
     DuplicateShape(String),
-    /// A tile has an empty name or an empty emoji.
+    /// Two tiles in a family share a name in the same language.
+    DuplicateName {
+        /// The family with the repeated name.
+        family: String,
+        /// The language in which the name is repeated.
+        language: Language,
+    },
+    /// A tile has an empty or blank name, form or emoji.
     EmptyText(String),
+}
+
+fn name_text_ok(name: &Name) -> bool {
+    [
+        name.text.as_str(),
+        name.forms.nominative.as_str(),
+        name.forms.genitive.as_str(),
+        name.forms.dative.as_str(),
+        name.forms.instrumental.as_str(),
+    ]
+    .into_iter()
+    .all(|s| !s.trim().is_empty())
 }
 
 impl TileSet {
@@ -191,11 +214,14 @@ impl TileSet {
         if self.version != SCHEMA_VERSION {
             return Err(TileSetError::UnknownVersion(self.version));
         }
-        if self.id.is_empty() {
+        if self.id.trim().is_empty() {
             return Err(TileSetError::EmptyId);
         }
+        if self.families.is_empty() {
+            return Err(TileSetError::NoFamilies);
+        }
         for (i, family) in self.families.iter().enumerate() {
-            if family.id.is_empty() {
+            if family.id.trim().is_empty() {
                 return Err(TileSetError::EmptyId);
             }
             if self.families.iter().skip(i + 1).any(|f| f.id == family.id) {
@@ -220,13 +246,13 @@ impl Family {
         for (i, tile) in self.tiles.iter().enumerate() {
             let names_ok = Language::ALL
                 .iter()
-                .all(|&l| !tile.names.get(l).text.is_empty());
+                .all(|&l| name_text_ok(tile.names.get(l)));
             if !names_ok {
                 return Err(TileSetError::EmptyText(self.id.clone()));
             }
             let later = self.tiles.iter().skip(i + 1);
             match &tile.art {
-                Art::Emoji(e) if e.is_empty() => {
+                Art::Emoji(e) if e.trim().is_empty() => {
                     return Err(TileSetError::EmptyText(self.id.clone()));
                 }
                 Art::Emoji(e) => {
@@ -241,6 +267,22 @@ impl Family {
                     {
                         return Err(TileSetError::DuplicateShape(self.id.clone()));
                     }
+                }
+            }
+        }
+        for language in Language::ALL {
+            for (i, tile) in self.tiles.iter().enumerate() {
+                let text = tile.names.get(language).text.as_str();
+                if self
+                    .tiles
+                    .iter()
+                    .skip(i + 1)
+                    .any(|other| other.names.get(language).text == text)
+                {
+                    return Err(TileSetError::DuplicateName {
+                        family: self.id.clone(),
+                        language,
+                    });
                 }
             }
         }
@@ -282,8 +324,18 @@ fn overlaps(a: &Family, b: &Family) -> bool {
         .any(|t| matches!(&t.art, Art::Emoji(_)) && b.tiles.iter().any(|u| u.art == t.art))
 }
 
+fn clashes(clash: &[Vec<bool>], chosen: &[usize], candidate: usize) -> bool {
+    chosen.iter().any(|&c| {
+        clash
+            .get(c)
+            .and_then(|row| row.get(candidate))
+            .copied()
+            .unwrap_or(true)
+    })
+}
+
 /// Chooses `needed` families that pairwise do not overlap, trying them in the
-/// order given. `best` tracks the largest board reached, for the error.
+/// order given. `best` tracks the largest partial board reached along the way.
 fn pick(
     pool: &[FamilyRef<'_>],
     clash: &[Vec<bool>],
@@ -298,17 +350,14 @@ fn pick(
         return true;
     }
     for i in from..pool.len() {
+        if chosen.len() + (pool.len() - i) < needed {
+            break;
+        }
         if *budget == 0 {
             return false;
         }
         *budget -= 1;
-        if chosen.iter().any(|&c| {
-            clash
-                .get(c)
-                .and_then(|row| row.get(i))
-                .copied()
-                .unwrap_or(true)
-        }) {
+        if clashes(clash, chosen, i) {
             continue;
         }
         chosen.push(i);
@@ -318,6 +367,41 @@ fn pick(
         chosen.pop();
     }
     false
+}
+
+/// Finds the largest pairwise-compatible subset size in `pool` (below
+/// `needed`), pruning any branch that cannot beat `best`.
+fn max_available(
+    pool: &[FamilyRef<'_>],
+    clash: &[Vec<bool>],
+    chosen: &mut Vec<usize>,
+    from: usize,
+    needed: usize,
+    budget: &mut u32,
+    best: &mut usize,
+) {
+    *best = (*best).max(chosen.len());
+    if *best + 1 >= needed {
+        return;
+    }
+    for i in from..pool.len() {
+        if chosen.len() + (pool.len() - i) <= *best {
+            break;
+        }
+        if *budget == 0 {
+            return;
+        }
+        *budget -= 1;
+        if clashes(clash, chosen, i) {
+            continue;
+        }
+        chosen.push(i);
+        max_available(pool, clash, chosen, i + 1, needed, budget, best);
+        chosen.pop();
+        if *best + 1 >= needed {
+            return;
+        }
+    }
 }
 
 /// Draws one distinct family per category from the enabled sets, none of which
@@ -372,9 +456,20 @@ pub fn draw_families<'a>(
             .filter_map(|i| pool.get(i).copied())
             .collect())
     } else {
+        chosen.clear();
+        let mut available_budget = SEARCH_BUDGET;
+        max_available(
+            &pool,
+            &clash,
+            &mut chosen,
+            0,
+            needed,
+            &mut available_budget,
+            &mut best,
+        );
         Err(DrawError::NotEnoughFamilies {
             needed,
-            available: best,
+            available: best.min(needed.saturating_sub(1)),
         })
     }
 }
@@ -388,19 +483,36 @@ fn splitmix(state: &mut u64) -> u64 {
     z ^ (z >> 31)
 }
 
+/// The identifiers of every built-in tile set, in display order, without
+/// building the full tile definitions.
+#[must_use]
+pub const fn builtin_ids() -> &'static [&'static str] {
+    tile_data::BUILTIN_IDS
+}
+
+/// The built-in tile sets, built once and cached for the lifetime of the
+/// process.
+#[must_use]
+pub fn builtin_sets() -> &'static [TileSet] {
+    static BUILTIN: OnceLock<Vec<TileSet>> = OnceLock::new();
+    BUILTIN.get_or_init(|| {
+        let mut sets = tile_data::emoji_sets();
+        sets.push(tile_data::shape_set());
+        sets
+    })
+}
+
 /// The built-in tile sets.
 #[must_use]
 pub fn builtin() -> Vec<TileSet> {
-    let mut sets = tile_data::emoji_sets();
-    sets.push(tile_data::shape_set());
-    sets
+    builtin_sets().to_vec()
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        builtin, draw_families, Art, DrawError, Family, Gender, Shape, TileSet, TileSetError,
-        MIN_FAMILY_SIZE, SCHEMA_VERSION,
+        builtin, draw_families, overlaps, Art, DrawError, Family, Gender, Shape, TileSet,
+        TileSetError, MIN_FAMILY_SIZE, SCHEMA_VERSION,
     };
     use crate::language::Language;
 
@@ -414,6 +526,14 @@ mod tests {
 
     fn shape_family() -> Family {
         shapes().families[0].clone()
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn built_in_ids_match_built_in_sets() {
+        let sets = super::builtin_sets();
+        let ids: Vec<&str> = sets.iter().map(|s| s.id.as_str()).collect();
+        assert_eq!(super::builtin_ids(), ids.as_slice());
     }
 
     #[test]
@@ -503,6 +623,63 @@ mod tests {
         assert_eq!(blue[6].names.portuguese.text, "estrela azul");
         assert_eq!(red[6].names.portuguese.text, "estrela vermelha");
         assert_eq!(red[0].names.portuguese.text, "círculo vermelho");
+        // Unused forms still carry the full colored shape name, not the bare noun.
+        assert_eq!(circle.english.forms.nominative, "red circle");
+        assert_eq!(circle.spanish.forms.nominative, "círculo rojo");
+        assert_eq!(blue[6].names.french.forms.nominative, "étoile bleue");
+        assert_eq!(red[6].names.portuguese.forms.nominative, "estrela vermelha");
+        assert_eq!(circle.german.forms.genitive, "roter Kreis");
+        assert_eq!(circle.german.forms.instrumental, "roter Kreis");
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn every_tile_honors_the_forms_contract_in_every_language() {
+        for set in builtin() {
+            for fam in &set.families {
+                for tile in &fam.tiles {
+                    for language in Language::ALL {
+                        let name = tile.names.get(language);
+                        let forms = &name.forms;
+                        for form in [
+                            &forms.nominative,
+                            &forms.genitive,
+                            &forms.dative,
+                            &forms.instrumental,
+                        ] {
+                            assert!(!form.is_empty(), "{}/{}: empty form", set.id, fam.id);
+                            if matches!(tile.art, Art::Shape(..)) {
+                                assert!(
+                                    form.contains(' '),
+                                    "{}/{} {language:?}: shape form {form:?} dropped its color",
+                                    set.id,
+                                    fam.id
+                                );
+                            }
+                        }
+                        match language {
+                            Language::English
+                            | Language::Spanish
+                            | Language::French
+                            | Language::Portuguese => {
+                                assert_eq!(forms.nominative, name.text, "{language:?}");
+                                assert_eq!(forms.genitive, name.text, "{language:?}");
+                                assert_eq!(forms.dative, name.text, "{language:?}");
+                                assert_eq!(forms.instrumental, name.text, "{language:?}");
+                            }
+                            Language::German => {
+                                assert_eq!(forms.genitive, name.text, "German genitive");
+                                assert_eq!(forms.instrumental, name.text, "German instrumental");
+                            }
+                            Language::Russian => {
+                                assert_eq!(forms.nominative, name.text, "Russian nominative");
+                                assert_eq!(forms.dative, name.text, "Russian dative");
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     #[test]
@@ -566,6 +743,66 @@ mod tests {
             twin.validate(),
             Err(TileSetError::DuplicateFamily(_))
         ));
+
+        let empty_set = TileSet {
+            version: SCHEMA_VERSION,
+            id: "empty".into(),
+            families: Vec::new(),
+        };
+        assert_eq!(empty_set.validate(), Err(TileSetError::NoFamilies));
+
+        let blank_set_id = TileSet {
+            version: SCHEMA_VERSION,
+            id: "   ".into(),
+            families: vec![shape_family()],
+        };
+        assert_eq!(blank_set_id.validate(), Err(TileSetError::EmptyId));
+
+        let mut blank_family_id = shape_family();
+        blank_family_id.id = " \t ".into();
+        assert_eq!(make(blank_family_id).validate(), Err(TileSetError::EmptyId));
+
+        let mut blank_text = shape_family();
+        blank_text.tiles[0].names.french.text = "  ".into();
+        assert_eq!(
+            make(blank_text).validate(),
+            Err(TileSetError::EmptyText("red".into()))
+        );
+
+        let mut blank_emoji = builtin().remove(0).families.remove(0);
+        blank_emoji.tiles[0].art = Art::Emoji(" \n ".into());
+        assert_eq!(
+            make(blank_emoji).validate(),
+            Err(TileSetError::EmptyText("animals".into()))
+        );
+
+        for clear in [
+            |f: &mut Family| f.tiles[0].names.german.forms.nominative = String::new(),
+            |f: &mut Family| f.tiles[0].names.german.forms.nominative = "   ".into(),
+            |f: &mut Family| f.tiles[0].names.russian.forms.genitive = String::new(),
+            |f: &mut Family| f.tiles[0].names.russian.forms.genitive = "\t".into(),
+            |f: &mut Family| f.tiles[0].names.german.forms.dative = String::new(),
+            |f: &mut Family| f.tiles[0].names.german.forms.dative = " ".into(),
+            |f: &mut Family| f.tiles[0].names.russian.forms.instrumental = String::new(),
+            |f: &mut Family| f.tiles[0].names.russian.forms.instrumental = " \n".into(),
+        ] {
+            let mut fam = shape_family();
+            clear(&mut fam);
+            assert_eq!(
+                make(fam).validate(),
+                Err(TileSetError::EmptyText("red".into()))
+            );
+        }
+
+        let mut dup_name = shape_family();
+        dup_name.tiles[1].names.german.text = dup_name.tiles[0].names.german.text.clone();
+        assert_eq!(
+            make(dup_name).validate(),
+            Err(TileSetError::DuplicateName {
+                family: "red".into(),
+                language: Language::German,
+            })
+        );
     }
 
     #[test]
@@ -614,6 +851,36 @@ mod tests {
                         set.id,
                         fam.id
                     );
+                }
+            }
+        }
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn families_that_can_share_a_board_never_share_a_tile_name() {
+        let sets = builtin();
+        let families: Vec<(&str, &Family)> = sets
+            .iter()
+            .flat_map(|s| s.families.iter().map(move |f| (s.id.as_str(), f)))
+            .collect();
+        for (i, (set_a, fam_a)) in families.iter().enumerate() {
+            for (set_b, fam_b) in &families[i + 1..] {
+                if overlaps(fam_a, fam_b) {
+                    continue;
+                }
+                for language in Language::ALL {
+                    for tile_a in &fam_a.tiles {
+                        let name_a = tile_a.names.get(language).text.to_lowercase();
+                        for tile_b in &fam_b.tiles {
+                            let name_b = tile_b.names.get(language).text.to_lowercase();
+                            assert_ne!(
+                                name_a, name_b,
+                                "{set_a}/{} and {set_b}/{} can share a board and both name a tile {name_a:?} in {language:?}",
+                                fam_a.id, fam_b.id
+                            );
+                        }
+                    }
                 }
             }
         }
@@ -782,5 +1049,87 @@ mod tests {
         for key in 0..20 {
             assert!(draw_families(&sets, &mixed, 3, key).is_ok());
         }
+        // When `needed` exceeds what can share a board, `available` still
+        // reports the exact maximum compatible count.
+        for key in 0..20 {
+            assert_eq!(
+                draw_families(&sets, &mixed, 4, key),
+                Err(DrawError::NotEnoughFamilies {
+                    needed: 4,
+                    available: 3,
+                })
+            );
+        }
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn draw_families_prunes_unreachable_branches_on_dense_overlap_graphs() {
+        let base = builtin().remove(0).families.remove(0);
+        // Build 28 families: 7 disjoint cliques of 4 mutually overlapping families
+        // (max independent set is 7). Without remaining-pool pruning, searching for
+        // 8 families explores far more nodes than with pruning.
+        let mut families = Vec::new();
+        for clique in 0..7usize {
+            let shared = format!("C{clique}");
+            for member in 0..4usize {
+                let mut fam = base.clone();
+                fam.id = format!("f-{clique}-{member}");
+                for (t_idx, tile) in fam.tiles.iter_mut().enumerate() {
+                    tile.art = if t_idx == 0 {
+                        Art::Emoji(shared.clone())
+                    } else {
+                        Art::Emoji(format!("U-{clique}-{member}-{t_idx}"))
+                    };
+                }
+                families.push(fam);
+            }
+        }
+        let set = TileSet {
+            version: SCHEMA_VERSION,
+            id: "dense".into(),
+            families,
+        };
+        let pool: Vec<super::FamilyRef<'_>> = set
+            .families
+            .iter()
+            .map(|family| super::FamilyRef {
+                set: &set.id,
+                family,
+            })
+            .collect();
+        let clash: Vec<Vec<bool>> = pool
+            .iter()
+            .map(|a| {
+                pool.iter()
+                    .map(|b| super::overlaps(a.family, b.family))
+                    .collect()
+            })
+            .collect();
+        let mut chosen = Vec::new();
+        let mut best = 0;
+        let mut budget = super::SEARCH_BUDGET;
+        assert!(!super::pick(
+            &pool,
+            &clash,
+            &mut chosen,
+            0,
+            8,
+            &mut budget,
+            &mut best
+        ));
+        assert!(
+            budget > 0,
+            "pruning should finish without exhausting SEARCH_BUDGET"
+        );
+        // Asking for 7 succeeds, and asking for 8 reports available = 7.
+        assert!(draw_families(std::slice::from_ref(&set), &["dense"], 7, 1).is_ok());
+        assert_eq!(
+            draw_families(std::slice::from_ref(&set), &["dense"], 8, 1),
+            Err(DrawError::NotEnoughFamilies {
+                needed: 8,
+                available: 7,
+            })
+        );
     }
 }

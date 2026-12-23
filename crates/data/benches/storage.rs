@@ -35,8 +35,9 @@ fn well_used() -> PlayerData {
                     positions,
                     failure,
                     GameResult::Win { unaided: true },
-                );
-                record(&won, categories, positions, failure, GameResult::Loss)
+                )
+                .unwrap();
+                record(&won, categories, positions, failure, GameResult::Loss).unwrap()
             },
         )
 }

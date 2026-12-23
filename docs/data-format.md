@@ -45,12 +45,13 @@ it, and nothing in it ever goes into a puzzle's parameters.
 - The importer is the executable form of this description; the tests in
   `crates/data` cover each rule above.
 
-## Progress in the current puzzle (not part of the format above)
+## Progress and other browser storage (not part of the format above)
 
-So that a reload does not lose the puzzle in front of the player, the page
-keeps up to three more `localStorage` entries. They are not player data: they are not
-exported or imported, they hold only the latest puzzle (each write replaces the
-last), and "erase my data" removes them.
+Alongside `zebra.player`, the page keeps up to five more `localStorage` entries.
+They are not player data: they are not exported or imported, and "erase my data"
+removes them all. The three progress entries hold only the latest puzzle (each
+write replaces the last) so that a reload does not lose the puzzle in front of
+the player:
 
 - `zebra.marks`: `<puzzle id>|<one 0 or 1 per clue>`, the clues crossed out.
 - `zebra.moves`: `<puzzle id>|<steps>`, each step four characters. A move is a
@@ -59,6 +60,13 @@ last), and "erase my data" removes them.
   the clue's index as three digits; undo needs these in order with the moves.
 - `zebra.time`: `<puzzle id>|<seconds>`, the time spent so far. It exists only
   while the timer is on.
+
+Two more entries hold local page state:
+
+- `zebra.feedback`: plain text of the notes typed into the feedback form.
+- `zebra.setup`: `<categories>|<positions>|<open>|<failure>`, the new-puzzle
+  form values used last (`open` is empty when the player left the default;
+  `failure` is `warning`, `loss` or `quiet`).
 
 The puzzle id is the board size, open clues, generator version and seed. On load
 the moves are replayed through the core. If it refuses any move, or a step names a clue that
