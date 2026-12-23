@@ -238,7 +238,8 @@ fn find_any_conflict(base: Candidates, clues: &[Clue]) -> Option<usize> {
 }
 
 impl Play {
-    /// Starts a puzzle. Cells named by Open clues begin answered.
+    /// Starts a puzzle. Cells named by Open clues begin answered; if every
+    /// cell is already given, the puzzle settles immediately.
     #[must_use]
     pub fn new(puzzle: Puzzle, failure: Failure) -> Self {
         let board = puzzle.board();
@@ -260,12 +261,14 @@ impl Play {
                 }
             }
         }
-        Self {
+        let mut play = Self {
             puzzle,
             failure,
             cells,
             status: Status::InProgress,
-        }
+        };
+        let _ = play.settle();
+        play
     }
 
     /// Where the puzzle stands.
@@ -288,10 +291,15 @@ impl Play {
     }
 
     /// A choice the board forces: the first open cell with exactly one
-    /// candidate left. Applying it may leave another cell with one candidate.
+    /// candidate left, or a tile that fits in only one open cell of its
+    /// category. Applying it may force another choice.
+    ///
+    /// Returns `None` once the puzzle has finished, or under [`Failure::Quiet`],
+    /// where earlier moves are unchecked and auto-choosing could cascade a
+    /// reversible mistake across the board.
     #[must_use]
     pub fn forced(&self) -> Option<Action> {
-        if self.status != Status::InProgress {
+        if self.status != Status::InProgress || self.failure == Failure::Quiet {
             return None;
         }
         let all = u8::MAX >> (MAX_DIMENSION - self.puzzle.board().positions());
@@ -443,28 +451,31 @@ impl Play {
             let broken = self.conflicting_clue(action);
             return (next, Outcome::Lost { broken });
         }
-        let mut outcome = next.settle();
-        // A move that takes a cell's last candidate away leaves a board that
-        // cannot be finished, so the puzzle ends there rather than leaving the
-        // player stuck. Quiet play is where this happens: the other modes
-        // refuse or punish the wrong move first.
-        if outcome == Outcome::Applied
-            && matches!(action, Action::Choose { .. } | Action::Hide { .. })
-            && next.has_dead_end()
-        {
-            next.status = Status::Lost;
-            outcome = Outcome::Lost { broken: None };
-        }
+        let outcome = next.settle();
         (next, outcome)
     }
 
-    /// True if some open cell has no candidate left.
-    fn has_dead_end(&self) -> bool {
+    /// True if any open cell has no candidates left, or any unplaced tile has
+    /// no open cell left in its category.
+    ///
+    /// Under [`Failure::Quiet`], a dead end does not end the puzzle because
+    /// hides and answers remain reversible until the board is full.
+    #[must_use]
+    pub fn has_dead_end(&self) -> bool {
         let all = u8::MAX >> (MAX_DIMENSION - self.puzzle.board().positions());
         self.cells.iter().any(|row| {
             let available = all & !row_answered_mask(row);
-            row.iter()
-                .any(|cell| cell.answer.is_none() && (available & !cell.hidden) == 0)
+            let mut covered = 0u8;
+            for cell in row {
+                if cell.answer.is_none() {
+                    let candidates = available & !cell.hidden;
+                    if candidates == 0 {
+                        return true;
+                    }
+                    covered |= candidates;
+                }
+            }
+            covered != available
         })
     }
 
@@ -490,6 +501,9 @@ impl Play {
 
     /// Ends the puzzle if the board is full.
     fn settle(&mut self) -> Outcome {
+        if self.cells.iter().flatten().any(|c| c.answer.is_none()) {
+            return Outcome::Applied;
+        }
         let answers: Option<Vec<Vec<u8>>> = self
             .cells
             .iter()
@@ -945,7 +959,7 @@ mod tests {
 
     #[test]
     #[wasm_bindgen_test::wasm_bindgen_test]
-    fn taking_a_cells_last_candidate_loses_the_puzzle() {
+    fn hiding_every_candidate_in_quiet_mode_does_not_lose_and_can_be_restored() {
         let mut p = play(Failure::Quiet);
         let cell = open_cells(&p)[0];
         let CellContent::Open(open) = p.view().cells[usize::from(cell.category)]
@@ -961,9 +975,21 @@ mod tests {
             p = next;
         }
         assert_eq!(p.status(), Status::InProgress);
+        assert!(!p.has_dead_end());
+        assert_eq!(p.forced(), None);
         let (p, outcome) = p.step(Action::Hide { cell, tile: *last });
-        assert_eq!(outcome, Outcome::Lost { broken: None });
-        assert_eq!(p.status(), Status::Lost);
+        assert_eq!(outcome, Outcome::Applied);
+        assert_eq!(p.status(), Status::InProgress);
+        assert!(p.has_dead_end());
+        assert_eq!(
+            p.view().cells[usize::from(cell.category)][usize::from(cell.position)].content,
+            CellContent::Open(vec![])
+        );
+        // Restoring a hidden candidate recovers from the dead end.
+        let (p, outcome) = p.step(Action::Restore { cell, tile: *last });
+        assert_eq!(outcome, Outcome::Applied);
+        assert_eq!(p.status(), Status::InProgress);
+        assert!(!p.has_dead_end());
     }
 
     #[test]
@@ -1134,7 +1160,7 @@ mod tests {
 
     #[test]
     #[wasm_bindgen_test::wasm_bindgen_test]
-    fn choosing_another_cells_last_candidate_loses_the_puzzle() {
+    fn choosing_another_cells_last_candidate_in_quiet_mode_stays_in_progress_and_is_reversible() {
         let mut p = play(Failure::Quiet);
         let open = open_cells(&p);
         let cell_a = open[0];
@@ -1156,13 +1182,197 @@ mod tests {
             p = next;
         }
         assert_eq!(p.status(), Status::InProgress);
-        // Choosing `last_tile` in `cell_b` leaves `cell_a` with no candidates.
-        let (lost, outcome) = p.step(Action::Choose {
+        assert!(!p.has_dead_end());
+        // Choosing `last_tile` in `cell_b` leaves `cell_a` with no candidates,
+        // yet Quiet play stays in progress so the player can clear or restore.
+        let (stuck, outcome) = p.step(Action::Choose {
             cell: cell_b,
             tile: *last_tile,
         });
-        assert_eq!(outcome, Outcome::Lost { broken: None });
-        assert_eq!(lost.status(), Status::Lost);
+        assert_eq!(outcome, Outcome::Applied);
+        assert_eq!(stuck.status(), Status::InProgress);
+        assert!(stuck.has_dead_end());
+        let (recovered, outcome) = stuck.step(Action::Clear { cell: cell_b });
+        assert_eq!(outcome, Outcome::Applied);
+        assert_eq!(recovered.status(), Status::InProgress);
+        assert!(!recovered.has_dead_end());
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn has_dead_end_is_symmetric_for_cells_and_tiles() {
+        let mut p = play(Failure::Quiet);
+        let open_in_row: Vec<CellId> = open_cells(&p)
+            .into_iter()
+            .filter(|c| c.category == 0)
+            .collect();
+        assert!(open_in_row.len() >= 2);
+        let CellContent::Open(candidates) = p.view().cells[0][usize::from(open_in_row[0].position)]
+            .content
+            .clone()
+        else {
+            panic!("cell is open");
+        };
+        let tile = candidates[0];
+        // Hide `tile` in every open cell of category 0: every open cell still
+        // has other candidates, but `tile` has no open cell left.
+        for &cell in &open_in_row {
+            let (next, outcome) = p.step(Action::Hide { cell, tile });
+            assert_eq!(outcome, Outcome::Applied);
+            p = next;
+        }
+        assert_eq!(p.status(), Status::InProgress);
+        assert!(open_in_row.iter().all(|c| matches!(
+            &p.view().cells[0][usize::from(c.position)].content,
+            CellContent::Open(cs) if !cs.is_empty()
+        )));
+        assert!(p.has_dead_end());
+        // Restoring `tile` in one cell clears the dead end.
+        let (p, outcome) = p.step(Action::Restore {
+            cell: open_in_row[0],
+            tile,
+        });
+        assert_eq!(outcome, Outcome::Applied);
+        assert!(!p.has_dead_end());
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn quiet_mode_never_reports_a_forced_move() {
+        // Single candidate left in a cell.
+        let mut p = play(Failure::Quiet);
+        let cell = open_cells(&p)[0];
+        let CellContent::Open(open) = p.view().cells[usize::from(cell.category)]
+            [usize::from(cell.position)]
+        .content
+        .clone() else {
+            panic!("cell is open");
+        };
+        for &tile in &open[..open.len() - 1] {
+            p = p.step(Action::Hide { cell, tile }).0;
+        }
+        assert_eq!(p.forced(), None);
+
+        // Only place left for a tile in its category.
+        let mut p = play(Failure::Quiet);
+        let open_in_row: Vec<CellId> = open_cells(&p)
+            .into_iter()
+            .filter(|c| c.category == 0)
+            .collect();
+        let CellContent::Open(candidates) = p.view().cells[0][usize::from(open_in_row[0].position)]
+            .content
+            .clone()
+        else {
+            panic!("cell is open");
+        };
+        let tile = candidates[0];
+        for &other in &open_in_row[1..] {
+            p = p.step(Action::Hide { cell: other, tile }).0;
+        }
+        assert_eq!(p.forced(), None);
+
+        // LossOnFail still reports forced moves.
+        let mut loss = play(Failure::LossOnFail);
+        let target = open_cells(&loss)[0];
+        let answer = truth(&loss, target.category, target.position);
+        let CellContent::Open(loss_open) = loss.view().cells[usize::from(target.category)]
+            [usize::from(target.position)]
+        .content
+        .clone() else {
+            panic!("cell is open");
+        };
+        for tile in loss_open.into_iter().filter(|&t| t != answer) {
+            loss = loss.step(Action::Hide { cell: target, tile }).0;
+        }
+        assert_eq!(
+            loss.forced(),
+            Some(Action::Choose {
+                cell: target,
+                tile: answer
+            })
+        );
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn quiet_allows_fixing_a_wrong_answer_before_filling_the_board_to_win() {
+        let p = play(Failure::Quiet);
+        let cells = open_cells(&p);
+        let first = cells[0];
+        let (p, outcome) = p.step(Action::Choose {
+            cell: first,
+            tile: wrong(&p, first),
+        });
+        assert_eq!(outcome, Outcome::Applied);
+        let (mut p, outcome) = p.step(Action::Clear { cell: first });
+        assert_eq!(outcome, Outcome::Applied);
+        let mut last = Outcome::Applied;
+        for cell in cells {
+            let (next, o) = p.step(right(&p, cell));
+            p = next;
+            last = o;
+        }
+        assert_eq!(last, Outcome::Won);
+        assert_eq!(p.status(), Status::Won);
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn all_open_puzzle_settles_immediately_as_won() {
+        use crate::clue::Clue;
+        use crate::grid::{Board, Tile};
+        use crate::puzzle::Puzzle;
+
+        let board = Board::new(2, 2).expect("valid board");
+        let solution = vec![vec![0, 1], vec![1, 0]];
+        let clues = vec![
+            Clue::Open {
+                tile: Tile {
+                    category: 0,
+                    index: 0,
+                },
+                position: 0,
+            },
+            Clue::Open {
+                tile: Tile {
+                    category: 0,
+                    index: 1,
+                },
+                position: 1,
+            },
+            Clue::Open {
+                tile: Tile {
+                    category: 1,
+                    index: 1,
+                },
+                position: 0,
+            },
+            Clue::Open {
+                tile: Tile {
+                    category: 1,
+                    index: 0,
+                },
+                position: 1,
+            },
+        ];
+        let puzzle = Puzzle::new(board, clues, &solution).expect("valid all-open puzzle");
+        for failure in Failure::ALL {
+            let p = Play::new(puzzle.clone(), failure);
+            assert_eq!(p.status(), Status::Won);
+            assert_eq!(p.forced(), None);
+            assert!(!p.has_dead_end());
+            assert_eq!(p.view().solution, Some(solution.clone()));
+            assert_eq!(
+                p.step(Action::Clear {
+                    cell: CellId {
+                        category: 0,
+                        position: 0,
+                    },
+                })
+                .1,
+                Outcome::Refused(Refusal::Finished)
+            );
+        }
     }
 
     #[test]

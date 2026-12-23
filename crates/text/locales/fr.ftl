@@ -33,7 +33,6 @@ clue-open = { $a } est en position { $position }.
 warning-unknown = Ce coup n'est pas correct.
 won = Vous avez résolu le puzzle.
 lost = Le puzzle est perdu.
-lost-stuck = Une case n'a plus aucun candidat, le puzzle ne peut donc plus être terminé.
 failure-warning-only = M'avertir des coups incorrects
 failure-loss-on-fail = Un coup incorrect fait perdre le puzzle
 failure-quiet = Vérifier seulement quand le plateau est plein

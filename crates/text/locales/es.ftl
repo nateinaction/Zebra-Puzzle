@@ -28,7 +28,6 @@ clue-open = { $a } está en la posición { $position }.
 warning-unknown = Ese movimiento no es correcto.
 won = Lo resolviste.
 lost = El rompecabezas está perdido.
-lost-stuck = Una celda se quedó sin candidatos, así que el rompecabezas ya no se puede terminar.
 failure-warning-only = Avisarme de los movimientos incorrectos
 failure-loss-on-fail = Un movimiento incorrecto pierde el rompecabezas
 failure-quiet = Comprobar solo cuando el tablero esté lleno

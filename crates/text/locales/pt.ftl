@@ -30,7 +30,6 @@ clue-open = { $a } está na posição { $position }.
 warning-unknown = Essa jogada não está certa.
 won = Você resolveu.
 lost = O quebra-cabeça está perdido.
-lost-stuck = Uma célula ficou sem candidatos, então o quebra-cabeça não pode mais ser concluído.
 failure-warning-only = Avisar-me sobre jogadas erradas
 failure-loss-on-fail = Uma jogada errada perde o quebra-cabeça
 failure-quiet = Verificar só quando o tabuleiro estiver cheio

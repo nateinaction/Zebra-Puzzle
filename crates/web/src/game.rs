@@ -557,6 +557,38 @@ mod tests {
         assert_eq!(split_last_step(&start, &twice), None);
     }
 
+    #[test]
+    fn undo_in_quiet_mode_takes_back_only_the_players_manual_choose() {
+        use zebra_core::generate::generate;
+        use zebra_core::params::Params;
+        let params = Params::new(3, 4, 2, [9; 32]).expect("valid");
+        let start = Play::new(generate(&params).expect("a puzzle"), Failure::Quiet);
+        let open_cell = start
+            .view()
+            .cells
+            .iter()
+            .flatten()
+            .find_map(|c| match &c.content {
+                CellContent::Open(cs) if cs.len() >= 2 => Some((c.cell, cs.clone())),
+                _ => None,
+            })
+            .expect("an open cell");
+        let (target, candidates) = open_cell;
+        let (last, rest) = candidates.split_last().expect("candidates");
+        let mut steps: Vec<Step> = rest
+            .iter()
+            .map(|&tile| Step::Move(Action::Hide { cell: target, tile }))
+            .collect();
+        let manual_choose = Step::Move(Action::Choose {
+            cell: target,
+            tile: *last,
+        });
+        steps.push(manual_choose);
+        let (kept, dropped) = split_last_step(&start, &steps).expect("undoable");
+        assert_eq!(dropped, vec![manual_choose]);
+        assert_eq!(kept, steps[..steps.len() - 1].to_vec());
+    }
+
     use super::{
         candidate_id, cell_id, cell_state, parse_id, step_cell, tile_status, Focused, TileStatus,
     };

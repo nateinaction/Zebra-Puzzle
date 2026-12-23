@@ -774,13 +774,9 @@ fn Game(
                 broken.set(None);
                 show(say("won", &[]), false);
             }
-            Outcome::Lost { broken: clue } => {
+            Outcome::Lost { .. } => {
                 failed.set(lost_at(action));
-                let text = if clue.is_some() {
-                    say("lost", &[])
-                } else {
-                    format!("{} {}", say("lost", &[]), say("lost-stuck", &[]))
-                };
+                let text = say("lost", &[]);
                 // Stays up, with a way to start over, until the player dismisses it.
                 toaster.post_loss(text.clone());
                 announce(text);
@@ -793,7 +789,8 @@ fn Game(
     // which can force another. Each pass answers a cell, so the board's cell
     // count bounds the loop. Only a move that takes candidates away can force
     // a cell: resetting a cell or restoring a tile is the player backing out,
-    // and answering the cell again at once would undo the reset.
+    // and answering the cell again at once would undo the reset. Under Quiet,
+    // `Play::forced()` returns `None` so unchecked moves never auto-cascade.
     let apply = move |action: Action| {
         undone.set(Vec::new());
         let (mut outcome, mut chosen_cue) = apply_one(action, false);
