@@ -24,7 +24,7 @@ jobs:
       - name: Lint
         run: nix develop --command cargo clippy --workspace --all-targets --target x86_64-unknown-linux-gnu -- -D warnings
       - name: Lint wasm32
-        run: nix develop --command cargo clippy -p zebra-core -p zebra-text -p zebra-data --target wasm32-unknown-unknown -- -D warnings
+        run: nix develop --command cargo clippy -p zebra-core -p zebra-text -p zebra-data -p zebra-web --target wasm32-unknown-unknown -- -D warnings
       - name: Test native
         run: nix develop --command cargo test --workspace
       # Each bench runs once, untimed, so one whose input drifted out of range

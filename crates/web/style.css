@@ -53,7 +53,7 @@ main:not(:has(.board)) { max-width: 40rem; margin: 0 auto; }
 .clues { padding-left: 1.4rem; max-width: 40rem; }
 .code { font-family: ui-monospace, monospace; font-size: 0.75rem; color: var(--muted); word-break: break-all; text-align: center; }
 .announcer { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
 
 .clue-group h3 { margin: 12px 0 4px; font-size: 1rem; }
 .clue-group ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
