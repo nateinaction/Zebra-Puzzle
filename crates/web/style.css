@@ -1,26 +1,31 @@
 :root {
-  --bg: #fafafa; --fg: #1a1a1a; --muted: #5c5c5c; --line: #8a8a8a;
-  --cell: #ffffff; --answer: #e3f2fd; --given: #ececec; --focus: #0b57d0;
+  --bg: #f4f5f9; --fg: #1b1f2e; --muted: #555b6e; --line: #7b8296; --edge: #d8dce8;
+  --cell: #ffffff; --answer: #e6eafc; --given: #eceef4; --focus: #1d4fd8;
   --bad: #b3261e; --good: #1b6e20;
-  --cellbg: #d9dfe9; --ok: #dff3df; --box: #f6f6f6; --panel: #f1edf8; --acc: #2b59c3; --hi: #ffe27a; --glow: 43 130 255; --tilebg: #ffffffcc; --lit: #b58900; --undone: #8e24aa;
+  --cellbg: #d3d9e7; --ok: #dcf1e2; --box: #fcfcfe; --panel: #e9ebf4; --acc: #3f51c7; --hi: #ffe27a; --glow: 84 110 245; --tilebg: #ffffffd9; --lit: #b58900; --undone: #8e24aa;
+  --shadow: 0 1px 2px #1b1f2e14, 0 4px 14px #1b1f2e0f; --float: 0 8px 28px #1b1f2e40;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #14161a; --fg: #ececec; --muted: #a8a8a8; --line: #6e6e6e;
-    --cell: #1d2026; --answer: #1c3350; --given: #2a2d33; --focus: #8ab4f8;
+    --bg: #12141c; --fg: #eceef5; --muted: #a6acbe; --line: #6c7388; --edge: #2c3142;
+    --cell: #1b1e2a; --answer: #232b4a; --given: #282c3a; --focus: #9db4ff;
     --bad: #f2b8b5; --good: #8fd694;
-    --cellbg: #303644; --ok: #183018; --box: #20232a; --panel: #201b27; --acc: #8aa8ff; --hi: #7a6200; --glow: 140 200 255; --tilebg: #ffffff22; --lit: #ffd54f; --undone: #e0a6ff;
+    --cellbg: #2c3244; --ok: #1a3526; --box: #1f2331; --panel: #181b27; --acc: #9aa9ff; --hi: #7a6200; --glow: 140 165 255; --tilebg: #ffffff1c; --lit: #ffd54f; --undone: #e0a6ff;
+    --shadow: 0 1px 2px #0004; --float: 0 8px 28px #000a;
   }
 }
 :root[data-theme="dark"] {
-    --bg: #14161a; --fg: #ececec; --muted: #a8a8a8; --line: #6e6e6e;
-    --cell: #1d2026; --answer: #1c3350; --given: #2a2d33; --focus: #8ab4f8;
+    --bg: #12141c; --fg: #eceef5; --muted: #a6acbe; --line: #6c7388; --edge: #2c3142;
+    --cell: #1b1e2a; --answer: #232b4a; --given: #282c3a; --focus: #9db4ff;
     --bad: #f2b8b5; --good: #8fd694;
-    --cellbg: #303644; --ok: #183018; --box: #20232a; --panel: #201b27; --acc: #8aa8ff; --hi: #7a6200; --glow: 140 200 255; --tilebg: #ffffff22; --lit: #ffd54f; --undone: #e0a6ff;
+    --cellbg: #2c3244; --ok: #1a3526; --box: #1f2331; --panel: #181b27; --acc: #9aa9ff; --hi: #7a6200; --glow: 140 165 255; --tilebg: #ffffff1c; --lit: #ffd54f; --undone: #e0a6ff;
+    --shadow: 0 1px 2px #0004; --float: 0 8px 28px #000a;
 }
 * { box-sizing: border-box; }
-body { margin: 0; padding: 16px; background: var(--bg); color: var(--fg); font: 16px/1.4 system-ui, sans-serif; }
-h1, h2 { margin: 0 0 8px; }
+body { margin: 0; padding: 16px; background: var(--bg); color: var(--fg); font: 16px/1.45 system-ui, sans-serif; accent-color: var(--acc); }
+h1, h2 { margin: 0 0 12px; letter-spacing: -0.015em; line-height: 1.2; }
+/* Pages of text and forms are one centred column; the puzzle uses the full width. */
+main:not(:has(.board)) { max-width: 40rem; margin: 0 auto; }
 .board { display: inline-block; margin: 8px 0 16px; }
 .row { display: flex; align-items: stretch; }
 .cell { position: relative; padding: 4px; background: var(--cell); border: 1px solid var(--line); margin: -1px 0 0 -1px; }
@@ -40,11 +45,13 @@ h1, h2 { margin: 0 0 8px; }
 .shape.orange { fill: #ef6c00; } .shape.purple { fill: #6a1b9a; } .shape.yellow { fill: #f9a825; }
 .popover { position: absolute; z-index: 5; left: 0; top: 100%; display: flex; gap: 4px; padding: 6px; background: var(--cell); border: 2px solid var(--fg); }
 .popover button, .actions button { font: inherit; padding: 6px 12px; min-height: 2.5rem; background: var(--cell); color: var(--fg); border: 2px solid var(--fg); cursor: pointer; }
-.message { min-height: 1.5em; font-weight: 600; }
+.message { font-weight: 600; }
+.message:empty, .notice:empty { margin: 0; }
 .message.warn { color: var(--bad); }
-.status-won { color: var(--good); } .status-lost { color: var(--bad); }
+.status-won { max-width: 40rem; margin: 8px auto; padding: 10px 14px; background: var(--ok); color: var(--good); border: 2px solid var(--good); border-radius: 10px; font-weight: 700; }
+.status-lost { color: var(--bad); }
 .clues { padding-left: 1.4rem; max-width: 40rem; }
-.code { font-family: ui-monospace, monospace; font-size: 0.75rem; color: var(--muted); word-break: break-all; }
+.code { font-family: ui-monospace, monospace; font-size: 0.75rem; color: var(--muted); word-break: break-all; text-align: center; }
 .announcer { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 
@@ -77,16 +84,25 @@ h1, h2 { margin: 0 0 8px; }
 .clue[data-broken="true"] { border-style: dashed; border-width: 4px; outline: 3px solid var(--bad); }
 .clue .flag { font-weight: 700; color: var(--bad); }
 
-fieldset { margin: 0 0 16px; padding: 8px 12px; border: 2px solid var(--fg); max-width: 36rem; }
-legend { font-weight: 700; padding: 0 4px; }
+/* Each group of controls is a card. The legend floats, which takes it off the
+   border and puts it inside the card as a heading. */
+fieldset { min-width: 0; margin: 0 0 16px; padding: 16px; background: var(--cell); border: 1px solid var(--edge); border-radius: 12px; box-shadow: var(--shadow); }
+legend { float: left; width: 100%; margin: 0 0 10px; padding: 0; font-weight: 700; font-size: 1.05rem; }
+legend + * { clear: both; }
+fieldset > :last-child { margin-bottom: 0; }
+fieldset p:has(> input[type="number"]) { display: flex; align-items: center; margin: 0; }
+fieldset p:has(> input[type="number"]) + p { margin-top: 10px; }
+fieldset p > label:not(.visually-hidden):has(+ input[type="number"]) { min-width: 7rem; }
 label { margin-right: 8px; }
-input[type="number"] { font: inherit; width: 5rem; min-height: 2.5rem; padding: 2px 6px; background: var(--cell); color: var(--fg); border: 2px solid var(--fg); }
+input[type="number"] { font: inherit; width: 5rem; min-height: 2.75rem; padding: 2px 10px; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; }
 .help { margin: 2px 0 8px; color: var(--muted); font-size: 0.9rem; }
-.option { margin-bottom: 8px; }
+/* The chosen option is outlined as well as having its button filled. */
+.option { display: grid; grid-template-columns: auto 1fr; margin-bottom: 8px; padding: 10px 12px; border: 1px solid var(--edge); border-radius: 8px; }
+.option:has(input:checked) { background: var(--answer); border-color: var(--acc); }
+.option .help:last-child { margin-bottom: 0; }
 .option input { width: 1.25rem; height: 1.25rem; margin-right: 6px; vertical-align: middle; }
-.option .help { margin-left: 1.9rem; }
-form button { font: inherit; padding: 6px 14px; min-height: 2.5rem; background: var(--cell); color: var(--fg); border: 2px solid var(--fg); cursor: pointer; margin-right: 6px; }
-form button.primary { background: var(--fg); color: var(--bg); }
+.option .help { grid-column: 2; }
+form button { font: inherit; padding: 6px 16px; min-height: 2.75rem; background: var(--cell); color: var(--fg); cursor: pointer; margin-right: 6px; }
 input:focus, form button:focus { outline: 3px solid var(--focus); outline-offset: 1px; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 
@@ -124,17 +140,17 @@ input:focus, form button:focus { outline: 3px solid var(--focus); outline-offset
   body { padding: 8px; }
 }
 
-button.help { font: inherit; font-weight: 700; width: 2rem; height: 2rem; min-width: 2rem; margin-left: 6px; padding: 0; border-radius: 50%; background: var(--cell); color: var(--fg); border: 2px solid var(--fg); cursor: pointer; vertical-align: middle; }
+button.help { font: inherit; font-weight: 700; width: 2rem; height: 2rem; min-width: 2rem; margin-left: 6px; padding: 0; border-radius: 50%; background: var(--cell); color: var(--acc); border: 1px solid var(--line); cursor: pointer; vertical-align: middle; }
 button.help:focus, #explain-close:focus, .feedback-close:focus, .note button:focus, #menu-button:focus, .menu button:focus, #screen-back:focus { outline: 3px solid var(--focus); outline-offset: 1px; }
 /* The help dialog is a modal: a dimmed backdrop, a centred card, and a large
    close button in its top right corner that stays put while the text scrolls. */
 .scrim { position: fixed; inset: 0; z-index: 80; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgb(0 0 0 / 0.55); }
-.explainer { position: relative; display: flex; width: min(36rem, 100%); max-height: 100%; background: var(--cell); color: var(--fg); border: 3px solid var(--fg); border-radius: 12px; }
+.explainer { position: relative; display: flex; width: min(36rem, 100%); max-height: 100%; background: var(--cell); color: var(--fg); border: 1px solid var(--edge); border-radius: 14px; box-shadow: var(--float); }
 .explain-scroll { overflow: auto; padding: 16px 64px 16px 16px; }
-#explain-close { position: absolute; top: 4px; right: 4px; width: 3rem; height: 3rem; min-width: 3rem; padding: 0; font-size: 0; border-radius: 50%; background: var(--bg); color: var(--fg); border: 2px solid var(--fg); cursor: pointer; }
+#explain-close { position: absolute; top: 4px; right: 4px; width: 3rem; height: 3rem; min-width: 3rem; padding: 0; font-size: 0; border-radius: 50%; background: var(--bg); color: var(--fg); border: 1px solid var(--line); cursor: pointer; }
 #explain-close::before { content: "\2715"; font-size: 1.5rem; line-height: 1; }
 .explain-body h3 { margin: 0 0 4px; }
-.example { margin-top: 8px; padding: 8px; background: var(--bg); border: 1px dashed var(--line); }
+.example { margin-top: 10px; padding: 12px; background: var(--bg); border: 1px solid var(--edge); border-radius: 8px; }
 .example-label { margin: 0 0 4px; font-weight: 700; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
 .example .picture { margin: 4px 0; }
 .strip { display: inline-block; margin: 4px 0; }
@@ -143,9 +159,9 @@ button.help:focus, #explain-close:focus, .feedback-close:focus, .note button:foc
 .strip-cell .emoji { font-size: 1.5rem; line-height: 1; }
 @media (orientation: portrait) { .strip { display: inline-flex; } .strip-row { flex-direction: column; margin: 0 0 0 -1px; } .strip-cell { margin: -1px 0 0 0; } }
 .example-sentence, .example-arrangement { margin: 4px 0; }
-.topic { margin: 0 0 16px; max-width: 40rem; }
-.note { display: flex; gap: 12px; align-items: center; max-width: 40rem; margin: 8px 0; padding: 8px 12px; background: var(--answer); border: 2px solid var(--fg); }
-.note button { font: inherit; padding: 4px 12px; min-height: 2.25rem; background: var(--cell); color: var(--fg); border: 2px solid var(--fg); cursor: pointer; }
+.topic { margin: 0 0 16px; padding: 16px; background: var(--cell); border: 1px solid var(--edge); border-radius: 12px; box-shadow: var(--shadow); }
+.note { display: flex; gap: 12px; align-items: center; justify-content: space-between; max-width: 40rem; margin: 0 auto 12px; padding: 10px 10px 10px 14px; background: var(--answer); border: 1px solid var(--edge); border-radius: 10px; }
+.note button { flex: none; font: inherit; font-weight: 600; padding: 4px 14px; min-height: 2.75rem; background: var(--cell); color: var(--fg); border: 1px solid var(--line); cursor: pointer; }
 
 /* Candidate columns by count (no inline styles, so a strict CSP can forbid them). */
 .candidates[data-cols="1"] { --cols: 1; }
@@ -175,7 +191,7 @@ a:focus { outline: 3px solid var(--focus); outline-offset: 1px; }
 button { border-radius: 8px; }
 .settings button, .settings select, .actions button, form button { border: 1px solid var(--line); border-radius: 8px; }
 .settings button[aria-pressed="true"] { background: var(--cellbg); color: var(--fg); border-color: var(--acc); font-weight: 600; }
-form button.primary { background: var(--acc); color: var(--bg); border-color: var(--acc); }
+form button.primary { min-width: 10rem; min-height: 3rem; background: var(--acc); color: var(--bg); border-color: var(--acc); font-weight: 700; }
 
 /* Board: touching cells, a filled backdrop, borderless filled candidates. */
 .board { margin: 8px 0 8px; }
@@ -188,8 +204,8 @@ form button.primary { background: var(--acc); color: var(--bg); border-color: va
    category is a column and its cells run down). The first child of a row is
    its hidden header, so the first cell is an even child. Cells with an answer
    keep their own colour. The category under the pointer or focus is outlined. */
-.row .cell:nth-child(even):not([data-state="answered"], [data-state="given"]) { background: color-mix(in srgb, var(--cellbg) 45%, var(--acc)); }
-.row .cell:nth-child(even):not([data-state="answered"], [data-state="given"]) .cand { background: color-mix(in srgb, var(--box) 62%, var(--acc)); }
+.row .cell:nth-child(even):not([data-state="answered"], [data-state="given"]) { background: color-mix(in srgb, var(--cellbg) 72%, var(--acc)); }
+.row .cell:nth-child(even):not([data-state="answered"], [data-state="given"]) .cand { background: color-mix(in srgb, var(--box) 80%, var(--acc)); }
 /* A tile a clue lights keeps the same highlight on the tinted bands. */
 .row .cell:nth-child(even):not([data-state="answered"], [data-state="given"]) .cand[data-lit="true"]:not([data-status="ruled-out"]) { background: var(--hi); }
 .row:has(.cell:hover, .cell:focus-within) .cell:not(:focus) { outline: 2px solid var(--acc); outline-offset: -2px; }
@@ -204,14 +220,14 @@ form button.primary { background: var(--acc); color: var(--bg); border-color: va
 /* The clue dock: the clues on the current page with an arrow at each side, above
    a bar with the filters and undo. It stays at the bottom of the screen while the
    board scrolls, and ends the page. The headings are for screen readers. */
-.clue-dock { position: sticky; bottom: 0; z-index: 50; margin: 8px calc(50% - 50vw) 0; background: var(--panel); border-top: 2px solid var(--acc); }
+.clue-dock { position: sticky; bottom: 0; z-index: 50; margin: 8px calc(50% - 50vw) 0; background: var(--panel); border-top: 1px solid var(--line); box-shadow: 0 -6px 20px #1b1f2e1f; }
 .clue-dock button { font: inherit; min-width: 2.75rem; min-height: 2.75rem; border-radius: 0; }
-.clue-dock button:disabled { opacity: 0.3; cursor: default; }
+.clue-dock button:disabled { opacity: 0.45; cursor: default; }
 /* The arrows keep their space when they are not there, so the clues never move
    under the player's finger. A swipe sideways on the clues also turns the page. */
 .clue-area { display: grid; grid-template-columns: 2.75rem minmax(0, 1fr) 2.75rem; }
-.clue-panel { grid-column: 2; grid-row: 1; max-height: 38vh; margin: 0; padding: 4px 0; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 6px; touch-action: pan-y pinch-zoom; }
-.dock-turn { grid-row: 1; padding: 0; font-size: 1.5rem; font-weight: 700; line-height: 1; background: var(--box); color: var(--fg); border: 1px solid var(--line); cursor: pointer; }
+.clue-panel { grid-column: 2; grid-row: 1; max-height: 38vh; margin: 0; padding: 10px 0 6px; display: flex; flex-wrap: wrap; align-content: flex-start; justify-content: safe center; gap: 8px; touch-action: pan-y pinch-zoom; }
+.dock-turn { grid-row: 1; padding: 0; font-size: 1.5rem; font-weight: 700; line-height: 1; background: none; color: var(--acc); border: 0; cursor: pointer; }
 #dock-previous { grid-column: 1; }
 #dock-next { grid-column: 3; }
 .clue-panel h2, .clue-group h3 { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip: rect(0 0 0 0); }
@@ -221,18 +237,18 @@ form button.primary { background: var(--acc); color: var(--bg); border-color: va
 .dock-note:empty { display: none; }
 /* The filters read as filters: a funnel and the word, then a checkbox for each.
    They share their lines with undo, which keeps to the right end of the last. */
-.dock-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 6px 8px; font-size: 0.8rem; }
+.dock-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 6px max(8px, 50vw - 28rem) 8px; font-size: 0.8rem; }
 .dock-filters { display: contents; }
 .dock-filters-label { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; }
 .dock-filters-label svg { width: 1rem; height: 1rem; fill: currentColor; }
-.dock-bar button { padding: 4px 6px; background: var(--box); color: var(--fg); border: 1px solid var(--line); cursor: pointer; }
+.dock-bar button { padding: 4px 8px 4px 6px; background: var(--box); color: var(--fg); border: 1px solid var(--edge); cursor: pointer; }
 .dock-filters button { display: inline-flex; align-items: center; gap: 4px; }
 .dock-filters button::before { content: "" / ""; width: 1rem; height: 1rem; border: 2px solid currentColor; font-size: 0.8rem; font-weight: 700; line-height: 0.8rem; text-align: center; }
-.dock-filters button[aria-pressed="true"] { border-color: var(--acc); }
 .dock-filters button[aria-pressed="true"]::before { content: "\2713" / ""; background: var(--acc); color: var(--bg); border-color: var(--acc); }
 .dock-bar .dock-undo { margin-left: auto; font-weight: 700; }
 /* A clue's popup opens above the card, over the dock. */
 .clue-panel .popover { position: absolute; left: 0; right: auto; top: auto; bottom: calc(100% + 4px); z-index: 70; width: max-content; }
+.clue-panel .popover button { flex: 1 0 auto; }
 .clue-panel .popover .explain { flex: 0 0 auto; min-width: 2.75rem; font-weight: 700; }
 /* The tile popup is a sheet at the bottom of the screen, and goes over the dock. */
 .cell .popover { z-index: 60; }
@@ -246,7 +262,7 @@ form button.primary { background: var(--acc); color: var(--bg); border-color: va
 .clue[data-broken="true"] { border: 2px dashed var(--bad); outline: 3px solid var(--bad); }
 
 /* Popover: a square panel with an accent border. */
-.popover { background: var(--bg); border: 2px solid var(--acc); border-radius: 0; box-shadow: 0 6px 20px #0006; transform: translateX(var(--shift, 0px)); }
+.popover { background: var(--bg); border: 2px solid var(--acc); border-radius: 0; box-shadow: var(--float); transform: translateX(var(--shift, 0px)); }
 .popover button { border: 1px solid var(--line); border-radius: 0; }
 
 /* Hover glow on mouse only; it fades out slowly and nothing flashes. */
@@ -273,13 +289,13 @@ form button.primary { background: var(--acc); color: var(--bg); border-color: va
 .answer { justify-content: center; font-size: 0.75rem; }
 .answer .emoji { font-size: clamp(1.6rem, 12vw, 3.2rem); }
 @media (orientation: portrait) {
-  .board { flex-direction: row; align-items: flex-start; }
+  .board { flex-direction: row; align-items: flex-start; justify-content: safe center; }
   .row { flex: 1 1 0; flex-direction: column; max-width: 10rem; min-width: calc(var(--bcols, 3) * var(--cand, 2.25rem) + (var(--bcols, 3) - 1) * 2px + 4px); }
   .row .cell { flex: 0 0 auto; width: 100%; min-width: 0; max-width: none; }
 }
 @media (orientation: landscape) {
   .board { flex-direction: column; }
-  .row { align-items: flex-start; }
+  .row { align-items: flex-start; justify-content: safe center; }
   .row .cell { flex: 1 1 0; max-width: 10rem; min-width: calc(var(--bcols, 3) * var(--cand, 2.25rem) + (var(--bcols, 3) - 1) * 2px + 4px); }
 }
 /* Clue cards hug their picture. The tag and the used toggle are small and do
@@ -316,7 +332,7 @@ form button.primary { background: var(--acc); color: var(--bg); border-color: va
 
 /* A lost puzzle: a banner above the board, and the move that lost it is ringed
    in red, dashed, and marked with a cross, so it never relies on colour alone. */
-.status-lost { margin: 8px 0; padding: 8px 12px; border: 3px solid var(--bad); font-weight: 700; }
+.status-lost { max-width: 40rem; margin: 8px auto; padding: 10px 14px; background: var(--cell); border: 3px solid var(--bad); border-radius: 10px; font-weight: 700; }
 .status-lost::before { content: "\2716 "; }
 .cell[data-failed="true"] { outline: 4px dashed var(--bad); outline-offset: -4px; position: relative; z-index: 1; }
 .cell[data-failed="true"]::after { content: "\2716"; position: absolute; top: 2px; right: 6px; color: var(--bad); font-weight: 700; font-size: 1.5rem; line-height: 1; }
@@ -361,22 +377,23 @@ form button.primary { background: var(--acc); color: var(--bg); border-color: va
 /* ---------------------------------------------------------------------------
    Top bar and menu: a hamburger at the top left opens Settings and How to play.
    --------------------------------------------------------------------------- */
-.topbar { position: relative; display: flex; align-items: center; gap: 12px; margin: 0 0 8px; }
-.topbar h1 { margin: 0; font-size: 1.5rem; }
-#menu-button { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 3rem; height: 3rem; min-width: 3rem; padding: 0; font-size: 0; line-height: 0; background: var(--cell); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+.topbar { position: relative; display: flex; align-items: center; gap: 12px; margin: -16px -16px 16px; padding: 8px 16px; background: var(--cell); border-bottom: 1px solid var(--edge); }
+/* Long titles wrap instead of running under the feedback button. */
+.topbar h1 { margin: 0 7.5rem 0 0; font-size: 1.25rem; }
+@media (max-width: 600px) { .topbar { margin: -8px -8px 12px; padding: 8px; } }
+#menu-button { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 3rem; height: 3rem; min-width: 3rem; padding: 0; font-size: 0; line-height: 0; background: none; color: var(--fg); border: 1px solid transparent; border-radius: 8px; cursor: pointer; }
 /* Three drawn bars, not a text glyph: a glyph sits wherever its font puts it, and bars centre exactly. */
-#menu-button::before { content: ""; display: block; width: 1.5rem; height: 1.125rem; background: linear-gradient(currentColor 0 0) top / 100% 3px no-repeat, linear-gradient(currentColor 0 0) center / 100% 3px no-repeat, linear-gradient(currentColor 0 0) bottom / 100% 3px no-repeat; }
+#menu-button::before { content: ""; display: block; width: 1.5rem; height: 1.125rem; background: linear-gradient(currentColor 0 0) top / 100% 2px no-repeat, linear-gradient(currentColor 0 0) center / 100% 2px no-repeat, linear-gradient(currentColor 0 0) bottom / 100% 2px no-repeat; }
 #menu-button[aria-expanded="true"] { background: var(--cellbg); border-color: var(--acc); }
 .menu-scrim { position: fixed; inset: 0; z-index: 90; }
-.menu { position: absolute; top: 100%; left: 0; z-index: 91; display: flex; flex-direction: column; min-width: 12rem; margin-top: 4px; background: var(--bg); border: 2px solid var(--acc); border-radius: 8px; box-shadow: 0 6px 20px #0006; overflow: hidden; }
-.menu button { font: inherit; text-align: left; min-height: 3rem; padding: 8px 16px; background: var(--bg); color: var(--fg); border: 0; border-radius: 0; cursor: pointer; }
-.menu button + button { border-top: 1px solid var(--line); }
+.menu { position: absolute; top: 100%; left: 8px; z-index: 91; display: flex; flex-direction: column; min-width: 12rem; margin-top: 4px; background: var(--cell); border: 1px solid var(--edge); border-radius: 12px; box-shadow: var(--float); overflow: hidden; }
+.menu button { font: inherit; text-align: left; min-height: 3rem; padding: 8px 16px; background: var(--cell); color: var(--fg); border: 0; border-radius: 0; cursor: pointer; }
+.menu button + button { border-top: 1px solid var(--edge); }
 .menu button:focus, #menu-button:focus { outline: 3px solid var(--focus); outline-offset: -3px; }
 
 /* The settings page. */
 #screen-back, .settings button, .settings select { font: inherit; padding: 4px 12px; min-height: 2.75rem; background: var(--cell); color: var(--fg); cursor: pointer; }
 .settings select { border: 1px solid var(--line); border-radius: 8px; }
-.settings fieldset { max-width: 36rem; }
 .settings fieldset button { margin-right: 8px; }
 .settings p { margin: 4px 0; }
 .settings button:focus, .settings select:focus { outline: 3px solid var(--focus); outline-offset: 1px; }
@@ -393,7 +410,7 @@ form button.primary { background: var(--acc); color: var(--bg); border-color: va
 
 /* The play-by-play notification drops in from the top, and is swiped away or
    goes by itself. A warning also carries a mark, so colour is never the only cue. */
-.toast { position: fixed; z-index: 100; top: 8px; left: 50%; max-width: min(32rem, calc(100% - 16px)); padding: 10px 16px; transform: translate(-50%, -150%); opacity: 0; background: var(--bg); color: var(--fg); border: 2px solid var(--acc); font-weight: 600; border-radius: 8px; box-shadow: 0 6px 20px #0006; touch-action: none; user-select: none; }
+.toast { position: fixed; z-index: 100; top: 8px; left: 50%; max-width: min(32rem, calc(100% - 16px)); padding: 10px 16px; transform: translate(-50%, -150%); opacity: 0; background: var(--bg); color: var(--fg); border: 2px solid var(--acc); font-weight: 600; border-radius: 8px; box-shadow: var(--float); touch-action: none; user-select: none; }
 /* It starts above the screen and a moment later is marked as entered, so it drops
    down by a transition. Reduced motion switches every transition off, and it then
    simply appears. */
@@ -408,10 +425,10 @@ form button.primary { background: var(--acc); color: var(--bg); border-color: va
 }
 
 /* The Back button on every page that replaces the puzzle matches the settings buttons. */
-#screen-back { padding: 4px 12px; min-height: 2.75rem; background: var(--cell); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+#screen-back { margin: 0 0 16px; padding: 4px 12px; min-height: 2.75rem; background: var(--cell); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
 
-/* Feedback: a button fixed at the lower right opens a notes form. */
-#feedback-button { position: absolute; top: 12px; right: 12px; z-index: 1; font: inherit; min-height: 3rem; padding: 4px 16px; background: var(--cell); color: var(--fg); border: 2px solid var(--acc); border-radius: 999px; box-shadow: 0 2px 8px #0004; cursor: pointer; }
+/* Feedback: a button at the top right opens a notes form. */
+#feedback-button { position: absolute; top: 10px; right: 12px; z-index: 1; font: inherit; font-size: 0.9rem; min-height: 2.75rem; padding: 4px 16px; background: var(--cell); color: var(--fg); border: 1px solid var(--line); border-radius: 999px; cursor: pointer; }
 #feedback-button:focus, #feedback-notes:focus { outline: 3px solid var(--focus); outline-offset: 1px; }
 .feedback { width: min(36rem, 100%); }
 .feedback-body { flex: 1; }
@@ -425,7 +442,6 @@ form button.primary { background: var(--acc); color: var(--bg); border-color: va
 
 /* Your data: a page like Settings, with big targets for touch. */
 .pills { display: flex; flex-wrap: wrap; gap: 8px; }
-.data { max-width: 40rem; }
 .data h3 { margin: 20px 0 6px; }
 .data .tilesets p { display: flex; align-items: center; gap: 6px; min-height: 2.75rem; }
 .data .tilesets label { flex: 1; display: flex; align-items: center; gap: 6px; min-height: 2.75rem; cursor: pointer; }
@@ -438,7 +454,7 @@ form button.primary { background: var(--acc); color: var(--bg); border-color: va
 
 /* The ? buttons inside the setup form stay round: the form's own button rules
    would otherwise stretch them to the form button height and square the corners. */
-form button.help { width: 2.5rem; height: 2.5rem; min-width: 2.5rem; min-height: 2.5rem; padding: 0; margin-right: 0; border: 2px solid var(--fg); border-radius: 50%; }
+form button.help { width: 2.5rem; height: 2.5rem; min-width: 2.5rem; min-height: 2.5rem; padding: 0; margin-right: 0; border-radius: 50%; }
 
 /* The loss notification stays up and carries a button to start a new puzzle. */
 .toast-new { display: block; margin: 8px auto 0; font: inherit; padding: 4px 12px; min-height: 2.75rem; background: var(--cell); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
@@ -469,7 +485,7 @@ form button.help { width: 2.5rem; height: 2.5rem; min-width: 2.5rem; min-height:
    and then start another column. Same-position cards are tall, so they sit
    side by side as one block, each as narrow as it is. */
 @media (orientation: landscape) {
-  .clue-panel { flex-direction: column; }
+  .clue-panel { flex-direction: column; justify-content: flex-start; align-content: safe center; }
   .clue-group:has(.clue[data-kind="vertical"]) ul { display: flex; flex-direction: row; gap: 6px; align-self: flex-start; }
   .clue-group ul:not(:has(.clue[data-cur]:not([data-hide]))) { display: none; }
   .clue-panel .clue[data-kind="vertical"] { align-self: flex-start; }
@@ -493,3 +509,8 @@ form button.help { width: 2.5rem; height: 2.5rem; min-width: 2.5rem; min-height:
 .cand[data-undone="true"]::before, .cell[data-undone="true"]::after, .clue[data-undone="true"]::before { content: "\21B6" / ""; position: absolute; top: 0; left: 0; z-index: 2; padding: 0 2px; background: var(--undone); color: var(--bg); font-size: 1rem; font-weight: 700; line-height: 1.1; pointer-events: none; }
 
 .timer { margin: 0; font-variant-numeric: tabular-nums; }
+
+/* Buttons darken a little under the mouse. */
+@media (hover: hover) {
+  .settings button:hover, form button:hover, .note button:hover, .menu button:hover, .dock-bar button:hover:not(:disabled), .dock-turn:hover, #menu-button:hover, #feedback-button:hover, #screen-back:hover { box-shadow: inset 0 0 0 99px color-mix(in srgb, var(--fg) 8%, transparent); }
+}
