@@ -34,6 +34,36 @@ pub fn open_cap(categories: u8, positions: u8) -> u8 {
     recommended_open_cap(categories, positions)
 }
 
+/// A one-tap board size preset offered on the setup screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SizePreset {
+    /// Number of categories.
+    pub categories: u8,
+    /// Number of positions.
+    pub positions: u8,
+    /// Fluent message id for the preset button label.
+    pub label: &'static str,
+}
+
+/// One-tap board sizes on the setup form: small, classic, and large.
+pub const SIZE_PRESETS: [SizePreset; 3] = [
+    SizePreset {
+        categories: 3,
+        positions: 4,
+        label: "setup-size-small",
+    },
+    SizePreset {
+        categories: 4,
+        positions: 5,
+        label: "setup-size-classic",
+    },
+    SizePreset {
+        categories: 6,
+        positions: 6,
+        label: "setup-size-large",
+    },
+];
+
 /// Shortcut values for the given-positions field: many, some, none. They only
 /// fill the field in; a puzzle never records or shows which one was used.
 #[must_use]
@@ -204,6 +234,16 @@ mod tests {
     #[test]
     fn presets_are_many_some_none() {
         assert_eq!(presets(4, 5), [7, 3, 0]);
+    }
+
+    #[test]
+    fn every_board_size_preset_is_valid() {
+        for preset in super::SIZE_PRESETS {
+            let params =
+                zebra_core::params::Params::new(preset.categories, preset.positions, 0, [1; 32]);
+            assert!(params.is_ok(), "{preset:?} must be valid params");
+            assert!(open_cap(preset.categories, preset.positions) > 0);
+        }
     }
 
     #[test]

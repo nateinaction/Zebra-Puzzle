@@ -106,6 +106,7 @@ action-restore = Einblenden
 action-clear = Leeren
 action-close = Schließen
 new-puzzle = Neues Rätsel
+try-again = Nochmal versuchen
 clues-heading = Hinweise
 puzzle-code = Rätselcode
 
@@ -139,6 +140,10 @@ clue-broken = verletzt
 
 setup-heading = Neues Rätsel
 setup-size = Brettgröße
+setup-size-preset-label = Brettgröße auswählen
+setup-size-small = Klein ({ $categories }×{ $positions })
+setup-size-classic = Klassisch ({ $categories }×{ $positions })
+setup-size-large = Groß ({ $categories }×{ $positions })
 setup-categories = Kategorien
 setup-positions = Positionen
 setup-open = Offene Hinweise
@@ -227,6 +232,7 @@ language-label = Sprache
 
 sound-label = Ton
 volume-label = Lautstärke
+volume-percent = { $percent } %
 timer-label = Stoppuhr
 timer-toggle = Meine Rätselzeit messen
 timer-help = Zeigt, wie lange du schon spielst, und merkt sich deinen Durchschnitt für jede Art von Rätsel: Brettgröße, offene Hinweise und was bei einem falschen Zug passiert. Ein schon begonnenes Rätsel wird nicht gemessen. Wenn du die Stoppuhr ausschaltest, werden deine Zeiten verborgen; beim Löschen deiner Daten werden sie entfernt.

@@ -1052,6 +1052,9 @@ mod tests {
         ];
         let number_names = [
             "position",
+            "positions",
+            "categories",
+            "percent",
             "count",
             "max",
             "min",

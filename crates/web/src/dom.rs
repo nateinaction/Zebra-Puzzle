@@ -83,8 +83,26 @@ pub fn focus_back(preferred: &str) {
     }
 }
 
-/// Gap kept between a popover and the edge of the screen, in pixels.
+/// Gap kept between a popover and the edge of its container or screen, in pixels.
 const EDGE: f64 = 8.0;
+
+/// How far to move a box spanning `left..right` so it sits inside
+/// `bound_left..bound_right` with a margin. A box wider than the bounds keeps
+/// its left edge visible.
+#[must_use]
+// Screen coordinates are fractional pixels, so the float lint is waived here.
+#[allow(clippy::float_arithmetic)]
+pub fn shift_into_bounds(left: f64, right: f64, bound_left: f64, bound_right: f64) -> f64 {
+    let min_x = bound_left + EDGE;
+    let max_x = bound_right - EDGE;
+    let over = (right - max_x).max(0.0);
+    let moved = left - over;
+    if moved < min_x {
+        min_x - left
+    } else {
+        -over
+    }
+}
 
 /// How far to move a box spanning `left..right` so it sits inside a screen
 /// `width` wide with a margin. A box wider than the screen keeps its left edge
@@ -93,31 +111,123 @@ const EDGE: f64 = 8.0;
 // Screen coordinates are fractional pixels, so the float lint is waived here.
 #[allow(clippy::float_arithmetic)]
 pub fn shift_into_view(left: f64, right: f64, width: f64) -> f64 {
-    let over = right - (width - EDGE);
-    let moved = left - over.max(0.0);
-    if moved < EDGE {
-        EDGE - left
-    } else {
-        -over.max(0.0)
+    shift_into_bounds(left, right, 0.0, width)
+}
+
+/// Whether a popover hanging below a cell should flip above it because its
+/// bottom edge would be clipped by `clip_bottom` and it fits above `cell_top`.
+#[must_use]
+// Screen coordinates are fractional pixels, so the float lint is waived here.
+#[allow(clippy::float_arithmetic)]
+pub fn should_flip_above(
+    pop_bottom: f64,
+    pop_height: f64,
+    cell_top: f64,
+    clip_top: f64,
+    clip_bottom: f64,
+) -> bool {
+    pop_bottom > clip_bottom && cell_top - pop_height >= clip_top
+}
+
+/// True when the viewport uses the mobile bottom-sheet popover layout.
+#[must_use]
+pub fn is_narrow_sheet() -> bool {
+    web_sys::window()
+        .and_then(|w| w.match_media("(max-width: 600px)").ok().flatten())
+        .is_some_and(|m| m.matches())
+}
+
+/// True when `target` is inside a text input, textarea, select, or editable
+/// region where global keyboard shortcuts should yield to native editing.
+#[must_use]
+pub fn is_editable_target(target: Option<web_sys::EventTarget>) -> bool {
+    target
+        .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+        .is_some_and(|el| {
+            el.closest("input, textarea, select, [contenteditable]")
+                .ok()
+                .flatten()
+                .is_some()
+        })
+}
+
+/// True when `related` is a DOM node contained inside `container`.
+#[must_use]
+pub fn target_inside(
+    container: Option<web_sys::EventTarget>,
+    related: Option<web_sys::EventTarget>,
+) -> bool {
+    let Some(container) = container.and_then(|t| t.dyn_into::<web_sys::Node>().ok()) else {
+        return false;
+    };
+    let Some(related) = related.and_then(|t| t.dyn_into::<web_sys::Node>().ok()) else {
+        return false;
+    };
+    container.contains(Some(&related))
+}
+
+/// True when `document.activeElement` is inside an element matching `selector`.
+#[must_use]
+pub fn active_inside(selector: &str) -> bool {
+    web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.active_element())
+        .is_some_and(|el| el.closest(selector).ok().flatten().is_some())
+}
+
+/// Schedules a fallback check after a `Tab` keypress so a popover or menu
+/// closes even when focus leaves the document viewport (`relatedTarget == null`).
+pub fn schedule_tab_exit(
+    tabbing: StoredValue<bool>,
+    selector: &'static str,
+    close: impl FnOnce() + 'static,
+) {
+    tabbing.set_value(true);
+    set_timeout(
+        move || {
+            if tabbing.get_value() {
+                tabbing.set_value(false);
+                if !active_inside(selector) {
+                    close();
+                }
+            }
+        },
+        Duration::ZERO,
+    );
+}
+
+/// Handles `focusout` after a `Tab` keypress: closes a popover or menu when
+/// focus moved to a node outside `current_target`.
+pub fn close_on_tab_focusout(
+    tabbing: StoredValue<bool>,
+    ev: &web_sys::FocusEvent,
+    close: impl FnOnce(),
+) {
+    if tabbing.get_value() {
+        tabbing.set_value(false);
+        if !target_inside(ev.current_target(), ev.related_target()) {
+            close();
+        }
     }
 }
 
-/// Moves the tile popover sideways when it would run off the screen, as it
-/// does beside the rightmost column. Runs once the popover is in the DOM.
+/// Keeps the tile popover inside its scroll container and the viewport: flips
+/// bottom-row popovers above their cell on desktop viewports so `.board-wrap`
+/// never clips them, and shifts sideways within visible bounds.
 // Same reason as `shift_into_view`: the rectangle is measured in float pixels.
 #[allow(clippy::float_arithmetic, clippy::float_cmp)]
 pub fn keep_popover_in_view() {
-    keep_in_view(dom_ids::SEL_CELL_POPOVER);
+    keep_in_view(dom_ids::SEL_CELL_POPOVER, true);
 }
 
 /// The same for the popup of a clue card.
 pub fn keep_clue_popover_in_view() {
-    keep_in_view(dom_ids::SEL_CLUE_POPOVER);
+    keep_in_view(dom_ids::SEL_CLUE_POPOVER, false);
 }
 
 // Same reason as `shift_into_view`: the rectangle is measured in float pixels.
 #[allow(clippy::float_arithmetic, clippy::float_cmp)]
-fn keep_in_view(selector: &'static str) {
+fn keep_in_view(selector: &'static str, flip_vertical: bool) {
     set_timeout(
         move || {
             let Some(window) = web_sys::window() else {
@@ -131,13 +241,11 @@ fn keep_in_view(selector: &'static str) {
             };
             // The page's own width: on a phone the window's grows to take in a
             // popover that runs off the side, and the shift would fall short.
-            let Some(width) = window
-                .document()
-                .and_then(|d| d.document_element())
-                .map(|root| f64::from(root.client_width()))
-            else {
+            let Some(root) = window.document().and_then(|d| d.document_element()) else {
                 return;
             };
+            let width = f64::from(root.client_width());
+            let height = f64::from(root.client_height());
             let Ok(pop) = pop.dyn_into::<web_sys::HtmlElement>() else {
                 return;
             };
@@ -148,8 +256,44 @@ fn keep_in_view(selector: &'static str) {
             if let Err(e) = style.remove_property("--shift") {
                 tracing::warn!(error = ?e, "could not reset the popover shift");
             }
+            if flip_vertical {
+                if let Err(e) = pop.remove_attribute("data-above") {
+                    tracing::warn!(error = ?e, "could not reset popover vertical placement");
+                }
+            }
+            let wrap_rect = flip_vertical
+                .then(|| {
+                    pop.closest(dom_ids::SEL_BOARD_WRAP)
+                        .ok()
+                        .flatten()
+                        .map(|w| w.get_bounding_client_rect())
+                })
+                .flatten();
             let rect = pop.get_bounding_client_rect();
-            let dx = shift_into_view(rect.left(), rect.right(), width);
+            if flip_vertical && !is_narrow_sheet() {
+                let clip_top = wrap_rect.as_ref().map_or(0.0, |w| w.top().max(0.0));
+                let clip_bottom = wrap_rect
+                    .as_ref()
+                    .map_or(height, |w| w.bottom().min(height));
+                let cell_top = pop
+                    .parent_element()
+                    .map_or_else(|| rect.top(), |p| p.get_bounding_client_rect().top());
+                if should_flip_above(
+                    rect.bottom(),
+                    rect.height(),
+                    cell_top,
+                    clip_top,
+                    clip_bottom,
+                ) {
+                    if let Err(e) = pop.set_attribute("data-above", "true") {
+                        tracing::warn!(error = ?e, "could not flip popover above cell");
+                    }
+                }
+            }
+            let rect = pop.get_bounding_client_rect();
+            let bound_left = wrap_rect.as_ref().map_or(0.0, |w| w.left().max(0.0));
+            let bound_right = wrap_rect.as_ref().map_or(width, |w| w.right().min(width));
+            let dx = shift_into_bounds(rect.left(), rect.right(), bound_left, bound_right);
             if dx != 0.0 {
                 // A refused property leaves the popover where it was.
                 if let Err(e) = style.set_property("--shift", &format!("{dx}px")) {
@@ -163,7 +307,7 @@ fn keep_in_view(selector: &'static str) {
 
 #[cfg(test)]
 mod tests {
-    use super::shift_into_view;
+    use super::{shift_into_bounds, shift_into_view, should_flip_above};
 
     #[test]
     fn a_popover_inside_the_screen_stays_put() {
@@ -178,5 +322,18 @@ mod tests {
     #[test]
     fn a_popover_wider_than_the_screen_keeps_its_left_edge() {
         assert!((shift_into_view(20.0, 500.0, 400.0) + 12.0).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn a_popover_clamps_within_board_wrap_bounds() {
+        assert!((shift_into_bounds(620.0, 760.0, 16.0, 700.0) + 68.0).abs() < f64::EPSILON);
+        assert!((shift_into_bounds(4.0, 160.0, 16.0, 700.0) - 20.0).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn bottom_row_popover_flips_above_when_clipped_and_room_exists() {
+        assert!(should_flip_above(460.0, 60.0, 320.0, 80.0, 410.0));
+        assert!(!should_flip_above(380.0, 60.0, 240.0, 80.0, 410.0));
+        assert!(!should_flip_above(140.0, 60.0, 90.0, 80.0, 120.0));
     }
 }

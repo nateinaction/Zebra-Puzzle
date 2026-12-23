@@ -3,13 +3,42 @@
 //! theme and language to the page.
 
 use leptos::prelude::*;
+use leptos::wasm_bindgen::JsCast;
 use zebra_data::{PlayerData, Theme};
 
-use crate::dom::focus_soon;
+use crate::dom::{close_on_tab_focusout, focus_id, focus_soon, schedule_tab_exit};
 use crate::dom_ids;
 use crate::feedback::FeedbackButton;
 use crate::i18n::{html_lang, I18n};
 use crate::ui::bool_attr;
+
+const MENU_ITEMS: [&str; 4] = [
+    dom_ids::MENU_NEW,
+    dom_ids::MENU_SETTINGS,
+    dom_ids::MENU_DATA,
+    dom_ids::MENU_HOWTO,
+];
+
+/// Next menu item id for arrow / Home / End navigation inside `#menu`.
+#[must_use]
+pub fn step_menu_item(current: &str, key: &str) -> Option<&'static str> {
+    let index = MENU_ITEMS.iter().position(|&id| id == current);
+    match key {
+        "ArrowDown" => {
+            let next = index.map_or(0, |i| (i + 1) % MENU_ITEMS.len());
+            MENU_ITEMS.get(next).copied()
+        }
+        "ArrowUp" => {
+            let prev = index.map_or(MENU_ITEMS.len() - 1, |i| {
+                (i + MENU_ITEMS.len() - 1) % MENU_ITEMS.len()
+            });
+            MENU_ITEMS.get(prev).copied()
+        }
+        "Home" => MENU_ITEMS.first().copied(),
+        "End" => MENU_ITEMS.last().copied(),
+        _ => None,
+    }
+}
 
 /// What the page is showing. The puzzle stays in place, hidden, while another
 /// screen is up, so coming back finds it as it was.
@@ -88,6 +117,7 @@ pub fn TopBar(
     feedback_open: RwSignal<bool>,
 ) -> impl IntoView {
     let menu = RwSignal::new(false);
+    let menu_tabbing = StoredValue::new(false);
     let close = move || {
         menu.set(false);
         focus_soon(dom_ids::MENU_BUTTON.to_string());
@@ -127,7 +157,30 @@ pub fn TopBar(
             <Show when=move || menu.get()>
                 // A tap anywhere else closes the menu.
                 <div class="menu-scrim" on:click=move |_| menu.set(false)></div>
-                <nav id=dom_ids::MENU class="menu" aria-label=move || i18n.say("menu-label", &[])>
+                <nav
+                    id=dom_ids::MENU
+                    class="menu"
+                    aria-label=move || i18n.say("menu-label", &[])
+                    on:keydown=move |ev: web_sys::KeyboardEvent| {
+                        let key = ev.key();
+                        if key == "Tab" {
+                            schedule_tab_exit(menu_tabbing, "#menu", move || menu.set(false));
+                            return;
+                        }
+                        let current = ev
+                            .target()
+                            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+                            .map(|e| e.id())
+                            .unwrap_or_default();
+                        if let Some(target) = step_menu_item(&current, &key) {
+                            ev.prevent_default();
+                            focus_id(target);
+                        }
+                    }
+                    on:focusout=move |ev: web_sys::FocusEvent| {
+                        close_on_tab_focusout(menu_tabbing, &ev, || menu.set(false));
+                    }
+                >
                     <button type="button" id=dom_ids::MENU_NEW on:click=move |_| new_puzzle()>
                         {move || i18n.say("new-puzzle", &[])}
                     </button>
@@ -148,7 +201,8 @@ pub fn TopBar(
 
 #[cfg(test)]
 mod tests {
-    use super::theme_attr;
+    use super::{step_menu_item, theme_attr};
+    use crate::dom_ids;
     use zebra_data::Theme;
 
     #[test]
@@ -156,5 +210,34 @@ mod tests {
         assert_eq!(theme_attr(Theme::System), None);
         assert_eq!(theme_attr(Theme::Light), Some("light"));
         assert_eq!(theme_attr(Theme::Dark), Some("dark"));
+    }
+
+    #[test]
+    fn menu_arrows_step_and_wrap_between_items() {
+        assert_eq!(
+            step_menu_item(dom_ids::MENU_NEW, "ArrowDown"),
+            Some(dom_ids::MENU_SETTINGS)
+        );
+        assert_eq!(
+            step_menu_item(dom_ids::MENU_HOWTO, "ArrowDown"),
+            Some(dom_ids::MENU_NEW)
+        );
+        assert_eq!(
+            step_menu_item(dom_ids::MENU_NEW, "ArrowUp"),
+            Some(dom_ids::MENU_HOWTO)
+        );
+        assert_eq!(
+            step_menu_item(dom_ids::MENU_DATA, "ArrowUp"),
+            Some(dom_ids::MENU_SETTINGS)
+        );
+        assert_eq!(
+            step_menu_item(dom_ids::MENU_DATA, "Home"),
+            Some(dom_ids::MENU_NEW)
+        );
+        assert_eq!(
+            step_menu_item(dom_ids::MENU_NEW, "End"),
+            Some(dom_ids::MENU_HOWTO)
+        );
+        assert_eq!(step_menu_item(dom_ids::MENU_NEW, "Enter"), None);
     }
 }

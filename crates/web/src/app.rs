@@ -22,8 +22,9 @@ use crate::clue_dock::ClueDock;
 use crate::clues::{self, Mode};
 use crate::config::{parse_query, random_seed, seed_hex, Config};
 use crate::data_panel::DataPanel;
+use crate::dom_ids;
 use crate::feedback::FeedbackDialog;
-use crate::game::Step;
+use crate::game::{self, Step};
 use crate::i18n::{initial_language, I18n, Texts};
 use crate::session::{self, lost_at, step_cue, UndoneStep};
 use crate::settings::SettingsScreen;
@@ -38,6 +39,7 @@ use crate::toast::{Toaster, Toasts};
 use crate::toolbar::{apply_to_document, Screen, TopBar};
 
 /// Everything chosen before the first frame.
+#[derive(Clone)]
 struct Setup {
     config: Config,
     play: Play,
@@ -173,6 +175,32 @@ pub fn App() -> impl IntoView {
         screen.set(Screen::Play);
         page.set(Page::Game(bump()));
     });
+    let on_new_puzzle = Callback::new(move |()| {
+        let pushed = web_sys::window().is_some_and(|w| {
+            w.location()
+                .pathname()
+                .ok()
+                .filter(|path| !path.is_empty())
+                .and_then(|path| {
+                    w.history()
+                        .ok()
+                        .and_then(|h| h.push_state_with_url(&JsValue::NULL, "", Some(&path)).ok())
+                })
+                .is_some()
+        });
+        if pushed {
+            pending.set_value(None);
+            screen.set(Screen::Play);
+            page.set(Page::Setup(bump()));
+        } else {
+            crate::toolbar::new_puzzle();
+        }
+    });
+    let on_restart = Callback::new(move |fresh: Setup| {
+        pending.set_value(Some(Ok(fresh)));
+        screen.set(Screen::Play);
+        page.set(Page::Game(bump()));
+    });
     let on_erase = Callback::new(move |()| {
         feedback_notes.set(String::new());
         pending.set_value(None);
@@ -231,7 +259,10 @@ pub fn App() -> impl IntoView {
     let content = move || match page.get() {
         Page::Setup(_) => view! { <SetupScreen i18n data notice help=open on_start /> }.into_any(),
         Page::Game(_) => match pending.try_update_value(Option::take).flatten() {
-            Some(Ok(setup)) => view! { <Game setup i18n data notice open screen /> }.into_any(),
+            Some(Ok(setup)) => view! {
+                <Game setup i18n data notice open screen feedback_open on_new_puzzle on_restart />
+            }
+            .into_any(),
             Some(Err(e)) => view! { <p role="alert">{e}</p> }.into_any(),
             None => view! { <SetupScreen i18n data notice help=open on_start /> }.into_any(),
         },
@@ -274,7 +305,11 @@ fn Game(
     notice: RwSignal<Option<Notice>>,
     open: RwSignal<Option<Topic>>,
     screen: RwSignal<Screen>,
+    feedback_open: RwSignal<bool>,
+    on_new_puzzle: Callback<()>,
+    on_restart: Callback<Setup>,
 ) -> impl IntoView {
+    let fresh_setup = StoredValue::new(setup.clone());
     let Setup {
         config,
         play,
@@ -554,6 +589,29 @@ fn Game(
         );
     };
 
+    // Desktop Undo shortcut (Ctrl+Z / Cmd+Z), yielding to text inputs and dialogs.
+    let on_undo_key =
+        window_event_listener(leptos::ev::keydown, move |ev: web_sys::KeyboardEvent| {
+            if !game::is_undo_shortcut(
+                &ev.key(),
+                ev.ctrl_key() || ev.meta_key(),
+                ev.shift_key() || ev.alt_key(),
+            ) {
+                return;
+            }
+            if screen.get_untracked() != Screen::Play
+                || open.get_untracked().is_some()
+                || feedback_open.get_untracked()
+                || crate::dom::is_editable_target(ev.target())
+                || !can_undo.get_untracked()
+            {
+                return;
+            }
+            ev.prevent_default();
+            undo();
+        });
+    on_cleanup(move || on_undo_key.remove());
+
     let tile_art = move |tile: Tile| -> AnyView {
         families.with_value(|f| {
             f.get(usize::from(tile.category))
@@ -628,7 +686,34 @@ fn Game(
             <p role="status" class="notice">
                 {move || notice.get().map(|n| say(n.message(), &[]))}
             </p>
-            <p class=status_class>{status_text}</p>
+            <Show when=move || view.with(|v| v.status != Status::InProgress)>
+                <div class=status_class>
+                    <p class="status-text">{status_text}</p>
+                    <div class="status-actions">
+                        <Show when=move || view.with(|v| v.status == Status::Lost)>
+                            <button
+                                type="button"
+                                id=dom_ids::STATUS_TRY_AGAIN
+                                class="status-retry"
+                                on:click=move |_| {
+                                    puzzle_id.with_value(|id| storage::clear_progress(id));
+                                    on_restart.run(fresh_setup.get_value());
+                                }
+                            >
+                                {move || say("try-again", &[])}
+                            </button>
+                        </Show>
+                        <button
+                            type="button"
+                            id=dom_ids::STATUS_NEW_PUZZLE
+                            class="status-new"
+                            on:click=move |_| on_new_puzzle.run(())
+                        >
+                            {move || say("new-puzzle", &[])}
+                        </button>
+                    </div>
+                </div>
+            </Show>
             <Show when=move || elapsed.with(Option::is_some)>
                 <p class="timer"><span role="timer">{time_text}</span>" "{average_text}</p>
             </Show>

@@ -95,6 +95,7 @@ action-restore = Показать
 action-clear = Очистить
 action-close = Закрыть
 new-puzzle = Новая головоломка
+try-again = Попробовать снова
 clues-heading = Подсказки
 puzzle-code = Код головоломки
 
@@ -128,6 +129,10 @@ clue-broken = нарушена
 
 setup-heading = Новая головоломка
 setup-size = Размер поля
+setup-size-preset-label = Выбрать размер поля
+setup-size-small = Малый ({ $categories }×{ $positions })
+setup-size-classic = Обычный ({ $categories }×{ $positions })
+setup-size-large = Большой ({ $categories }×{ $positions })
 setup-categories = Категории
 setup-positions = Позиции
 setup-open = Открытые подсказки
@@ -230,6 +235,7 @@ language-label = Язык
 
 sound-label = Звук
 volume-label = Громкость
+volume-percent = { $percent }%
 timer-label = Таймер
 timer-toggle = Засекать время решения
 timer-help = Показывает, сколько времени вы играете, и хранит среднее для каждого вида головоломки: размер поля, открытые подсказки и последствия неверного хода. Уже начатая головоломка не засекается. Если выключить таймер, сохранённое время будет скрыто; удаление данных сотрёт его.

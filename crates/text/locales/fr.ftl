@@ -102,6 +102,7 @@ action-restore = Afficher
 action-clear = Vider
 action-close = Fermer
 new-puzzle = Nouveau puzzle
+try-again = Réessayer
 clues-heading = Indices
 puzzle-code = Code du puzzle
 
@@ -135,6 +136,10 @@ clue-broken = enfreint
 
 setup-heading = Nouveau puzzle
 setup-size = Taille du plateau
+setup-size-preset-label = Choisir une taille du plateau
+setup-size-small = Petit ({ $categories }×{ $positions })
+setup-size-classic = Classique ({ $categories }×{ $positions })
+setup-size-large = Grand ({ $categories }×{ $positions })
 setup-categories = Catégories
 setup-positions = Positions
 setup-open = Indices ouverts
@@ -234,6 +239,7 @@ language-label = Langue
 
 sound-label = Son
 volume-label = Volume
+volume-percent = { $percent } %
 timer-label = Chronomètre
 timer-toggle = Chronométrer mes puzzles
 timer-help = Affiche depuis combien de temps vous jouez et garde votre moyenne pour chaque sorte de puzzle : taille du plateau, indices ouverts et effet d'un mauvais coup. Un puzzle déjà commencé n'est pas chronométré. Désactiver le chronomètre cache vos temps ; effacer vos données les supprime.

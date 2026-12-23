@@ -208,3 +208,22 @@ test('a hamburger menu at the top left holds Settings and How to play, and Setti
   assert.equal(await page.locator('[role=grid]').isVisible(), true);
   assert.equal(await page.locator('.clue').first().getAttribute('data-lit'), 'true');
 });
+
+test('hamburger menu supports ArrowDown/ArrowUp navigation and closes when Tab leaves it', async ({ page }) => {
+  await page.goto(`/?${settings}&failure=warning`);
+  await page.waitForSelector('[role=grid]');
+  await page.locator('#menu-button').click();
+  await page.waitForFunction(() => document.activeElement?.id === 'menu-new');
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await page.evaluate(() => document.activeElement?.id), 'menu-settings');
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await page.evaluate(() => document.activeElement?.id), 'menu-data');
+  await page.keyboard.press('ArrowUp');
+  assert.equal(await page.evaluate(() => document.activeElement?.id), 'menu-settings');
+  await page.keyboard.press('ArrowUp');
+  assert.equal(await page.evaluate(() => document.activeElement?.id), 'menu-new');
+  await page.keyboard.press('ArrowUp');
+  assert.equal(await page.evaluate(() => document.activeElement?.id), 'menu-howto');
+  await page.keyboard.press('Tab');
+  await page.locator('#menu').waitFor({ state: 'detached' });
+});

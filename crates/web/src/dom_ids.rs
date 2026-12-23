@@ -41,6 +41,14 @@ pub const FEEDBACK_TITLE: &str = "feedback-title";
 /// Notes textarea inside the feedback dialog.
 pub const FEEDBACK_NOTES: &str = "feedback-notes";
 
+/// New-puzzle action button inside the end-of-game status banner.
+pub const STATUS_NEW_PUZZLE: &str = "status-new-puzzle";
+/// Try-again action button inside the lost-puzzle status banner.
+pub const STATUS_TRY_AGAIN: &str = "status-try-again";
+
+/// Live percentage readout beside the settings volume slider.
+pub const VOLUME_VALUE: &str = "volume-value";
+
 /// Selector matching any open dialog element.
 pub const SEL_DIALOG: &str = "[role=dialog]";
 /// Selector matching the board cell popover.
@@ -49,6 +57,8 @@ pub const SEL_CELL_POPOVER: &str = ".cell .popover";
 pub const SEL_CLUE_POPOVER: &str = ".clue .popover";
 /// Selector matching the clue panel container.
 pub const SEL_CLUE_PANEL: &str = ".clue-panel";
+/// Selector matching the horizontally scrollable board wrapper.
+pub const SEL_BOARD_WRAP: &str = ".board-wrap";
 
 /// The element id of a clue card list item.
 #[must_use]

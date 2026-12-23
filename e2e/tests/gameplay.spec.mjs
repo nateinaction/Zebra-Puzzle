@@ -469,3 +469,155 @@ test('the play-by-play drops in as a notification, goes after two seconds, and c
   await page.mouse.up();
   assert.equal(await toast.count(), 1);
 });
+
+test('winning and losing show persistent end-of-game actions to start a new puzzle or try again', async ({ page }) => {
+  await page.goto(`/?${settings}&failure=warning`);
+  await page.waitForSelector('[role=grid]');
+  await solve(page);
+  await page.locator('.status-won').waitFor();
+  // Even after the win toast disappears, the persistent New puzzle action remains visible.
+  await page.waitForTimeout(2500);
+  await page.locator('.status-won #status-new-puzzle').waitFor();
+  await page.locator('.status-won #status-new-puzzle').click();
+  await page.getByRole('heading', { name: 'New puzzle' }).waitFor();
+
+  // After a loss, both Try again and New puzzle are persistently available.
+  await page.goto(`/?${settings}&failure=loss`);
+  await page.waitForSelector('[role=grid]');
+  for (let i = 0; i < 40 && !(await page.locator('.status-lost').count()); i += 1) {
+    await choose(page, page.locator('[data-state=open] button.cand[data-status=candidate]').first());
+  }
+  await page.locator('.status-lost').waitFor();
+  await page.locator('.status-lost #status-new-puzzle').waitFor();
+  await page.locator('.status-lost #status-try-again').click();
+  await page.locator('.status-lost').waitFor({ state: 'detached' });
+  assert.equal(await page.locator('[data-failed=true]').count(), 0);
+  assert.equal(await page.evaluate(() => localStorage.getItem('zebra.moves')), null);
+});
+
+test('clicking outside closes tile and clue popovers, Tab exits them, and repeat-clicking an answered cell toggles its popover', async ({ page }) => {
+  const rows = await loseAndRead(page);
+  await page.goto(`/?${settings}&failure=warning`);
+  await page.waitForSelector('[role=grid]');
+
+  // Outside click closes tile popover.
+  const cell = page.locator('[data-state=open]').first();
+  const cellId = await cell.getAttribute('id');
+  const [, r, c] = cellId.split('-').map(Number);
+  await cell.locator('button.cand[data-status=candidate]').first().click();
+  await page.locator('.cell .popover').waitFor();
+  await page.locator('.topbar h1').click();
+  await page.locator('.cell .popover').waitFor({ state: 'detached' });
+
+  // Tabbing out of tile popover closes it.
+  await cell.locator('button.cand[data-status=candidate]').first().click();
+  await page.waitForFunction(() => document.activeElement?.id === 'pop-primary');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await page.locator('.cell .popover').waitFor({ state: 'detached' });
+
+  // Outside click closes clue popover, and Tabbing out closes it too.
+  await page.locator('.clue .clue-btn').first().click();
+  await page.locator('.clue .popover').waitFor();
+  await page.locator('.topbar h1').click();
+  await page.locator('.clue .popover').waitFor({ state: 'detached' });
+
+  await page.locator('.clue .clue-btn').first().click();
+  await page.waitForFunction(() => document.activeElement?.id === 'clue-pop-primary');
+  for (let i = 0; i < 4 && (await page.locator('.clue .popover').count()); i += 1) {
+    await page.keyboard.press('Tab');
+  }
+  await page.locator('.clue .popover').waitFor({ state: 'detached' });
+
+  // Repeat-clicking an answered cell toggles its popover closed.
+  await cell.locator(`button[aria-label^="${rows[r][c]},"]`).click();
+  await page.locator('#pop-primary').click();
+  const answered = page.locator(`#${cellId}[data-state=answered]`);
+  await answered.waitFor();
+  await answered.click();
+  await answered.getByRole('dialog').waitFor();
+  await answered.click({ position: { x: 3, y: 3 } });
+  await answered.getByRole('dialog').waitFor({ state: 'detached' });
+});
+
+test('2D candidate arrows, Enter skipping ruled-out tiles, Ctrl+Z undo, and right-click hide/restore work', async ({ page }) => {
+  const rows = await loseAndRead(page);
+  await page.goto(`/?${settings}&failure=warning`);
+  await page.waitForSelector('[role=grid]');
+
+  // Find a cell whose row has a given/ruled-out tile so Enter must skip ruled-out slots.
+  const givenCell = page.locator('[role=gridcell][data-state=given]').first();
+  const [, gr] = (await givenCell.getAttribute('id')).split('-').map(Number);
+  const openInRow = page.locator(`[id^="cell-${gr}-"][data-state=open]`).first();
+  const openId = await openInRow.getAttribute('id');
+  const [, r, c] = openId.split('-').map(Number);
+
+  // Enter on an open cell focuses a non-ruled-out candidate.
+  await openInRow.focus();
+  await page.keyboard.press('Enter');
+  const firstFocused = await active(page);
+  assert.match(firstFocused, new RegExp(`^cand-${r}-${c}-`));
+  assert.notEqual(await page.locator(`#${firstFocused}`).getAttribute('data-status'), 'ruled-out');
+
+  // 2D candidate grid on 4 positions (2 columns): ArrowDown from 0 jumps to 2, ArrowUp returns to 0.
+  await page.locator(`#cand-${r}-${c}-0`).focus();
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await active(page), `cand-${r}-${c}-2`);
+  await page.keyboard.press('ArrowUp');
+  assert.equal(await active(page), `cand-${r}-${c}-0`);
+
+  // Desktop right-click hides an open candidate directly and restores a hidden one.
+  const candLabels = await openInRow
+    .locator('button.cand[data-status=candidate]')
+    .evaluateAll((bs) => bs.map((b) => b.getAttribute('aria-label')));
+  const wrongLabel = candLabels.find((l) => !l.startsWith(`${rows[r][c]},`));
+  assert.ok(wrongLabel, 'a wrong open candidate exists');
+  const wrongName = wrongLabel.split(',')[0];
+  const wrongCand = openInRow.locator(`button[aria-label^="${wrongName},"]`);
+  await wrongCand.click({ button: 'right' });
+  await page.waitForFunction(
+    (sel) => document.querySelector(sel)?.getAttribute('data-status') === 'hidden',
+    `#${await wrongCand.getAttribute('id')}`,
+  );
+  assert.equal(await page.locator('.cell .popover').count(), 0);
+
+  await wrongCand.click({ button: 'right' });
+  await page.waitForFunction(
+    (sel) => document.querySelector(sel)?.getAttribute('data-status') === 'candidate',
+    `#${await wrongCand.getAttribute('id')}`,
+  );
+
+  // Ctrl+Z undoes the last move, but yields while typing in the Feedback textarea.
+  await wrongCand.click({ button: 'right' });
+  await page.waitForFunction(
+    (sel) => document.querySelector(sel)?.getAttribute('data-status') === 'hidden',
+    `#${await wrongCand.getAttribute('id')}`,
+  );
+  await page.locator('#feedback-button').click();
+  await page.locator('#feedback-notes').fill('draft note');
+  await page.keyboard.press('Control+z');
+  assert.equal(await wrongCand.getAttribute('data-status'), 'hidden');
+  await page.keyboard.press('Escape');
+  await page.locator('[role=dialog]').waitFor({ state: 'detached' });
+
+  await page.keyboard.press('Control+z');
+  await page.waitForFunction(
+    (sel) => document.querySelector(sel)?.getAttribute('data-status') === 'candidate',
+    `#${await wrongCand.getAttribute('id')}`,
+  );
+});
+
+test('bottom-row desktop popovers flip above their cell without clipping and position indices are shown', async ({ page }) => {
+  await page.goto('/?c=4&p=5&o=0&seed=3&failure=warning');
+  await page.waitForSelector('[role=grid]');
+  assert.deepEqual(await page.locator('.board-indices .pos-index').allTextContents(), ['1', '2', '3', '4', '5']);
+
+  await page.locator('#cand-3-0-0').click();
+  const dialog = page.locator('.cell .popover');
+  await dialog.waitFor();
+  await page.waitForFunction(() => document.activeElement?.id === 'pop-primary');
+  assert.equal(await dialog.getAttribute('data-above'), 'true');
+  const pop = await dialog.boundingBox();
+  const wrap = await page.locator('.board-wrap').boundingBox();
+  assert.ok(pop.y >= wrap.y - 1 && pop.y + pop.height <= wrap.y + wrap.height + 1, 'popover stays vertically inside board-wrap');
+});

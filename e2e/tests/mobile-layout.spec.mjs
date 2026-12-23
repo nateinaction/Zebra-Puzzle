@@ -216,3 +216,27 @@ phoneTest.describe('wide touch screen', () => {
     assert.ok(d.x >= 0 && d.x + d.width <= view.width, `popover inside the width (${d.x}..${d.x + d.width} of ${view.width})`);
   });
 });
+
+phoneTest('mobile bottom sheet offers an explicit Close button for Choose and Restore popovers', async ({ page }) => {
+  await page.goto('/?c=3&p=4&o=1&seed=11&failure=quiet');
+  await page.waitForSelector('[role=grid]');
+  const cand = page.locator('[data-state=open] button.cand[data-status=candidate]').first();
+  await cand.tap();
+  const dialog = page.locator('.cell [role=dialog]');
+  await dialog.waitFor();
+  const closeBtn = dialog.getByRole('button', { name: 'Close' });
+  await closeBtn.waitFor();
+  assert.ok((await closeBtn.boundingBox()).height >= 44, 'Close button is touch-sized');
+  await closeBtn.tap();
+  await dialog.waitFor({ state: 'detached' });
+
+  // Hide the candidate, then re-open its Restore sheet and confirm Close is present there too.
+  await cand.tap();
+  await dialog.getByRole('button', { name: 'Hide' }).tap();
+  const hidden = page.locator('[data-state=open] button.cand[data-status=hidden]').first();
+  await hidden.tap();
+  await dialog.waitFor();
+  assert.deepEqual(await dialog.getByRole('button').allTextContents(), ['Show', 'Close']);
+  await dialog.getByRole('button', { name: 'Close' }).tap();
+  await dialog.waitFor({ state: 'detached' });
+});
