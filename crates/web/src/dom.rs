@@ -5,6 +5,8 @@ use std::time::Duration;
 use leptos::prelude::*;
 use leptos::wasm_bindgen::JsCast;
 
+use crate::dom_ids;
+
 /// True while the screen is taller than it is wide, when the board is turned.
 #[must_use]
 pub fn is_portrait() -> bool {
@@ -105,12 +107,12 @@ pub fn shift_into_view(left: f64, right: f64, width: f64) -> f64 {
 // Same reason as `shift_into_view`: the rectangle is measured in float pixels.
 #[allow(clippy::float_arithmetic, clippy::float_cmp)]
 pub fn keep_popover_in_view() {
-    keep_in_view(".cell .popover");
+    keep_in_view(dom_ids::SEL_CELL_POPOVER);
 }
 
 /// The same for the popup of a clue card.
 pub fn keep_clue_popover_in_view() {
-    keep_in_view(".clue .popover");
+    keep_in_view(dom_ids::SEL_CLUE_POPOVER);
 }
 
 // Same reason as `shift_into_view`: the rectangle is measured in float pixels.

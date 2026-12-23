@@ -4,19 +4,10 @@ use leptos::prelude::*;
 use zebra_core::language::Language;
 use zebra_data::{ClueView, PlayerData, Theme};
 
-use crate::dom::focus_soon;
 use crate::i18n::{lang_setting, I18n};
 use crate::storage::{commit, Notice};
 use crate::toolbar::{theme_attr, Screen};
-
-/// `"true"` or `"false"`, the strings ARIA expects.
-const fn pressed(on: bool) -> &'static str {
-    if on {
-        "true"
-    } else {
-        "false"
-    }
-}
+use crate::ui::{bool_attr, BackButton};
 
 /// The settings page.
 #[component]
@@ -97,12 +88,7 @@ pub fn SettingsScreen(
     view! {
         <main class="settings">
             <h2>{move || i18n.say("settings-title", &[])}</h2>
-            <p>
-                <button type="button" id="screen-back" on:click=move |_| {
-                    screen.set(Screen::Play);
-                    focus_soon("menu-button".to_string());
-                }>{move || i18n.say("back-to-puzzle", &[])}</button>
-            </p>
+            <BackButton i18n screen />
             <fieldset>
                 <legend>{move || i18n.say("language-label", &[])}</legend>
                 <label for="lang" class="visually-hidden">{move || i18n.say("language-label", &[])}</label>
@@ -137,10 +123,10 @@ pub fn SettingsScreen(
             <fieldset>
                 <legend>{move || i18n.say("clue-view-label", &[])}</legend>
                 <button type="button" id="clue-view-pictures"
-                    aria-pressed=move || pressed(clue_view() == ClueView::Pictures)
+                    aria-pressed=move || bool_attr(clue_view() == ClueView::Pictures)
                     on:click=move |_| choose_clue_view(ClueView::Pictures)>{move || i18n.say("clue-view-pictures", &[])}</button>
                 <button type="button" id="clue-view-words"
-                    aria-pressed=move || pressed(clue_view() == ClueView::Words)
+                    aria-pressed=move || bool_attr(clue_view() == ClueView::Words)
                     on:click=move |_| choose_clue_view(ClueView::Words)>{move || i18n.say("clue-view-words", &[])}</button>
             </fieldset>
             <fieldset>

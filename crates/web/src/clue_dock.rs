@@ -8,14 +8,12 @@
 use leptos::ev;
 use leptos::prelude::*;
 
-use crate::clues::{listed, Kind, Mode, ORDER};
+use crate::clues::{group_listed, Kind, Mode};
 use crate::dom::focus_soon;
+use crate::dom_ids;
 use crate::i18n::I18n;
 use crate::pager::{swipe, Pager, Turn};
-
-/// The element ids of the arrows.
-const PREVIOUS: &str = "dock-previous";
-const NEXT: &str = "dock-next";
+use crate::ui::bool_attr;
 
 /// Sets or clears a flag attribute on an element. A refused attribute leaves
 /// the clue as it was, so it is only logged.
@@ -44,14 +42,17 @@ fn fit_page(all: &[usize], passing: &[usize], start: usize) -> usize {
     let Some(document) = web_sys::window().and_then(|w| w.document()) else {
         return 0;
     };
-    let card = |index: usize| document.get_element_by_id(&format!("clue-{index}"));
+    let card = |index: usize| document.get_element_by_id(&dom_ids::clue_id(index));
     for &index in all {
         if let Some(element) = card(index) {
             set_flag(&element, "data-cur", false);
             set_flag(&element, "data-hide", !passing.contains(&index));
         }
     }
-    let panel = document.query_selector(".clue-panel").ok().flatten();
+    let panel = document
+        .query_selector(dom_ids::SEL_CLUE_PANEL)
+        .ok()
+        .flatten();
     let mut shown = 0;
     for &index in passing.iter().skip(start) {
         let Some(element) = card(index) else {
@@ -186,10 +187,10 @@ fn has_focus(id: &str) -> bool {
 /// other arrow, where focus should go once `next` is on show, so a keyboard
 /// player is not sent back to the top.
 fn arrow_to_focus(next: Page) -> Option<&'static str> {
-    if !next.after && next.before && has_focus(NEXT) {
-        Some(PREVIOUS)
-    } else if !next.before && next.after && has_focus(PREVIOUS) {
-        Some(NEXT)
+    if !next.after && next.before && has_focus(dom_ids::DOCK_NEXT) {
+        Some(dom_ids::DOCK_PREVIOUS)
+    } else if !next.before && next.after && has_focus(dom_ids::DOCK_PREVIOUS) {
+        Some(dom_ids::DOCK_NEXT)
     } else {
         None
     }
@@ -212,7 +213,7 @@ fn filters(kinds: Vec<Kind>, pager: RwSignal<Pager>, i18n: I18n) -> impl IntoVie
         .map(|kind| {
             view! {
                 <button type="button"
-                    aria-pressed=move || pager.with(|p| p.shows_kind(kind)).to_string()
+                    aria-pressed=move || bool_attr(pager.with(|p| p.shows_kind(kind)))
                     on:click=move |_| pager.update(|p| *p = p.toggled_kind(kind))>
                     {move || say(kind.message())}
                 </button>
@@ -220,14 +221,14 @@ fn filters(kinds: Vec<Kind>, pager: RwSignal<Pager>, i18n: I18n) -> impl IntoVie
         })
         .collect_view();
     view! {
-        <div class="dock-filters" role="group" aria-labelledby="dock-filters-label">
-            <span class="dock-filters-label" id="dock-filters-label">
+        <div class="dock-filters" role="group" aria-labelledby=dom_ids::DOCK_FILTERS_LABEL>
+            <span class="dock-filters-label" id=dom_ids::DOCK_FILTERS_LABEL>
                 <svg viewBox="0 0 16 16" aria-hidden="true"><polygon points="1,2 15,2 10,8 10,14 6,12 6,8" /></svg>
                 {move || say("dock-filters")}
             </span>
             {chips}
             <button type="button"
-                aria-pressed=move || pager.with(Pager::shows_hidden).to_string()
+                aria-pressed=move || bool_attr(pager.with(Pager::shows_hidden))
                 on:click=move |_| pager.update(|p| *p = p.toggled_hidden())>
                 {move || say("dock-hidden-clues")}
             </button>
@@ -267,15 +268,10 @@ pub fn ClueDock(
     children: Children,
 ) -> impl IntoView {
     // The pages follow the clues as they are shown: only the listed kinds, grouped
-    // by kind. The sort is stable, so each group keeps its own order.
-    let mut clues = clues;
-    clues.retain(|(_, kind)| listed(*kind));
-    clues.sort_by_key(|(_, kind)| ORDER.iter().position(|k| k == kind));
-    let kinds: Vec<Kind> = ORDER
-        .iter()
-        .copied()
-        .filter(|kind| clues.iter().any(|(_, k)| k == kind))
-        .collect();
+    // by kind via the single ordering source of truth in `clues`.
+    let grouped = group_listed(clues, |&(_, kind)| kind);
+    let kinds: Vec<Kind> = grouped.iter().map(|&(kind, _)| kind).collect();
+    let clues: Vec<(usize, Kind)> = grouped.into_iter().flat_map(|(_, group)| group).collect();
     let say = move |id: &str| i18n.say(id, &[]);
     let pager = RwSignal::new(Pager::default());
     let (passing, page) = track_page(&clues, pager, used, reveal, mode, on_screen);
@@ -338,7 +334,7 @@ pub fn ClueDock(
     view! {
         <div class="clue-dock">
             <div class="clue-area">
-                <button type="button" class="dock-turn" id=PREVIOUS
+                <button type="button" class="dock-turn" id=dom_ids::DOCK_PREVIOUS
                     hidden=move || !page.get().before
                     aria-label=move || say("dock-previous")
                     on:click=move |_| turn(Turn::Previous)>
@@ -351,7 +347,7 @@ pub fn ClueDock(
                     <h2>{move || say("clues-heading")}</h2>
                     {children()}
                 </section>
-                <button type="button" class="dock-turn" id=NEXT
+                <button type="button" class="dock-turn" id=dom_ids::DOCK_NEXT
                     hidden=move || !page.get().after
                     aria-label=move || say("dock-next")
                     on:click=move |_| turn(Turn::Next)>

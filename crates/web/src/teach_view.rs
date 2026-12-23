@@ -13,11 +13,13 @@ use zebra_text::Arg;
 
 use crate::art::art_view;
 use crate::clues;
-use crate::dom::{focus_back, focus_id, focus_soon};
+use crate::dom::{focus_back, focus_soon};
+use crate::dom_ids;
 use crate::i18n::I18n;
 use crate::storage::{commit, Notice};
 use crate::teach::{tip_visible, Topic, ALL, STRIP_POSITIONS, STRIP_ROWS};
 use crate::toolbar::Screen;
+use crate::ui::{BackButton, ModalDialog};
 
 /// The animals, fruit and food families the examples draw from.
 fn example_families() -> Vec<Family> {
@@ -148,11 +150,11 @@ pub fn HelpButton(
         i18n.say("help-label", &[("topic", Arg::from(&title))])
     };
     view! {
-        <button type="button" class="help" id=format!("help-{}", topic.id())
+        <button type="button" class="help" id=dom_ids::help_id(topic.id())
             aria-haspopup="dialog" aria-label=label
             on:click=move |_| {
                 open.set(Some(topic));
-                focus_soon("explain-close".to_string());
+                focus_soon(dom_ids::EXPLAIN_CLOSE.to_string());
             }>"?"</button>
     }
 }
@@ -170,43 +172,27 @@ pub fn Explainer(
     /// The language in force.
     i18n: I18n,
 ) -> impl IntoView {
-    let close = move || {
+    const FOCUS_CYCLE: &[&str] = &[dom_ids::EXPLAIN_CLOSE];
+    let on_close = Callback::new(move |()| {
         if let Some(topic) = open.get_untracked() {
             open.set(None);
-            focus_back(&format!("help-{}", topic.id()));
+            focus_back(&dom_ids::help_id(topic.id()));
         }
-    };
+    });
+    let is_open = Signal::derive(move || open.get().is_some());
     view! {
-        <Show when=move || open.get().is_some()>
-            // The backdrop closes the dialog when tapped; taps inside it do not.
-            <div class="scrim" on:click=move |ev: web_sys::MouseEvent| {
-                if ev.target() == ev.current_target() {
-                    close();
-                }
-            }>
-                <div role="dialog" aria-modal="true" class="explainer" aria-labelledby="explain-title"
-                    on:keydown=move |ev: web_sys::KeyboardEvent| {
-                        match ev.key().as_str() {
-                            "Escape" => {
-                                ev.stop_propagation();
-                                close();
-                            }
-                            // The close button is the only control inside, so
-                            // focus stays on it rather than leaving the modal.
-                            "Tab" => {
-                                ev.prevent_default();
-                                focus_id("explain-close");
-                            }
-                            _ => {}
-                        }
-                    }>
-                    <button type="button" id="explain-close" class="dialog-close" aria-label=move || i18n.say("help-close", &[]) on:click=move |_| close()></button>
-                    <div class="explain-scroll">
-                        {move || open.get().map(|topic| body(topic, i18n, Some("explain-title")))}
-                    </div>
-                </div>
-            </div>
-        </Show>
+        <ModalDialog
+            open=is_open
+            dialog_class="explainer"
+            body_class="explain-scroll"
+            title_id=dom_ids::EXPLAIN_TITLE
+            close_id=dom_ids::EXPLAIN_CLOSE
+            focus_cycle=FOCUS_CYCLE
+            on_close
+            i18n
+        >
+            {move || open.get().map(|topic| body(topic, i18n, Some(dom_ids::EXPLAIN_TITLE)))}
+        </ModalDialog>
     }
 }
 
@@ -229,12 +215,7 @@ pub fn HelpPage(
     view! {
         <main>
             <h2>{move || i18n.say("help-page-title", &[])}</h2>
-            <p>
-                <button type="button" id="screen-back" on:click=move |_| {
-                    screen.set(Screen::Play);
-                    focus_soon("menu-button".to_string());
-                }>{move || i18n.say("back-to-puzzle", &[])}</button>
-            </p>
+            <BackButton i18n screen />
             {topics}
         </main>
     }

@@ -141,27 +141,13 @@ pub fn initial_language(data: &PlayerData, browser: &[String]) -> Language {
 /// The language a saved setting names.
 #[must_use]
 pub const fn language_of_setting(setting: Lang) -> Language {
-    match setting {
-        Lang::English => Language::English,
-        Lang::Spanish => Language::Spanish,
-        Lang::French => Language::French,
-        Lang::German => Language::German,
-        Lang::Portuguese => Language::Portuguese,
-        Lang::Russian => Language::Russian,
-    }
+    setting.to_language()
 }
 
 /// The settings value for a language.
 #[must_use]
 pub const fn lang_setting(language: Language) -> Lang {
-    match language {
-        Language::English => Lang::English,
-        Language::Spanish => Lang::Spanish,
-        Language::French => Lang::French,
-        Language::German => Lang::German,
-        Language::Portuguese => Lang::Portuguese,
-        Language::Russian => Lang::Russian,
-    }
+    Lang::from_language(language)
 }
 
 /// The `lang` attribute value for a language.

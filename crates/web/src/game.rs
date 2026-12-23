@@ -1,6 +1,6 @@
 //! Pure helpers that turn the core's `View` into what the page shows.
 
-use zebra_core::play::{Action, CellContent, CellId, CellView, Outcome, Play};
+use zebra_core::play::{Action, CellContent, CellId, CellView};
 
 /// What a tile is, inside one cell that is not yet answered.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -268,80 +268,6 @@ pub fn decode_steps(text: &str) -> Option<Vec<Step>> {
         .collect()
 }
 
-/// Whether the core took a move, so that it belongs in the record.
-const fn taken(outcome: Outcome) -> bool {
-    matches!(
-        outcome,
-        Outcome::Applied | Outcome::Won | Outcome::Lost { .. }
-    )
-}
-
-/// Plays saved steps from the start. Saved text is untrusted: if the core
-/// refuses or warns about any move, or a step names a clue the puzzle does not
-/// have, the whole record is dropped (`None`) and the puzzle starts fresh. On
-/// success, the last move's outcome comes back too.
-#[must_use]
-pub fn replay(start: &Play, steps: &[Step]) -> Option<(Play, Option<Outcome>)> {
-    let clues = start.view().clues.len();
-    let mut play = start.clone();
-    let mut last = None;
-    for &step in steps {
-        match step {
-            Step::Clue { index, .. } if usize::from(index) >= clues => return None,
-            Step::Clue { .. } => {}
-            Step::Move(action) => {
-                let (next, outcome) = play.step(action);
-                if !taken(outcome) {
-                    return None;
-                }
-                play = next;
-                last = Some(outcome);
-            }
-        }
-    }
-    Some((play, last))
-}
-
-/// Splits the record at the player's latest step: what is left after taking it
-/// back, and what is taken back, which is that step and the moves the game made
-/// because of it. `None` when there is nothing to take back or the record does
-/// not replay.
-///
-/// The game answers a cell at once when a move leaves it one candidate, so a
-/// move the game would have made at that point is not the player's own.
-#[must_use]
-pub fn split_last_step(start: &Play, steps: &[Step]) -> Option<(Vec<Step>, Vec<Step>)> {
-    let mut play = start.clone();
-    // Where the latest step of the player's own is.
-    let mut latest = 0;
-    // Whether the game would make a move now, because of the one before.
-    let mut chained = false;
-    for (i, &step) in steps.iter().enumerate() {
-        let Step::Move(action) = step else {
-            latest = i;
-            chained = false;
-            continue;
-        };
-        let by_game = chained && play.forced() == Some(action);
-        if !by_game {
-            latest = i;
-        }
-        let (next, outcome) = play.step(action);
-        if !taken(outcome) {
-            return None;
-        }
-        // Backing out of a cell is not followed by the game answering it again.
-        chained = outcome == Outcome::Applied
-            && (by_game || !matches!(action, Action::Clear { .. } | Action::Restore { .. }));
-        play = next;
-    }
-    if steps.is_empty() {
-        return None;
-    }
-    let (kept, dropped) = steps.split_at_checked(latest)?;
-    Some((kept.to_vec(), dropped.to_vec()))
-}
-
 /// Whether taking back `dropped` changed `tile` in the cell at `(r, c)`, or,
 /// for `None`, changed the cell as a whole by giving it back its answer.
 #[must_use]
@@ -360,8 +286,8 @@ pub fn undone_at(dropped: &[Step], r: usize, c: usize, tile: Option<usize>) -> b
 
 #[cfg(test)]
 mod tests {
-    use super::{band, decode_steps, encode_step, reach, replay, split_last_step, undone_at, Step};
-    use zebra_core::play::{Action, CellId, Failure, Outcome, Play};
+    use super::{band, decode_steps, encode_step, reach, undone_at, Step};
+    use zebra_core::play::{Action, CellId};
 
     fn cell(category: u8, position: u8) -> CellId {
         CellId { category, position }
@@ -439,101 +365,6 @@ mod tests {
     }
 
     #[test]
-    fn a_replay_rebuilds_the_play_and_drops_moves_the_core_refuses() {
-        use zebra_core::generate::generate;
-        use zebra_core::params::Params;
-        let params = Params::new(3, 4, 2, [9; 32]).expect("valid");
-        let start = Play::new(generate(&params).expect("a puzzle"), Failure::WarningOnly);
-        // Some tile is wrong for the cell, so hiding it is allowed.
-        let (hide, played) = (0..4)
-            .map(|tile| Action::Hide {
-                cell: cell(0, 0),
-                tile,
-            })
-            .find_map(|a| match start.step(a) {
-                (p, Outcome::Applied) => Some((a, p)),
-                _ => None,
-            })
-            .expect("a hideable tile");
-        let (rebuilt, last) = replay(&start, &[Step::Move(hide)]).expect("replays");
-        assert_eq!(rebuilt.view(), played.view());
-        assert_eq!(last, Some(Outcome::Applied));
-        // The same hide twice is refused the second time, so the record is bad.
-        assert!(replay(&start, &[Step::Move(hide), Step::Move(hide)]).is_none());
-        // So is a step about a clue the puzzle does not have.
-        assert!(replay(&start, &[clue(0, true)]).is_some());
-        assert!(replay(&start, &[clue(255, true)]).is_none());
-    }
-
-    /// A puzzle, and a record of hides ending on one that makes the game answer
-    /// a cell, followed by that answer.
-    fn record_with_a_forced_move() -> (Play, Vec<Step>) {
-        use zebra_core::generate::generate;
-        use zebra_core::params::Params;
-        let params = Params::new(3, 4, 2, [9; 32]).expect("valid");
-        let start = Play::new(generate(&params).expect("a puzzle"), Failure::WarningOnly);
-        let mut play = start.clone();
-        let mut moves = Vec::new();
-        for _ in 0..200 {
-            if let Some(forced) = play.forced() {
-                moves.push(Step::Move(forced));
-                return (start, moves);
-            }
-            let hide = (0..3u8)
-                .flat_map(|c| (0..4u8).flat_map(move |p| (0..4u8).map(move |t| (c, p, t))))
-                .map(|(c, p, tile)| Action::Hide {
-                    cell: cell(c, p),
-                    tile,
-                })
-                .find(|&a| play.step(a).1 == Outcome::Applied)
-                .expect("something can still be hidden");
-            play = play.step(hide).0;
-            moves.push(Step::Move(hide));
-        }
-        panic!("no hide made the game answer a cell");
-    }
-
-    #[test]
-    fn undo_takes_back_one_move_at_a_time_to_the_beginning() {
-        let (start, record) = record_with_a_forced_move();
-        // Without the game's answer, the record is the player's moves only.
-        let own = &record[..record.len() - 1];
-        let mut left = own.to_vec();
-        while let Some((next, dropped)) = split_last_step(&start, &left) {
-            assert_eq!(dropped.len(), 1);
-            assert_eq!(next.len() + 1, left.len());
-            left = next;
-        }
-        assert!(left.is_empty());
-        assert_eq!(split_last_step(&start, &[]), None);
-    }
-
-    #[test]
-    fn undo_takes_back_the_answer_the_game_made_with_the_move_that_caused_it() {
-        let (start, record) = record_with_a_forced_move();
-        // The last two moves are the player's hide and the game's answer to it.
-        let (back, dropped) = split_last_step(&start, &record).expect("something to take back");
-        assert_eq!(back, record[..record.len() - 2].to_vec());
-        assert_eq!(dropped, record[record.len() - 2..].to_vec());
-    }
-
-    #[test]
-    fn undo_takes_back_a_clue_hidden_after_a_move_on_its_own() {
-        let (start, record) = record_with_a_forced_move();
-        let mixed = [record.as_slice(), &[clue(1, true), clue(1, false)]].concat();
-        let (once, dropped) = split_last_step(&start, &mixed).expect("the clue shown");
-        assert_eq!(dropped, vec![clue(1, false)]);
-        let (twice, dropped) = split_last_step(&start, &once).expect("the clue hidden");
-        assert_eq!(dropped, vec![clue(1, true)]);
-        assert_eq!(twice, record);
-        // A clue hidden before the move stays hidden when the move is taken back.
-        let mixed = [&[clue(1, true)], record.as_slice()].concat();
-        let (kept, dropped) = split_last_step(&start, &mixed).expect("the move");
-        assert_eq!(kept.first(), Some(&clue(1, true)));
-        assert_eq!(dropped, record[record.len() - 2..].to_vec());
-    }
-
-    #[test]
     fn what_was_taken_back_is_marked_where_it_was() {
         let dropped = [
             Step::Move(Action::Hide {
@@ -548,45 +379,6 @@ mod tests {
         assert!(!undone_at(&dropped, 1, 2, Some(0)));
         assert!(undone_at(&dropped, 0, 1, None));
         assert!(!undone_at(&[], 1, 2, Some(3)));
-    }
-
-    #[test]
-    fn undo_refuses_a_record_that_does_not_replay() {
-        let (start, record) = record_with_a_forced_move();
-        let twice = [record[0], record[0]];
-        assert_eq!(split_last_step(&start, &twice), None);
-    }
-
-    #[test]
-    fn undo_in_quiet_mode_takes_back_only_the_players_manual_choose() {
-        use zebra_core::generate::generate;
-        use zebra_core::params::Params;
-        let params = Params::new(3, 4, 2, [9; 32]).expect("valid");
-        let start = Play::new(generate(&params).expect("a puzzle"), Failure::Quiet);
-        let open_cell = start
-            .view()
-            .cells
-            .iter()
-            .flatten()
-            .find_map(|c| match &c.content {
-                CellContent::Open(cs) if cs.len() >= 2 => Some((c.cell, cs.clone())),
-                _ => None,
-            })
-            .expect("an open cell");
-        let (target, candidates) = open_cell;
-        let (last, rest) = candidates.split_last().expect("candidates");
-        let mut steps: Vec<Step> = rest
-            .iter()
-            .map(|&tile| Step::Move(Action::Hide { cell: target, tile }))
-            .collect();
-        let manual_choose = Step::Move(Action::Choose {
-            cell: target,
-            tile: *last,
-        });
-        steps.push(manual_choose);
-        let (kept, dropped) = split_last_step(&start, &steps).expect("undoable");
-        assert_eq!(dropped, vec![manual_choose]);
-        assert_eq!(kept, steps[..steps.len() - 1].to_vec());
     }
 
     use super::{

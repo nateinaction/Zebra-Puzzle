@@ -277,6 +277,18 @@ impl Play {
         self.status
     }
 
+    /// The board dimensions of this puzzle.
+    #[must_use]
+    pub const fn board(&self) -> Board {
+        self.puzzle.board()
+    }
+
+    /// The failure setting in force for this puzzle.
+    #[must_use]
+    pub const fn failure(&self) -> Failure {
+        self.failure
+    }
+
     /// Applies an action, returning the next state and what happened.
     /// A refused action returns the state unchanged.
     #[must_use]

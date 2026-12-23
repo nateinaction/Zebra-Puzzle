@@ -13,6 +13,7 @@ use leptos::wasm_bindgen::JsCast;
 
 use crate::i18n::I18n;
 use crate::toolbar::new_puzzle;
+use crate::ui::bool_attr;
 
 /// How long a notification stays before it goes away on its own.
 pub const LIFETIME: Duration = Duration::from_secs(2);
@@ -148,10 +149,10 @@ pub fn Toasts(
                     if current.with(|t| t.as_ref().is_some_and(|t| t.warn)) { "toast warn" } else { "toast" }
                 }
                 data-id=move || current.with(|t| t.as_ref().map(|t| t.id.to_string()))
-                data-entered=move || if entered.get() { "true" } else { "false" }
+                data-entered=move || bool_attr(entered.get())
                 // The live region carries the words for assistive technology. A
                 // toast with a button stays visible to it so the button can be reached.
-                aria-hidden=move || if current.with(|t| t.as_ref().is_some_and(|t| t.new_game)) { "false" } else { "true" }
+                aria-hidden=move || bool_attr(!current.with(|t| t.as_ref().is_some_and(|t| t.new_game)))
                 on:pointerdown=move |ev| {
                     // Let clicks and taps on buttons inside the toast reach the button
                     // instead of capturing the pointer for a swipe.

@@ -1,0 +1,556 @@
+//! A puzzle session: wraps [`Play`] with forced-move cascading and bounded
+//! undo/redo history so every front end shares the same turn semantics.
+
+use std::collections::VecDeque;
+
+use crate::play::{Action, Failure, Outcome, Play, Status, View};
+use crate::puzzle::Puzzle;
+
+/// Maximum number of player turns kept in either the undo or redo stack.
+/// On the largest board (8x8 = 64 cells, 8 tiles each), 512 covers every
+/// possible hide and answer with ample headroom while keeping memory bounded.
+pub const MAX_HISTORY: usize = 512;
+
+/// A choice automatically applied because the player's move left it forced.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ForcedMove {
+    /// The forced choice that was applied.
+    pub action: Action,
+    /// What happened when it was applied.
+    pub outcome: Outcome,
+}
+
+/// Everything that happened in response to one player [`Action`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StepOutcome {
+    /// The player's own action.
+    pub action: Action,
+    /// What happened when the player's action was applied.
+    pub outcome: Outcome,
+    /// Any forced moves cascaded immediately after the player's action, in the
+    /// order they were applied.
+    pub forced: Vec<ForcedMove>,
+}
+
+impl StepOutcome {
+    /// Whether the player's action changed the board state.
+    #[must_use]
+    pub const fn applied(&self) -> bool {
+        is_taken(self.outcome)
+    }
+
+    /// The outcome after the player's action and any forced cascade finished.
+    #[must_use]
+    pub fn final_outcome(&self) -> Outcome {
+        self.forced.last().map_or(self.outcome, |f| f.outcome)
+    }
+
+    /// The final action applied during this turn (the last forced move, or the
+    /// player's own action if nothing cascaded).
+    #[must_use]
+    pub fn final_action(&self) -> Action {
+        self.forced.last().map_or(self.action, |f| f.action)
+    }
+
+    /// Every action applied during this turn: the player's action followed by
+    /// each cascaded forced move.
+    #[must_use]
+    pub fn all_actions(&self) -> Vec<Action> {
+        let mut actions = Vec::with_capacity(1 + self.forced.len());
+        actions.push(self.action);
+        actions.extend(self.forced.iter().map(|f| f.action));
+        actions
+    }
+}
+
+/// Whether an [`Outcome`] changed the board and belongs in history.
+const fn is_taken(outcome: Outcome) -> bool {
+    matches!(
+        outcome,
+        Outcome::Applied | Outcome::Won | Outcome::Lost { .. }
+    )
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct UndoEntry {
+    before: Play,
+    step: StepOutcome,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct RedoEntry {
+    after: Play,
+    step: StepOutcome,
+}
+
+/// A puzzle in play with exact step history, forced-move cascading, and
+/// bounded undo/redo stacks.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Session {
+    play: Play,
+    undo_stack: VecDeque<UndoEntry>,
+    redo_stack: VecDeque<RedoEntry>,
+    moves: Vec<Action>,
+}
+
+impl Session {
+    /// Starts a session from an initial [`Play`] state.
+    #[must_use]
+    pub const fn new(play: Play) -> Self {
+        Self {
+            play,
+            undo_stack: VecDeque::new(),
+            redo_stack: VecDeque::new(),
+            moves: Vec::new(),
+        }
+    }
+
+    /// Starts a session from a generated [`Puzzle`] and [`Failure`] setting.
+    #[must_use]
+    pub fn from_puzzle(puzzle: Puzzle, failure: Failure) -> Self {
+        Self::new(Play::new(puzzle, failure))
+    }
+
+    /// The underlying [`Play`] state.
+    #[must_use]
+    pub const fn play(&self) -> &Play {
+        &self.play
+    }
+
+    /// Where the puzzle stands.
+    #[must_use]
+    pub const fn status(&self) -> Status {
+        self.play.status()
+    }
+
+    /// The semantic view of the current state.
+    #[must_use]
+    pub fn view(&self) -> View {
+        self.play.view()
+    }
+
+    /// The player's own moves currently on the undo stack, in order.
+    #[must_use]
+    pub fn player_moves(&self) -> &[Action] {
+        &self.moves
+    }
+
+    /// The final outcome of the most recent recorded turn, if any.
+    #[must_use]
+    pub fn last_outcome(&self) -> Option<Outcome> {
+        self.undo_stack.back().map(|e| e.step.final_outcome())
+    }
+
+    /// The final action of the most recent recorded turn, if any.
+    #[must_use]
+    pub fn last_action(&self) -> Option<Action> {
+        self.undo_stack.back().map(|e| e.step.final_action())
+    }
+
+    /// Whether a turn can be taken back. Finished puzzles cannot be undone.
+    #[must_use]
+    pub fn can_undo(&self) -> bool {
+        self.play.status() == Status::InProgress && !self.undo_stack.is_empty()
+    }
+
+    /// Whether an undone turn can be re-applied.
+    #[must_use]
+    pub fn can_redo(&self) -> bool {
+        self.play.status() == Status::InProgress && !self.redo_stack.is_empty()
+    }
+
+    /// Applies a player action and runs any bounded forced-move cascade it
+    /// triggers.
+    ///
+    /// A warning or refusal leaves the session and redo stack unchanged.
+    /// Backing out with [`Action::Clear`] or [`Action::Restore`] never triggers
+    /// a forced cascade, and [`Play::forced`] already returns `None` under
+    /// [`Failure::Quiet`].
+    pub fn apply(&mut self, action: Action) -> StepOutcome {
+        let (mut next, outcome) = self.play.step(action);
+        if !is_taken(outcome) {
+            return StepOutcome {
+                action,
+                outcome,
+                forced: Vec::new(),
+            };
+        }
+
+        let before = self.play.clone();
+        let mut forced = Vec::new();
+        if outcome == Outcome::Applied
+            && !matches!(action, Action::Clear { .. } | Action::Restore { .. })
+        {
+            let board = next.board();
+            let max_cells = usize::from(board.categories()) * usize::from(board.positions());
+            let mut last_outcome = outcome;
+            for _ in 0..max_cells {
+                if last_outcome != Outcome::Applied {
+                    break;
+                }
+                let Some(next_action) = next.forced() else {
+                    break;
+                };
+                let (after, next_outcome) = next.step(next_action);
+                next = after;
+                last_outcome = next_outcome;
+                forced.push(ForcedMove {
+                    action: next_action,
+                    outcome: next_outcome,
+                });
+            }
+        }
+
+        let step = StepOutcome {
+            action,
+            outcome,
+            forced,
+        };
+        self.play = next;
+        self.push_undo(UndoEntry {
+            before,
+            step: step.clone(),
+        });
+        self.redo_stack.clear();
+        step
+    }
+
+    /// Takes back the most recent player turn together with every forced move
+    /// it cascaded, returning the undone turn. Returns `None` if there is
+    /// nothing to undo or the puzzle has finished.
+    pub fn undo(&mut self) -> Option<StepOutcome> {
+        if !self.can_undo() {
+            return None;
+        }
+        let entry = self.undo_stack.pop_back()?;
+        let _ = self.moves.pop();
+        let after = std::mem::replace(&mut self.play, entry.before);
+        self.push_redo(RedoEntry {
+            after,
+            step: entry.step.clone(),
+        });
+        Some(entry.step)
+    }
+
+    /// Re-applies the most recently undone turn together with its forced moves,
+    /// returning the redone turn. Returns `None` if there is nothing to redo or
+    /// the puzzle has finished.
+    pub fn redo(&mut self) -> Option<StepOutcome> {
+        if !self.can_redo() {
+            return None;
+        }
+        let entry = self.redo_stack.pop_back()?;
+        let before = std::mem::replace(&mut self.play, entry.after);
+        self.push_undo(UndoEntry {
+            before,
+            step: entry.step.clone(),
+        });
+        Some(entry.step)
+    }
+
+    /// Rebuilds a session by replaying saved actions from `start`.
+    ///
+    /// Accepts both player-only action logs and legacy logs that interleaved
+    /// cascaded forced moves immediately after the player move that triggered
+    /// them. Returns `None` if any action is refused or triggers a warning.
+    #[must_use]
+    pub fn replay(start: Play, actions: &[Action]) -> Option<Self> {
+        let mut session = Self::new(start);
+        let mut pending_forced: VecDeque<Action> = VecDeque::new();
+        for &action in actions {
+            if pending_forced.front() == Some(&action) {
+                let _ = pending_forced.pop_front();
+                continue;
+            }
+            pending_forced.clear();
+            let result = session.apply(action);
+            if !result.applied() {
+                return None;
+            }
+            pending_forced.extend(result.forced.iter().map(|f| f.action));
+        }
+        Some(session)
+    }
+
+    fn push_undo(&mut self, entry: UndoEntry) {
+        if self.undo_stack.len() == MAX_HISTORY {
+            let _ = self.undo_stack.pop_front();
+            if !self.moves.is_empty() {
+                let _ = self.moves.remove(0);
+            }
+        }
+        self.moves.push(entry.step.action);
+        self.undo_stack.push_back(entry);
+    }
+
+    fn push_redo(&mut self, entry: RedoEntry) {
+        if self.redo_stack.len() == MAX_HISTORY {
+            let _ = self.redo_stack.pop_front();
+        }
+        self.redo_stack.push_back(entry);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Session, MAX_HISTORY};
+    use crate::generate::generate;
+    use crate::params::Params;
+    use crate::play::{Action, CellContent, CellId, Failure, Outcome, Play, Status};
+    use crate::puzzle::Puzzle;
+
+    fn sample_puzzle() -> Puzzle {
+        let params = Params::new(3, 4, 2, [9; 32]).expect("valid params");
+        generate(&params).expect("a puzzle")
+    }
+
+    fn truth(puzzle: &Puzzle, cell: CellId) -> u8 {
+        puzzle.solution().cells()[usize::from(cell.category)][usize::from(cell.position)]
+    }
+
+    fn first_open_cell(session: &Session) -> (CellId, Vec<u8>) {
+        session
+            .view()
+            .cells
+            .into_iter()
+            .flatten()
+            .find_map(|c| match c.content {
+                CellContent::Open(open) if open.len() >= 2 => Some((c.cell, open)),
+                _ => None,
+            })
+            .expect("an open cell with at least two candidates")
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn apply_cascades_forced_moves_and_undo_reverts_atomically() {
+        let puzzle = sample_puzzle();
+        let mut session = Session::from_puzzle(puzzle.clone(), Failure::WarningOnly);
+        let (cell, candidates) = first_open_cell(&session);
+        let answer = truth(&puzzle, cell);
+        let wrong: Vec<u8> = candidates.into_iter().filter(|&t| t != answer).collect();
+
+        // Hide all wrong candidates except the last one.
+        for &tile in &wrong[..wrong.len() - 1] {
+            let step = session.apply(Action::Hide { cell, tile });
+            assert_eq!(step.outcome, Outcome::Applied);
+            assert!(step.forced.is_empty());
+        }
+        let before_cascade = session.view();
+
+        // Hiding the final wrong candidate forces the answer (and possibly more).
+        let last_wrong = *wrong.last().expect("at least one wrong tile");
+        let step = session.apply(Action::Hide {
+            cell,
+            tile: last_wrong,
+        });
+        assert_eq!(step.outcome, Outcome::Applied);
+        assert!(
+            !step.forced.is_empty(),
+            "hiding the last wrong candidate must cascade at least one forced choice"
+        );
+        assert_eq!(step.forced[0].action, Action::Choose { cell, tile: answer });
+        assert_eq!(
+            session.view().cells[usize::from(cell.category)][usize::from(cell.position)].content,
+            CellContent::Answered(answer)
+        );
+        assert!(session.can_undo());
+        assert!(!session.can_redo());
+
+        // One undo reverts the player's hide AND all cascaded forced moves atomically.
+        let undone = session.undo().expect("undoable");
+        assert_eq!(undone, step);
+        assert_eq!(session.view(), before_cascade);
+        assert!(session.can_redo());
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn redo_restores_step_and_is_cleared_by_new_action() {
+        let puzzle = sample_puzzle();
+        let mut session = Session::from_puzzle(puzzle.clone(), Failure::WarningOnly);
+        let (cell, candidates) = first_open_cell(&session);
+        let answer = truth(&puzzle, cell);
+        let wrong: Vec<u8> = candidates.into_iter().filter(|&t| t != answer).collect();
+
+        let first = session.apply(Action::Hide {
+            cell,
+            tile: wrong[0],
+        });
+        let after_first = session.view();
+        assert!(session.can_undo());
+        assert!(!session.can_redo());
+
+        let undone = session.undo().expect("undone");
+        assert_eq!(undone, first);
+        assert!(!session.can_undo());
+        assert!(session.can_redo());
+
+        let redone = session.redo().expect("redone");
+        assert_eq!(redone, first);
+        assert_eq!(session.view(), after_first);
+        assert!(session.can_undo());
+        assert!(!session.can_redo());
+
+        // Undo again, then make a different action: redo stack must clear.
+        assert!(session.undo().is_some());
+        assert!(session.can_redo());
+        let alt = session.apply(Action::Choose { cell, tile: answer });
+        assert!(alt.applied());
+        assert!(!session.can_redo());
+        assert_eq!(session.redo(), None);
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn quiet_mode_does_not_cascade_forced_moves() {
+        let puzzle = sample_puzzle();
+        let mut session = Session::from_puzzle(puzzle.clone(), Failure::Quiet);
+        let (cell, candidates) = first_open_cell(&session);
+        let (keep, hide_these) = candidates.split_last().expect("candidates");
+
+        for &tile in hide_these {
+            let step = session.apply(Action::Hide { cell, tile });
+            assert_eq!(step.outcome, Outcome::Applied);
+            assert!(
+                step.forced.is_empty(),
+                "quiet mode must never auto-cascade forced choices"
+            );
+        }
+        assert_eq!(
+            session.view().cells[usize::from(cell.category)][usize::from(cell.position)].content,
+            CellContent::Open(vec![*keep])
+        );
+
+        // Manually choosing the last candidate is its own turn.
+        let manual = session.apply(Action::Choose { cell, tile: *keep });
+        assert_eq!(manual.outcome, Outcome::Applied);
+        assert!(manual.forced.is_empty());
+        let undone = session.undo().expect("undone");
+        assert_eq!(undone.action, Action::Choose { cell, tile: *keep });
+        assert!(undone.forced.is_empty());
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn warning_and_refusal_are_not_pushed_to_history_and_preserve_redo() {
+        let puzzle = sample_puzzle();
+        let mut session = Session::from_puzzle(puzzle.clone(), Failure::WarningOnly);
+        let (cell, candidates) = first_open_cell(&session);
+        let answer = truth(&puzzle, cell);
+        let wrong = *candidates
+            .iter()
+            .find(|&&t| t != answer)
+            .expect("wrong tile");
+
+        // Make one valid move and undo it so redo stack is non-empty.
+        assert!(session.apply(Action::Hide { cell, tile: wrong }).applied());
+        assert!(session.undo().is_some());
+        assert!(session.can_redo());
+
+        // Trigger a Warning (choosing wrong tile).
+        let warn = session.apply(Action::Choose { cell, tile: wrong });
+        assert!(matches!(warn.outcome, Outcome::Warning { .. }));
+        assert!(!warn.applied());
+        assert!(!session.can_undo());
+        assert!(session.can_redo());
+
+        // Trigger a Refusal (clearing an unanswered cell).
+        let refused = session.apply(Action::Clear { cell });
+        assert!(matches!(refused.outcome, Outcome::Refused(_)));
+        assert!(!refused.applied());
+        assert!(!session.can_undo());
+        assert!(session.can_redo());
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn finished_puzzle_blocks_undo_and_redo() {
+        let puzzle = sample_puzzle();
+        // LossOnFail: one wrong move ends the puzzle in a loss.
+        let mut losing = Session::from_puzzle(puzzle.clone(), Failure::LossOnFail);
+        let (cell, candidates) = first_open_cell(&losing);
+        let answer = truth(&puzzle, cell);
+        let wrong = *candidates
+            .iter()
+            .find(|&&t| t != answer)
+            .expect("wrong tile");
+        let loss_step = losing.apply(Action::Choose { cell, tile: wrong });
+        assert!(matches!(loss_step.outcome, Outcome::Lost { .. }));
+        assert_eq!(losing.status(), Status::Lost);
+        assert!(!losing.can_undo());
+        assert_eq!(losing.undo(), None);
+        assert!(!losing.can_redo());
+        assert_eq!(losing.redo(), None);
+
+        // Winning puzzle also blocks undo.
+        let mut winning = Session::from_puzzle(puzzle.clone(), Failure::WarningOnly);
+        let open: Vec<CellId> = winning
+            .view()
+            .cells
+            .into_iter()
+            .flatten()
+            .filter(|c| matches!(c.content, CellContent::Open(_)))
+            .map(|c| c.cell)
+            .collect();
+        for c in open {
+            if winning.status() != Status::InProgress {
+                break;
+            }
+            let _ = winning.apply(Action::Choose {
+                cell: c,
+                tile: truth(&puzzle, c),
+            });
+        }
+        assert_eq!(winning.status(), Status::Won);
+        assert!(!winning.can_undo());
+        assert_eq!(winning.undo(), None);
+    }
+
+    #[test]
+    fn replay_accepts_both_player_only_and_legacy_interleaved_logs() {
+        let puzzle = sample_puzzle();
+        let start = Play::new(puzzle.clone(), Failure::WarningOnly);
+        let mut session = Session::new(start.clone());
+        let (cell, candidates) = first_open_cell(&session);
+        let answer = truth(&puzzle, cell);
+        let wrong: Vec<u8> = candidates.into_iter().filter(|&t| t != answer).collect();
+
+        let mut legacy = Vec::new();
+        for &tile in &wrong {
+            let step = session.apply(Action::Hide { cell, tile });
+            legacy.extend(step.all_actions());
+        }
+        assert!(legacy.len() > session.player_moves().len());
+
+        let from_player =
+            Session::replay(start.clone(), session.player_moves()).expect("replays player log");
+        let from_legacy = Session::replay(start, &legacy).expect("replays legacy log");
+
+        assert_eq!(from_player.view(), session.view());
+        assert_eq!(from_legacy.view(), session.view());
+        assert_eq!(from_player.player_moves(), session.player_moves());
+        assert_eq!(from_legacy.player_moves(), session.player_moves());
+    }
+
+    #[test]
+    fn history_is_bounded_by_max_history() {
+        let puzzle = sample_puzzle();
+        let mut session = Session::from_puzzle(puzzle.clone(), Failure::Quiet);
+        let (cell, candidates) = first_open_cell(&session);
+        let tile = candidates[0];
+
+        // Alternate hide/restore beyond MAX_HISTORY.
+        for _ in 0..(MAX_HISTORY / 2 + 10) {
+            assert!(session.apply(Action::Hide { cell, tile }).applied());
+            assert!(session.apply(Action::Restore { cell, tile }).applied());
+        }
+        assert_eq!(session.player_moves().len(), MAX_HISTORY);
+
+        let mut undone_count = 0;
+        while session.undo().is_some() {
+            undone_count += 1;
+        }
+        assert_eq!(undone_count, MAX_HISTORY);
+    }
+}

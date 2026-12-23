@@ -1,0 +1,69 @@
+//! Typed DOM element ids and CSS selectors shared across web modules.
+
+/// Top-bar hamburger menu button.
+pub const MENU_BUTTON: &str = "menu-button";
+/// Top-bar navigation menu container.
+pub const MENU: &str = "menu";
+/// First item inside the top-bar navigation menu.
+pub const MENU_NEW: &str = "menu-new";
+/// Settings item inside the top-bar navigation menu.
+pub const MENU_SETTINGS: &str = "menu-settings";
+/// Data item inside the top-bar navigation menu.
+pub const MENU_DATA: &str = "menu-data";
+/// Help item inside the top-bar navigation menu.
+pub const MENU_HOWTO: &str = "menu-howto";
+/// Back button shown on secondary screens (settings, data, help).
+pub const SCREEN_BACK: &str = "screen-back";
+
+/// Primary action button inside the board tile/cell popover.
+pub const POP_PRIMARY: &str = "pop-primary";
+/// Primary action button inside a clue card's popover.
+pub const CLUE_POP_PRIMARY: &str = "clue-pop-primary";
+
+/// Clue-dock previous-page arrow button.
+pub const DOCK_PREVIOUS: &str = "dock-previous";
+/// Clue-dock next-page arrow button.
+pub const DOCK_NEXT: &str = "dock-next";
+/// Label element for the clue-dock filter group.
+pub const DOCK_FILTERS_LABEL: &str = "dock-filters-label";
+
+/// Close button inside the topic explainer dialog.
+pub const EXPLAIN_CLOSE: &str = "explain-close";
+/// Heading element inside the topic explainer dialog.
+pub const EXPLAIN_TITLE: &str = "explain-title";
+
+/// Floating feedback trigger button.
+pub const FEEDBACK_BUTTON: &str = "feedback-button";
+/// Close button inside the feedback dialog.
+pub const FEEDBACK_CLOSE: &str = "feedback-close";
+/// Heading element inside the feedback dialog.
+pub const FEEDBACK_TITLE: &str = "feedback-title";
+/// Notes textarea inside the feedback dialog.
+pub const FEEDBACK_NOTES: &str = "feedback-notes";
+
+/// Selector matching any open dialog element.
+pub const SEL_DIALOG: &str = "[role=dialog]";
+/// Selector matching the board cell popover.
+pub const SEL_CELL_POPOVER: &str = ".cell .popover";
+/// Selector matching a clue card popover.
+pub const SEL_CLUE_POPOVER: &str = ".clue .popover";
+/// Selector matching the clue panel container.
+pub const SEL_CLUE_PANEL: &str = ".clue-panel";
+
+/// The element id of a clue card list item.
+#[must_use]
+pub fn clue_id(index: usize) -> String {
+    format!("clue-{index}")
+}
+
+/// The element id of the button that opens a clue's popup.
+#[must_use]
+pub fn clue_button_id(index: usize) -> String {
+    format!("clue-btn-{index}")
+}
+
+/// The element id of a contextual help button for `topic_id`.
+#[must_use]
+pub fn help_id(topic_id: &str) -> String {
+    format!("help-{topic_id}")
+}
