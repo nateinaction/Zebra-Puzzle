@@ -22,7 +22,7 @@ Methods: **Test**, **Lint**, **Checklist**, **Player test**, **Intent** (see ADR
 ### Where these checks live
 
 - **The registry:** `ENGAGEMENT` in `crates/data/src/lib.rs`. A test beside it asserts every entry is off in the default data. `crates/policy/tests/policy.rs` fails if the player data mention a timer, score, streak, notification, leaderboard, reminder or daily feature that is not registered, or if the core mentions any at all.
-- **Off means not computed:** the same data test asserts that with the timer off no time is recorded or written out, and `e2e/play.mjs` checks that a default play-through shows and stores none.
+- **Off means not computed:** the same data test asserts that with the timer off no time is recorded or written out, and `e2e/tests/gameplay.spec.mjs` checks that a default play-through shows and stores none.
 
 ### Not automated yet
 

@@ -40,7 +40,7 @@ Methods: **Test**, **Lint**, **Checklist**, **Player test**, **Intent** (see ADR
 - **Messages in every language:** `crates/text` tests that every message English defines exists in every other language and formats with every argument the game passes, every topic and family has its messages, and every clue kind has a golden sentence in each language.
 - **Consistent terms:** `crates/policy/tests/policy.rs` fails when an English message uses a word the glossary says to avoid.
 - **No hidden state:** hidden candidates are `CellView.hidden` in `View`.
-- **Teaching:** `e2e/play.mjs` checks every topic has a sentence, a picture and an example, a "?" returns focus, and tips show once.
+- **Teaching:** `e2e/tests/teaching-and-nav.spec.mjs` checks every topic has a sentence, a picture and an example, a "?" returns focus, and tips show once.
 
 ### Not automated yet
 

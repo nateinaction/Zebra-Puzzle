@@ -1,0 +1,131 @@
+name: update-baselines
+on:
+  issue_comment:
+    types: [created]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Pull request number whose Linux baselines should be updated
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+  actions: read
+
+jobs:
+  update:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.issue.pull_request &&
+       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association) &&
+       startsWith(github.event.comment.body, '/update-baselines'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Resolve PR metadata
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          COMMENT_ID: ${{ github.event.comment.id }}
+          PR_NUMBER: ${{ github.event_name == 'workflow_dispatch' && inputs.pr_number || github.event.issue.number }}
+        run: |
+          if [ "$EVENT_NAME" = "issue_comment" ]; then
+            gh api --method POST "repos/${GITHUB_REPOSITORY}/issues/comments/${COMMENT_ID}/reactions" -f content=rocket >/dev/null
+          fi
+          info=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json headRefName,headRefOid,isCrossRepository,state)
+          is_cross=$(echo "$info" | jq -r '.isCrossRepository')
+          state=$(echo "$info" | jq -r '.state')
+          if [ "$is_cross" = "true" ]; then
+            gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body "Cannot auto-commit baselines to a fork PR."
+            exit 1
+          fi
+          if [ "$state" != "OPEN" ]; then
+            gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body "PR #${PR_NUMBER} is not open."
+            exit 1
+          fi
+          {
+            echo "number=${PR_NUMBER}"
+            echo "branch=$(echo "$info" | jq -r '.headRefName')"
+            echo "sha=$(echo "$info" | jq -r '.headRefOid')"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Find CI run and download visual-linux artifact
+        id: download
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+          HEAD_SHA: ${{ steps.pr.outputs.sha }}
+        run: |
+          run_id=$(gh run list \
+            --repo "$GITHUB_REPOSITORY" \
+            --workflow ci.yml \
+            --commit "$HEAD_SHA" \
+            --json databaseId,status \
+            --jq '[.[] | select(.status == "completed")][0].databaseId // ""')
+          if [ -z "$run_id" ]; then
+            gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" \
+              --body "No completed \`ci\` workflow run found for commit \`${HEAD_SHA:0:7}\`. Wait for CI to finish, then comment \`/update-baselines\` again."
+            exit 1
+          fi
+          gh run download "$run_id" --repo "$GITHUB_REPOSITORY" -n visual-linux -D /tmp/visual-linux
+          echo "run_id=${run_id}" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout PR branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.pr.outputs.branch }}
+          token: ${{ secrets.CI_BOT_TOKEN || github.token }}
+
+      - name: Copy scenario screenshots and push
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+          BRANCH: ${{ steps.pr.outputs.branch }}
+          RUN_ID: ${{ steps.download.outputs.run_id }}
+          HAS_BOT_TOKEN: ${{ secrets.CI_BOT_TOKEN != '' && '1' || '0' }}
+        run: |
+          mkdir -p e2e/visual/baseline/linux
+          node -e '
+            const fs = require("node:fs");
+            const path = require("node:path");
+            const srcDir = "/tmp/visual-linux";
+            const destDir = "e2e/visual/baseline/linux";
+            const reportPath = path.join(srcDir, "report.json");
+            const files = [];
+            if (fs.existsSync(reportPath)) {
+              const report = JSON.parse(fs.readFileSync(reportPath, "utf8"));
+              for (const s of report.scenarios ?? []) {
+                if (s.actual && /^[a-z0-9-]+\.png$/.test(s.actual)) files.push(s.actual);
+              }
+            } else {
+              for (const f of fs.readdirSync(srcDir)) {
+                if (/^[a-z0-9-]+\.png$/.test(f)) files.push(f);
+              }
+            }
+            for (const f of files) {
+              const src = path.join(srcDir, f);
+              if (fs.existsSync(src)) fs.copyFileSync(src, path.join(destDir, f));
+            }
+            console.log("Copied " + files.length + " baseline image(s).");
+          '
+          if git diff --quiet -- e2e/visual/baseline/linux && [ -z "$(git ls-files --others --exclude-standard -- e2e/visual/baseline/linux)" ]; then
+            gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" \
+              --body "Linux baselines already match CI run ${RUN_ID}; nothing to commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add e2e/visual/baseline/linux
+          changed=$(git diff --cached --name-only -- e2e/visual/baseline/linux | wc -l | tr -d ' ')
+          git commit -m "Update Linux visual baselines from CI"
+          git push origin "HEAD:${BRANCH}"
+          note=""
+          if [ "$HAS_BOT_TOKEN" != "1" ]; then
+            note=" (Note: pushes with the default \`GITHUB_TOKEN\` do not trigger CI automatically; push a follow-up commit or close and reopen the PR to re-run CI, or configure a \`CI_BOT_TOKEN\` secret.)"
+          fi
+          gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" \
+            --body "Updated ${changed} Linux visual baseline(s) on \`${BRANCH}\` from CI run ${RUN_ID}.${note}"

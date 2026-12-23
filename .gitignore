@@ -9,5 +9,7 @@ javascript/game-board.js
 dist/
 result
 e2e/node_modules/
+e2e/out/
 e2e/visual/out/
+ci-out/
 .pre-commit-config.yaml

@@ -30,8 +30,8 @@ Methods: **Test**, **Lint**, **Checklist**, **Player test**, **Intent** (see ADR
 
 ### Where these checks live
 
-- **Works with no service:** `e2e/play.mjs` loads the built site, switches the network off, and plays and exports.
-- **Export round trip and import after a wipe:** `e2e/play.mjs` (export, erase, import) and `crates/data` unit tests.
+- **Works with no service:** `e2e/tests/security-offline-a11y.spec.mjs` loads the built site, switches the network off, and plays and exports.
+- **Export round trip and import after a wipe:** `e2e/tests/setup-and-data.spec.mjs` (export, erase, import) and `crates/data` unit tests.
 - **Old data stays readable:** `crates/data/tests/golden.rs` imports every file in `crates/data/tests/golden/`. Add a file for each released format version and never edit one.
 - **Open, documented format:** `docs/data-format.md`. The importer is its executable form and its tests cover each rule.
 
