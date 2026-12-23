@@ -20,7 +20,17 @@ workspace = true
 # parallel analysis; the numbers on the terminal are what is read.
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
+dhat = "0.3"
+gungraun = "0.20"
 
 [[bench]]
 name = "storage"
+harness = false
+
+[[bench]]
+name = "allocations"
+harness = false
+
+[[bench]]
+name = "callgrind"
 harness = false

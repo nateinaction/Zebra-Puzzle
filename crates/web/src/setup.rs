@@ -161,7 +161,8 @@ pub fn build(
         .into_iter()
         .map(|f| f.family.clone())
         .collect();
-    let puzzle = generate(&params).map_err(SetupError::Generate)?;
+    let puzzle = crate::perf::measure_scope("zebra:generate", || generate(&params))
+        .map_err(SetupError::Generate)?;
     let query = format!(
         "?v={GENERATOR_VERSION}&c={c}&p={p}&o={o}&failure={}&seed={}",
         failure.token(),

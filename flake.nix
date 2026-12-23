@@ -300,6 +300,7 @@
             pkgs.gh
           ]
           ++ pkgs.lib.optional (kani != null) kani
+          ++ pkgs.lib.optional pkgs.stdenv.hostPlatform.isLinux pkgs.valgrind
           ++ hooks.enabledPackages;
           # Installs the hooks on entry; a no-op outside a checkout. CI runs
           # the checks itself, so it skips the install.

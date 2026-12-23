@@ -20,7 +20,21 @@ proptest = { version = "1", default-features = false, features = ["std"] }
 # Native only, for the same reason. No plots or parallel analysis: the numbers
 # on the terminal are what is read.
 criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
+dhat = "0.3"
+gungraun = "0.20"
 
 [[bench]]
 name = "hot_paths"
+harness = false
+
+[[bench]]
+name = "generate_spread"
+harness = false
+
+[[bench]]
+name = "allocations"
+harness = false
+
+[[bench]]
+name = "callgrind"
 harness = false

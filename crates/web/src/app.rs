@@ -60,19 +60,20 @@ fn setup(enabled: &[String]) -> Result<Setup, String> {
         config.seed,
     )
     .map_err(|e| format!("{e:?}"))?;
-    let puzzle = generate(&params).map_err(|e| {
-        // The settings, not the seed or anything the player chose.
-        let (categories, positions, open) = (config.categories, config.positions, config.open);
-        match e {
-            GenerateError::NoPuzzleFound => {
-                tracing::warn!(categories, positions, open, "no puzzle fits these settings");
+    let puzzle =
+        crate::perf::measure_scope("zebra:generate", || generate(&params)).map_err(|e| {
+            // The settings, not the seed or anything the player chose.
+            let (categories, positions, open) = (config.categories, config.positions, config.open);
+            match e {
+                GenerateError::NoPuzzleFound => {
+                    tracing::warn!(categories, positions, open, "no puzzle fits these settings");
+                }
+                GenerateError::Unverified(reason) => {
+                    tracing::error!(?reason, "a generated puzzle failed its own verification");
+                }
             }
-            GenerateError::Unverified(reason) => {
-                tracing::error!(?reason, "a generated puzzle failed its own verification");
-            }
-        }
-        format!("{e:?}")
-    })?;
+            format!("{e:?}")
+        })?;
     let key = family_key(&config.seed);
     let sets = builtin_sets();
     let ids: Vec<&str> = enabled.iter().map(String::as_str).collect();
@@ -132,7 +133,7 @@ pub fn App() -> impl IntoView {
     let lang = Memo::new(move |_| data.with(|d| initial_language(d, &browser)));
     let notice = RwSignal::new(loaded_notice);
     let feedback_notes = RwSignal::new(storage::load_feedback());
-    let texts = match Texts::load() {
+    let texts = match crate::perf::measure_scope("zebra:texts-load", Texts::load) {
         Ok(texts) => texts,
         Err(e) => return view! { <p role="alert">{e}</p> }.into_any(),
     };
@@ -316,7 +317,9 @@ fn Game(
         families,
     } = setup;
     let puzzle_id = StoredValue::new(session::puzzle_id(&config));
-    let restored = puzzle_id.with_value(|id| session::load_or_fresh(play, id));
+    let restored = puzzle_id.with_value(|id| {
+        crate::perf::measure_scope("zebra:hydrate", || session::load_or_fresh(play, id))
+    });
     let web_session = restored.session;
     let finished_on_load = web_session.status() != Status::InProgress;
     let initial_play = web_session.play().clone();

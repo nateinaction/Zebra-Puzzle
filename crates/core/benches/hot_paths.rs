@@ -18,7 +18,7 @@
 
 use std::hint::black_box;
 
-use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion};
+use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion, Throughput};
 use zebra_core::deduce::{deduce, solves};
 use zebra_core::generate::generate;
 use zebra_core::grid::Tile;
@@ -30,6 +30,10 @@ use zebra_core::tiles::{builtin, draw_families};
 
 /// Board sizes (categories, positions) from the smallest offered up to a large one.
 const SIZES: [(u8, u8); 4] = [(3, 4), (4, 5), (5, 6), (6, 6)];
+/// Board sizes covered by single-seed `generate` (including the largest supported boards).
+const GENERATE_SIZES: [(u8, u8); 6] = [(3, 4), (4, 5), (5, 6), (6, 6), (6, 8), (8, 8)];
+/// Board sizes covered by the multi-seed spread corpus.
+const SPREAD_SIZES: [(u8, u8); 4] = [(5, 6), (6, 6), (6, 8), (8, 8)];
 /// The sizes small enough for the brute-force solver to answer in a bench.
 const SOLVER_SIZES: [(u8, u8); 2] = [(3, 4), (4, 4)];
 
@@ -72,7 +76,7 @@ fn applying_move(play: &Play, puzzle: &Puzzle) -> Action {
 
 fn generation(c: &mut Criterion) {
     let mut group = c.benchmark_group("generate");
-    for (categories, positions) in SIZES {
+    for (categories, positions) in GENERATE_SIZES {
         let params = params(categories, positions);
         group.bench_with_input(
             BenchmarkId::from_parameter(name(categories, positions)),
@@ -135,25 +139,58 @@ fn playing(c: &mut Criterion) {
     group.finish();
 }
 
-/// How many seeds the spread benches try.
-const SPREAD_SEEDS: u8 = 8;
+/// How many fixed seeds each `(size, open)` configuration in `generate_seeds` runs.
+const SPREAD_SEEDS: usize = 32;
 
-/// The same board size over several seeds. Generation retries a failed attempt,
-/// so its time varies with the seed; one seed per size (`generate`) is a
-/// sample, and this shows the spread around it.
+fn spread_seed(index: usize) -> [u8; 32] {
+    let tag = u8::try_from(index & 0xff).unwrap();
+    let high = u8::try_from((index >> 8) & 0xff).unwrap();
+    std::array::from_fn(|i| {
+        u8::try_from(i)
+            .unwrap()
+            .wrapping_add(tag.wrapping_mul(53))
+            .wrapping_add(high.wrapping_mul(17))
+    })
+}
+
+/// Fixed 32-seed corpus per `(size, open)` across `5x6`, `6x6`, `6x8`, and `8x8`
+/// at `open = 0` and `open = recommended_open_cap(c, p)`.
+///
+/// Generation retries failed attempts so per-seed time varies widely; timing the
+/// full corpus amortizes seed variance in Criterion, while `generate_spread`
+/// reports per-seed min/p50/p95/max percentiles over the same corpus.
 fn generation_spread(c: &mut Criterion) {
     let mut group = c.benchmark_group("generate_seeds");
-    let (categories, positions) = (5, 6);
-    let open = recommended_open_cap(categories, positions) / 2;
-    for n in 0..SPREAD_SEEDS {
-        let seed =
-            std::array::from_fn(|i| u8::try_from(i).unwrap().wrapping_add(n.wrapping_mul(53)));
-        let params = Params::new(categories, positions, open, seed).unwrap();
-        group.bench_with_input(
-            BenchmarkId::new(name(categories, positions), n),
-            &params,
-            |b, params| b.iter(|| generate(black_box(params))),
+    group.sample_size(20);
+    group.throughput(Throughput::Elements(SPREAD_SEEDS as u64));
+    for (categories, positions) in SPREAD_SIZES {
+        let cap = recommended_open_cap(categories, positions);
+        let cell_count = usize::from(categories) * usize::from(positions);
+        assert!(
+            usize::from(cap) <= cell_count,
+            "recommended_open_cap({categories}, {positions}) = {cap} exceeds {cell_count} cells"
         );
+        for (open_label, open) in [("open_0", 0_u8), ("open_cap", cap)] {
+            let corpus: Vec<Params> = (0..SPREAD_SEEDS)
+                .map(|n| Params::new(categories, positions, open, spread_seed(n)).unwrap())
+                .collect();
+            group.bench_with_input(
+                BenchmarkId::new(name(categories, positions), open_label),
+                &corpus,
+                |b, corpus| {
+                    b.iter(|| {
+                        let mut solved = 0usize;
+                        for params in corpus {
+                            if generate(black_box(params)).is_ok() {
+                                solved += 1;
+                            }
+                        }
+                        assert_eq!(solved, corpus.len());
+                        solved
+                    });
+                },
+            );
+        }
     }
     group.finish();
 }
