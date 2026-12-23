@@ -8,9 +8,9 @@ publish.workspace = true
 [dependencies]
 zebra-core = { path = "../core" }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
 
 [dev-dependencies]
+serde_json = "1"
 wasm-bindgen-test = "0.3"
 
 [lints]

@@ -13,7 +13,7 @@ use leptos::wasm_bindgen::JsCast;
 
 use crate::i18n::I18n;
 use crate::toolbar::new_puzzle;
-use crate::ui::bool_attr;
+use crate::ui::{bool_attr, boxed_ev, boxed_fn, say_text};
 
 /// How long a notification stays before it goes away on its own.
 pub const LIFETIME: Duration = Duration::from_secs(2);
@@ -144,17 +144,17 @@ pub fn Toasts(
     // Where the finger or pointer went down, to measure the drag at release.
     let start = StoredValue::new(None::<(i32, i32)>);
     view! {
-        <Show when=move || current.with(Option::is_some)>
+        <Show when=boxed_fn(Box::new(move || current.with(Option::is_some)))>
             <div
-                class=move || {
+                class=boxed_fn(Box::new(move || {
                     if current.with(|t| t.as_ref().is_some_and(|t| t.warn)) { "toast warn" } else { "toast" }
-                }
-                data-id=move || current.with(|t| t.as_ref().map(|t| t.id.to_string()))
-                data-entered=move || bool_attr(entered.get())
+                }))
+                data-id=boxed_fn(Box::new(move || current.with(|t| t.as_ref().map(|t| t.id.to_string()))))
+                data-entered=boxed_fn(Box::new(move || bool_attr(entered.get())))
                 // The live region carries the words for assistive technology. A
                 // toast with a button stays visible to it so the button can be reached.
-                aria-hidden=move || bool_attr(!current.with(|t| t.as_ref().is_some_and(|t| t.new_game)))
-                on:pointerdown=move |ev| {
+                aria-hidden=boxed_fn(Box::new(move || bool_attr(!current.with(|t| t.as_ref().is_some_and(|t| t.new_game)))))
+                on:pointerdown=boxed_ev(Box::new(move |ev: web_sys::PointerEvent| {
                     // Let clicks and taps on buttons inside the toast reach the button
                     // instead of capturing the pointer for a swipe.
                     if ev
@@ -172,8 +172,8 @@ pub fn Toasts(
                         let _captured = el.set_pointer_capture(ev.pointer_id());
                     }
                     start.set_value(Some((ev.client_x(), ev.client_y())));
-                }
-                on:pointerup=move |ev| {
+                }))
+                on:pointerup=boxed_ev(Box::new(move |ev: web_sys::PointerEvent| {
                     let Some((x, y)) = start.get_value() else { return };
                     start.set_value(None);
                     let dx = ev.client_x().saturating_sub(x);
@@ -181,13 +181,13 @@ pub fn Toasts(
                     if swiped(dx, dy) {
                         current.set(None);
                     }
-                }
-                on:pointercancel=move |_| start.set_value(None)
+                }))
+                on:pointercancel=boxed_ev(Box::new(move |_| start.set_value(None)))
             >
-                {move || current.with(|t| t.as_ref().map(|t| t.text.clone()))}
-                <Show when=move || current.with(|t| t.as_ref().is_some_and(|t| t.new_game))>
-                    <button type="button" class="toast-new" on:click=move |_| new_puzzle()>
-                        {move || i18n.say("new-puzzle", &[])}
+                {boxed_fn(Box::new(move || current.with(|t| t.as_ref().map(|t| t.text.clone()))))}
+                <Show when=boxed_fn(Box::new(move || current.with(|t| t.as_ref().is_some_and(|t| t.new_game))))>
+                    <button type="button" class="toast-new" on:click=boxed_ev(Box::new(move |_| new_puzzle()))>
+                        {say_text(i18n, "new-puzzle")}
                     </button>
                 </Show>
             </div>

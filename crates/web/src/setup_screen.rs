@@ -13,7 +13,7 @@ use crate::setup::{build, open_cap, presets, Planned, SetupError, SizePreset, SI
 use crate::storage::{load_setup, save_setup, Notice, SavedSetup};
 use crate::teach::Topic;
 use crate::teach_view::HelpButton;
-use crate::ui::bool_attr;
+use crate::ui::{bool_attr, boxed_ev, boxed_fn, say_text};
 use zebra_text::Arg;
 
 /// The setup screen: board size, given positions and the failure setting.
@@ -186,29 +186,66 @@ pub fn SetupScreen(
         }
     };
 
-    let failure_option =
-        move |value: Failure, label: &'static str, help: &'static str, id: &'static str| {
-            view! {
-                <div class="option">
-                    <input
-                        type="radio" name="failure" id=id
-                        aria-describedby=format!("{id}-help")
-                        prop:checked=move || failure.get() == value
-                        on:change=move |_| failure.set(value)
-                    />
-                    <label for=id>{move || say(label, &[])}</label>
-                    <p class="help" id=format!("{id}-help")>{move || say(help, &[])}</p>
-                </div>
-            }
-        };
+    let open_presets = [
+        (0, "setup-preset-many"),
+        (1, "setup-preset-some"),
+        (2, "setup-preset-none"),
+    ]
+    .into_iter()
+    .map(|(index, msg)| {
+        view! {
+            <button type="button" on:click=boxed_ev(Box::new(move |_| preset(index)))>{say_text(i18n, msg)}</button>
+        }
+    })
+    .collect_view();
+
+    let failure_options = [
+        (
+            Failure::WarningOnly,
+            "failure-warning-only",
+            "failure-warning-only-help",
+            "f-warning",
+            "f-warning-help",
+        ),
+        (
+            Failure::LossOnFail,
+            "failure-loss-on-fail",
+            "failure-loss-on-fail-help",
+            "f-loss",
+            "f-loss-help",
+        ),
+        (
+            Failure::Quiet,
+            "failure-quiet",
+            "failure-quiet-help",
+            "f-quiet",
+            "f-quiet-help",
+        ),
+    ]
+    .into_iter()
+    .map(|(value, label, help_msg, id, help_id)| {
+        view! {
+            <div class="option">
+                <input
+                    type="radio" name="failure" id=id
+                    aria-describedby=help_id
+                    prop:checked=boxed_fn(Box::new(move || failure.get() == value))
+                    on:change=boxed_ev(Box::new(move |_| failure.set(value)))
+                />
+                <label for=id>{say_text(i18n, label)}</label>
+                <p class="help" id=help_id>{say_text(i18n, help_msg)}</p>
+            </div>
+        }
+    })
+    .collect_view();
 
     view! {
         <main>
-            <h2>{move || say("setup-heading", &[])}</h2>
+            <h2>{say_text(i18n, "setup-heading")}</h2>
             <form novalidate on:submit=submit>
                 <fieldset>
-                    <legend>{move || say("setup-size", &[])}</legend>
-                    <div class="size-presets" role="group" aria-label=move || say("setup-size-preset-label", &[])>
+                    <legend>{say_text(i18n, "setup-size")}</legend>
+                    <div class="size-presets" role="group" aria-label=say_text(i18n, "setup-size-preset-label")>
                         {SIZE_PRESETS
                             .into_iter()
                             .map(|item| {
@@ -219,71 +256,67 @@ pub fn SetupScreen(
                                 view! {
                                     <button
                                         type="button"
-                                        aria-pressed=move || bool_attr(selected())
-                                        on:click=move |_| apply_size_preset(item)
+                                        aria-pressed=boxed_fn(Box::new(move || bool_attr(selected())))
+                                        on:click=boxed_ev(Box::new(move |_| apply_size_preset(item)))
                                     >
-                                        {move || say(
+                                        {boxed_fn(Box::new(move || say(
                                             item.label,
                                             &[
                                                 ("categories", Arg::from(item.categories)),
                                                 ("positions", Arg::from(item.positions)),
                                             ],
-                                        )}
+                                        )))}
                                     </button>
                                 }
                             })
                             .collect_view()}
                     </div>
                     <p>
-                        <label for="categories">{move || say("setup-categories", &[])}</label>
+                        <label for="categories">{say_text(i18n, "setup-categories")}</label>
                         <input type="number" id="categories" min="3" max="8" inputmode="numeric"
-                            prop:value=move || categories.get()
-                            on:input=move |ev| {
+                            prop:value=boxed_fn(Box::new(move || categories.get()))
+                            on:input=boxed_ev(Box::new(move |ev| {
                                 categories.set(event_target_value(&ev));
                                 refresh_open();
-                            } />
+                            })) />
                     </p>
                     <p>
-                        <label for="positions">{move || say("setup-positions", &[])}</label>
+                        <label for="positions">{say_text(i18n, "setup-positions")}</label>
                         <input type="number" id="positions" min="4" max="8" inputmode="numeric"
-                            prop:value=move || positions.get()
-                            on:input=move |ev| {
+                            prop:value=boxed_fn(Box::new(move || positions.get()))
+                            on:input=boxed_ev(Box::new(move |ev| {
                                 positions.set(event_target_value(&ev));
                                 refresh_open();
-                            } />
+                            })) />
                     </p>
                 </fieldset>
                 <fieldset>
-                    <legend>{move || say("setup-open", &[])}<HelpButton topic=Topic::Open open=help i18n /></legend>
+                    <legend>{say_text(i18n, "setup-open")}<HelpButton topic=Topic::Open open=help i18n /></legend>
                     <p>
-                        <label for="open" class="visually-hidden">{move || say("setup-open", &[])}</label>
+                        <label for="open" class="visually-hidden">{say_text(i18n, "setup-open")}</label>
                         <input type="number" id="open" min="0" inputmode="numeric"
                             aria-describedby="open-help"
-                            prop:value=move || open.get()
-                            on:input=move |ev| {
+                            prop:value=boxed_fn(Box::new(move || open.get()))
+                            on:input=boxed_ev(Box::new(move |ev| {
                                 open_touched.set(true);
                                 open.set(event_target_value(&ev));
-                            } />
+                            })) />
                     </p>
-                    <p class="help" id="open-help">{move || say("setup-open-help", &[("max", Arg::from(cap()))])}</p>
-                    <div role="group" aria-label=move || say("setup-preset-label", &[])>
-                        <button type="button" on:click=move |_| preset(0)>{move || say("setup-preset-many", &[])}</button>
-                        <button type="button" on:click=move |_| preset(1)>{move || say("setup-preset-some", &[])}</button>
-                        <button type="button" on:click=move |_| preset(2)>{move || say("setup-preset-none", &[])}</button>
+                    <p class="help" id="open-help">{boxed_fn(Box::new(move || say("setup-open-help", &[("max", Arg::from(cap()))])))}</p>
+                    <div role="group" aria-label=say_text(i18n, "setup-preset-label")>
+                        {open_presets}
                     </div>
                 </fieldset>
                 <fieldset>
-                    <legend>{move || say("setup-failure", &[])}<HelpButton topic=Topic::Failure open=help i18n /></legend>
-                    {failure_option(Failure::WarningOnly, "failure-warning-only", "failure-warning-only-help", "f-warning")}
-                    {failure_option(Failure::LossOnFail, "failure-loss-on-fail", "failure-loss-on-fail-help", "f-loss")}
-                    {failure_option(Failure::Quiet, "failure-quiet", "failure-quiet-help", "f-quiet")}
-                    <p class="help">{move || say("setup-failure-note", &[])}</p>
+                    <legend>{say_text(i18n, "setup-failure")}<HelpButton topic=Topic::Failure open=help i18n /></legend>
+                    {failure_options}
+                    <p class="help">{say_text(i18n, "setup-failure-note")}</p>
                 </fieldset>
-                <p role="alert" class="message warn">{move || error.get().unwrap_or_default()}</p>
-                <p><button type="submit" class="primary">{move || say("setup-start", &[])}</button></p>
+                <p role="alert" class="message warn">{boxed_fn(Box::new(move || error.get().unwrap_or_default()))}</p>
+                <p><button type="submit" class="primary">{say_text(i18n, "setup-start")}</button></p>
             </form>
             <p role="status" class="notice">
-                {move || notice.get().map(|n| say(n.message(), &[]))}
+                {boxed_fn(Box::new(move || notice.get().map(|n| say(n.message(), &[]))))}
             </p>
         </main>
     }

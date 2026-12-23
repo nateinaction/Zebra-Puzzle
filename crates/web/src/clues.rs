@@ -9,16 +9,20 @@
 //! sentence names the clue, and the arrows are never the sole carrier of
 //! meaning.
 
+use leptos::either::EitherOf5;
 use leptos::ev;
 use leptos::prelude::*;
 use zebra_core::clue::Clue;
 use zebra_core::grid::Tile;
+use zebra_core::tiles::Family;
 
+use crate::art::tile_art;
 use crate::dom::{close_on_tab_focusout, focus_soon, schedule_tab_exit};
 use crate::dom_ids;
+use crate::i18n::I18n;
 use crate::teach::Topic;
 use crate::teach_view::order_note;
-use crate::ui::bool_attr;
+use crate::ui::{bool_attr, boxed_ev, boxed_fn, say_text};
 
 /// The five kinds of clue, in the order the panel groups them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -123,40 +127,50 @@ pub fn mentions(clue: &Clue, category: u8, index: u8) -> bool {
 }
 
 /// One clue, ready to show.
+#[derive(Clone, Copy)]
 pub struct Item {
     /// Index in the puzzle's clue list.
     pub index: usize,
     /// Its kind.
     pub kind: Kind,
+    /// The clue itself, used to draw its picture.
+    pub clue: Clue,
     /// The sentence, in the language in force.
     pub sentence: Signal<String>,
-    /// The picture.
-    pub picture: AnyView,
 }
 
 /// Groups listed items by [`Kind`] in panel order, preserving puzzle order
 /// within each group and omitting empty or unlisted groups.
 #[must_use]
 pub fn group_listed<T>(items: Vec<T>, kind_of: impl Fn(&T) -> Kind) -> Vec<(Kind, Vec<T>)> {
-    let mut by_kind: Vec<(Kind, Vec<T>)> = Vec::new();
+    let mut near = Vec::new();
+    let mut directional = Vec::new();
+    let mut vertical = Vec::new();
+    let mut between = Vec::new();
     for item in items {
-        let kind = kind_of(&item);
-        if !listed(kind) {
-            continue;
-        }
-        match by_kind.iter_mut().find(|(k, _)| *k == kind) {
-            Some((_, group)) => group.push(item),
-            None => by_kind.push((kind, vec![item])),
+        match kind_of(&item) {
+            Kind::Near => near.push(item),
+            Kind::Directional => directional.push(item),
+            Kind::Vertical => vertical.push(item),
+            Kind::Between => between.push(item),
+            Kind::Open => {}
         }
     }
-    by_kind.sort_by_key(|(kind, _)| ORDER.iter().position(|k| k == kind));
-    by_kind
+    [
+        (Kind::Near, near),
+        (Kind::Directional, directional),
+        (Kind::Vertical, vertical),
+        (Kind::Between, between),
+    ]
+    .into_iter()
+    .filter(|(_, group)| !group.is_empty())
+    .collect()
 }
 
 /// An arrow, drawn with its head at the right unless `left`, and at both
 /// ends if `both`.
 #[must_use]
-pub fn arrow(left: bool, both: bool, dashed: bool) -> AnyView {
+pub fn arrow(left: bool, both: bool, dashed: bool) -> impl IntoView {
     let dash = if dashed { "5 3" } else { "0" };
     let right_head = both || !left;
     let left_head = both || left;
@@ -171,63 +185,61 @@ pub fn arrow(left: bool, both: bool, dashed: bool) -> AnyView {
         <span
             class="stretch-arrow"
             aria-hidden="true"
-            data-dashed=dashed.to_string()
-            data-start=left_head.to_string()
-            data-end=right_head.to_string()
+            data-dashed=bool_attr(dashed)
+            data-start=bool_attr(left_head)
+            data-end=bool_attr(right_head)
         ></span>
     }
-    .into_any()
 }
 
 /// A tile box around some art.
 #[must_use]
-pub fn tile_box(art: AnyView) -> AnyView {
-    view! { <span class="tile">{art}</span> }.into_any()
+pub fn tile_box(art: impl IntoView) -> impl IntoView {
+    view! { <span class="tile">{art}</span> }
 }
 
-/// The picture for a clue: tiles joined by arrows. `art` draws a tile.
+/// The picture for a clue: tiles joined by arrows, drawn from `families`.
 #[must_use]
-pub fn picture(clue: &Clue, art: impl Fn(Tile) -> AnyView) -> AnyView {
-    let boxed = |t: Tile| tile_box(art(t));
+pub fn picture(clue: &Clue, families: StoredValue<Vec<Family>>) -> AnyView {
+    let boxed = |t: Tile| tile_box(tile_art(families, t));
     match *clue {
-        Clue::Near(a, b) => view! {
+        Clue::Near(a, b) => EitherOf5::A(view! {
             <span class="picture">{boxed(a)}{arrow(false, true, false)}{boxed(b)}</span>
-        }
-        .into_any(),
-        Clue::Directional { left, right } => view! {
+        }),
+        Clue::Directional { left, right } => EitherOf5::B(view! {
             <span class="picture">{boxed(left)}{arrow(false, false, true)}{boxed(right)}</span>
-        }
-        .into_any(),
-        Clue::Vertical(a, b) => view! {
+        }),
+        Clue::Vertical(a, b) => EitherOf5::C(view! {
             <span class="picture stack">{boxed(a)}<span class="tag">"="</span>{boxed(b)}</span>
-        }
-        .into_any(),
-        Clue::Between { middle, a, b } => view! {
+        }),
+        Clue::Between { middle, a, b } => EitherOf5::D(view! {
             <span class="picture">
                 {boxed(a)}{arrow(false, false, false)}{boxed(middle)}
                 {arrow(true, false, false)}{boxed(b)}
             </span>
-        }
-        .into_any(),
-        Clue::Open { tile, position } => view! {
+        }),
+        Clue::Open { tile, position } => EitherOf5::E(view! {
             <span class="picture">{boxed(tile)}<span class="tag">{format!("#{}", position + 1)}</span></span>
-        }
-        .into_any(),
+        }),
     }
+    .into_any()
 }
 
 /// The groups and cards.
 ///
-/// `say` looks up an interface message. `used` and `broken` are shared with
-/// the board so a warning can point at its clue.
+/// `used` and `broken` are shared with the board so a warning can point at its
+/// clue.
 #[component]
 #[allow(
+    clippy::must_use_candidate,
     clippy::needless_pass_by_value,
-    reason = "component props are taken by value"
+    reason = "component props are taken by value, and the macro generates this signature"
 )]
-pub fn Panel<S>(
+pub fn Panel(
     /// The clues, ready to show.
     items: Vec<Item>,
+    /// Tile families drawn for each category.
+    families: StoredValue<Vec<Family>>,
     /// Pictures or words, from the settings.
     mode: Signal<Mode>,
     /// Which clues the player has crossed out.
@@ -242,14 +254,11 @@ pub fn Panel<S>(
     undone: Signal<Option<usize>>,
     /// Hides a clue, or shows it again.
     on_toggle: Callback<usize>,
-    /// Looks up an interface message.
-    say: S,
+    /// Interface text and language.
+    i18n: I18n,
     /// The open explanation, shared across the page.
     open: RwSignal<Option<Topic>>,
-) -> impl IntoView
-where
-    S: Fn(&str) -> String + Copy + Send + Sync + 'static,
-{
+) -> impl IntoView {
     let on_doc_click = window_event_listener(ev::click, move |_| {
         if popup.try_get_untracked().flatten().is_some() {
             let _ = popup.try_set(None);
@@ -271,11 +280,11 @@ where
         .map(|(kind, group)| {
             let cards = group
                 .into_iter()
-                .map(|item| card(item, mode, shared, say))
+                .map(|item| card(item, families, mode, shared, i18n))
                 .collect_view();
             view! {
                 <section class="clue-group">
-                    <h3>{move || say(kind.message())}</h3>
+                    <h3>{say_text(i18n, kind.message())}</h3>
                     <ul>{cards}</ul>
                 </section>
             }
@@ -302,10 +311,13 @@ struct Shared {
     open: RwSignal<Option<Topic>>,
 }
 
-fn card<S>(item: Item, mode: Signal<Mode>, shared: Shared, say: S) -> impl IntoView
-where
-    S: Fn(&str) -> String + Copy + Send + Sync + 'static,
-{
+fn card(
+    item: Item,
+    families: StoredValue<Vec<Family>>,
+    mode: Signal<Mode>,
+    shared: Shared,
+    i18n: I18n,
+) -> impl IntoView {
     let Shared {
         used,
         broken,
@@ -317,9 +329,10 @@ where
     let Item {
         index,
         kind,
+        clue,
         sentence,
-        picture,
     } = item;
+    let clue_picture = picture(&clue, families);
     let is_used = move || used.with(|u| u.get(index).copied().unwrap_or(false));
     let is_broken = move || broken.get() == Some(index);
     let is_lit = move || highlight.get() == Some(index);
@@ -333,25 +346,25 @@ where
             class="clue"
             id=dom_ids::clue_id(index)
             data-kind=kind.attr()
-            data-used=move || bool_attr(is_used())
-            data-broken=move || bool_attr(is_broken())
-            data-lit=move || bool_attr(is_lit())
-            data-undone=move || bool_attr(undone.get() == Some(index))
+            data-used=boxed_fn(Box::new(move || bool_attr(is_used())))
+            data-broken=boxed_fn(Box::new(move || bool_attr(is_broken())))
+            data-lit=boxed_fn(Box::new(move || bool_attr(is_lit())))
+            data-undone=boxed_fn(Box::new(move || bool_attr(undone.get() == Some(index))))
             // Escape closes the popup from the card or from inside the popup.
-            on:keydown=move |ev: web_sys::KeyboardEvent| {
+            on:keydown=boxed_ev(Box::new(move |ev: web_sys::KeyboardEvent| {
                 if ev.key() == "Escape" && is_open() {
                     ev.stop_propagation();
                     close();
                 }
-            }
+            }))
         >
             <button
                 type="button"
                 class="clue-btn"
                 id=dom_ids::clue_button_id(index)
                 aria-haspopup="dialog"
-                aria-expanded=move || bool_attr(is_open())
-                on:click=move |ev: web_sys::MouseEvent| {
+                aria-expanded=boxed_fn(Box::new(move || bool_attr(is_open())))
+                on:click=boxed_ev(Box::new(move |ev: web_sys::MouseEvent| {
                     ev.stop_propagation();
                     if is_open() {
                         popup.set(None);
@@ -360,32 +373,29 @@ where
                         crate::dom::keep_clue_popover_in_view();
                         focus_soon(dom_ids::CLUE_POP_PRIMARY.to_string());
                     }
-                }
+                }))
             >
-                <span class="picture-wrap" hidden=move || mode.get() != Mode::Pictures>
-                    <span role="img" aria-label=move || sentence.get()>{picture}</span>
+                <span class="picture-wrap" hidden=boxed_fn(Box::new(move || mode.get() != Mode::Pictures))>
+                    <span role="img" aria-label=boxed_fn(Box::new(move || sentence.get()))>{clue_picture}</span>
                 </span>
-                <span class="words" hidden=move || mode.get() != Mode::Words>{move || sentence.get()}</span>
+                <span class="words" hidden=boxed_fn(Box::new(move || mode.get() != Mode::Words))>{boxed_fn(Box::new(move || sentence.get()))}</span>
             </button>
-            <span class="flag" hidden=move || !is_broken()>{move || say("clue-broken")}</span>
-            <span class="visually-hidden" hidden=move || !is_used()>{move || say("clue-used")}</span>
-            <Show when=is_open>
-                {move || card_popover(index, kind, sentence, shared, say)}
+            <span class="flag" hidden=boxed_fn(Box::new(move || !is_broken()))>{say_text(i18n, "clue-broken")}</span>
+            <span class="visually-hidden" hidden=boxed_fn(Box::new(move || !is_used()))>{say_text(i18n, "clue-used")}</span>
+            <Show when=boxed_fn(Box::new(is_open))>
+                {move || card_popover(index, kind, sentence, shared, i18n)}
             </Show>
         </li>
     }
 }
 
-fn card_popover<S>(
+fn card_popover(
     index: usize,
     kind: Kind,
     sentence: Signal<String>,
     shared: Shared,
-    say: S,
-) -> impl IntoView
-where
-    S: Fn(&str) -> String + Copy + Send + Sync + 'static,
-{
+    i18n: I18n,
+) -> impl IntoView {
     let Shared {
         used,
         highlight,
@@ -419,44 +429,44 @@ where
         <div
             role="dialog"
             class="popover"
-            aria-label=move || sentence.get()
-            on:click=move |ev: web_sys::MouseEvent| ev.stop_propagation()
-            on:keydown=move |ev: web_sys::KeyboardEvent| {
+            aria-label=boxed_fn(Box::new(move || sentence.get()))
+            on:click=boxed_ev(Box::new(move |ev: web_sys::MouseEvent| ev.stop_propagation()))
+            on:keydown=boxed_ev(Box::new(move |ev: web_sys::KeyboardEvent| {
                 if ev.key() == "Tab" {
                     schedule_tab_exit(pop_tabbing, dom_ids::SEL_CLUE_POPOVER, move || {
                         let _ = popup.try_set(None);
                     });
                 }
-            }
-            on:focusout=move |ev: web_sys::FocusEvent| {
+            }))
+            on:focusout=boxed_ev(Box::new(move |ev: web_sys::FocusEvent| {
                 close_on_tab_focusout(pop_tabbing, &ev, || {
                     let _ = popup.try_set(None);
                 });
-            }
+            }))
         >
             <div class="pop-head" data-kind=kind.attr()>
                 <span class="pop-kind">
-                    <span>{move || say(kind.message())}</span>
-                    {order_note(kind.topic(), move |id| say(id))}
+                    <span>{say_text(i18n, kind.message())}</span>
+                    {order_note(kind.topic(), i18n)}
                 </span>
                 // The dialog is already labelled with this sentence.
-                <span class="pop-sentence" aria-hidden="true">{move || sentence.get()}</span>
+                <span class="pop-sentence" aria-hidden="true">{boxed_fn(Box::new(move || sentence.get()))}</span>
             </div>
             <div class="pop-actions">
                 <button
                     type="button"
                     id=dom_ids::CLUE_POP_PRIMARY
-                    data-act=move || if is_used() { "show" } else { "hide" }
-                    on:click=cross_out
+                    data-act=boxed_fn(Box::new(move || if is_used() { "show" } else { "hide" }))
+                    on:click=boxed_ev(Box::new(cross_out))
                 >
-                    {move || say(if is_used() { "clue-uncross" } else { "clue-cross-out" })}
+                    {boxed_fn(Box::new(move || i18n.say(if is_used() { "clue-uncross" } else { "clue-cross-out" }, &[])))}
                 </button>
-                <Show when=move || !is_used()>
-                    <button type="button" data-act="light" on:click=light>
-                        {move || say(if is_lit() { "clue-unhighlight" } else { "clue-highlight" })}
+                <Show when=boxed_fn(Box::new(move || !is_used()))>
+                    <button type="button" data-act="light" on:click=boxed_ev(Box::new(light))>
+                        {boxed_fn(Box::new(move || i18n.say(if is_lit() { "clue-unhighlight" } else { "clue-highlight" }, &[])))}
                     </button>
                 </Show>
-                <button type="button" class="explain" aria-label=move || say("clue-explain") on:click=explain>"?"</button>
+                <button type="button" class="explain" aria-label=say_text(i18n, "clue-explain") on:click=boxed_ev(Box::new(explain))>"?"</button>
             </div>
         </div>
     }

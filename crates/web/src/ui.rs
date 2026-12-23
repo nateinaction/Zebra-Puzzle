@@ -18,6 +18,16 @@ pub const fn bool_attr(on: bool) -> &'static str {
     }
 }
 
+/// Reactive lookup for a parameterless interface message. Returning one
+/// concrete closure type across the app lets Leptos share one monomorphization
+/// for every localized text node and label.
+pub fn say_text(
+    i18n: I18n,
+    id: &'static str,
+) -> impl Fn() -> String + Copy + Send + Sync + 'static {
+    move || i18n.say(id, &[])
+}
+
 /// The element id of the currently focused DOM element, if any.
 fn active_element_id() -> Option<String> {
     web_sys::window()
@@ -62,6 +72,22 @@ fn element_present(id: &str) -> bool {
         .is_some()
 }
 
+/// Wraps a boxed DOM event listener in one concrete closure type per event
+/// type `E`, so Leptos shares a single `On<E, F>::attach` monomorphization
+/// across all handlers for `E`.
+pub fn boxed_ev<E: 'static>(mut f: Box<dyn FnMut(E)>) -> impl FnMut(E) + 'static {
+    move |ev| f(ev)
+}
+
+/// Wraps a boxed reactive getter in one concrete closure type per output type
+/// `T`, so Leptos shares a single `Render`/`AttributeValue`/`Property`
+/// monomorphization across all reactive closures returning `T`.
+pub fn boxed_fn<T: 'static>(
+    f: Box<dyn Fn() -> T + Send + Sync>,
+) -> impl Fn() -> T + Send + Sync + 'static {
+    move || f()
+}
+
 /// The "Back to puzzle" button shared by Settings, Data, and Help screens.
 #[component]
 #[allow(
@@ -79,12 +105,12 @@ pub fn BackButton(
             <button
                 type="button"
                 id=dom_ids::SCREEN_BACK
-                on:click=move |_| {
+                on:click=boxed_ev(Box::new(move |_| {
                     screen.set(Screen::Play);
                     focus_soon(dom_ids::MENU_BUTTON.to_string());
-                }
+                }))
             >
-                {move || i18n.say("back-to-puzzle", &[])}
+                {say_text(i18n, "back-to-puzzle")}
             </button>
         </p>
     }
@@ -129,22 +155,22 @@ pub fn ModalDialog(
     });
     on_cleanup(move || on_escape.remove());
     view! {
-        <Show when=move || open.get()>
+        <Show when=boxed_fn(Box::new(move || open.get()))>
             // The backdrop closes the dialog when tapped; taps inside it do not.
             <div
                 class="scrim"
-                on:click=move |ev: web_sys::MouseEvent| {
+                on:click=boxed_ev(Box::new(move |ev: web_sys::MouseEvent| {
                     if ev.target() == ev.current_target() {
                         on_close.run(());
                     }
-                }
+                }))
             >
                 <div
                     role="dialog"
                     aria-modal="true"
                     class=dialog_class
                     aria-labelledby=title_id
-                    on:keydown=move |ev: web_sys::KeyboardEvent| {
+                    on:keydown=boxed_ev(Box::new(move |ev: web_sys::KeyboardEvent| {
                         match ev.key().as_str() {
                             "Escape" => {
                                 ev.stop_propagation();
@@ -163,14 +189,14 @@ pub fn ModalDialog(
                             }
                             _ => {}
                         }
-                    }
+                    }))
                 >
                     <button
                         type="button"
                         id=close_id
                         class="dialog-close"
-                        aria-label=move || i18n.say("help-close", &[])
-                        on:click=move |_| on_close.run(())
+                        aria-label=say_text(i18n, "help-close")
+                        on:click=boxed_ev(Box::new(move |_| on_close.run(())))
                     ></button>
                     <div class=body_class>
                         {children()}
