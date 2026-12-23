@@ -114,6 +114,8 @@ if (!checkDir || !outputJson) {
 const stepDefs = [
   { id: 'clippy_native', label: 'Lint (native)', kind: 'clippy' },
   { id: 'clippy_wasm32', label: 'Lint (wasm32)', kind: 'clippy' },
+  { id: 'rustdoc', label: 'Rustdoc', kind: 'test' },
+  { id: 'machete', label: 'Unused deps', kind: 'test' },
   { id: 'test_native', label: 'Test (native)', kind: 'test' },
   { id: 'benches', label: 'Benches run', kind: 'test' },
   { id: 'test_wasm32', label: 'Test (wasm32)', kind: 'test' },

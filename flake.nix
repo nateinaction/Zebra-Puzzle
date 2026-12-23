@@ -35,6 +35,71 @@
           cargo = rust;
           rustc = rust;
         };
+        # Kani is not in nixpkgs. This unpacks the release bundle the way
+        # `cargo kani setup` would, and links the nightly it was built against,
+        # so nothing is downloaded or installed outside the store. Built on
+        # aarch64-darwin and by CI on x86_64-linux.
+        kani =
+          let
+            version = "0.68.0";
+            bundles = {
+              aarch64-darwin = {
+                target = "aarch64-apple-darwin";
+                hash = "sha256-pdOaXV50glOlU6pi8pXGw5coeSeijl4yaR1/8u2gw5g=";
+              };
+              x86_64-linux = {
+                target = "x86_64-unknown-linux-gnu";
+                hash = "sha256-MuK0hNc+3gu/ZKLPCHnEJZQiSX2K7E7mfUSN6a54Q9M=";
+              };
+            };
+            bundle = bundles.${pkgs.stdenv.hostPlatform.system} or null;
+            # The nightly named in the bundle's `rust-toolchain-version`.
+            toolchain = pkgs.rust-bin.nightly."2026-08-21".default.override {
+              extensions = [
+                "rustc-dev"
+                "llvm-tools"
+                "rust-src"
+              ];
+            };
+          in
+          if bundle == null then
+            null
+          else
+            pkgs.stdenv.mkDerivation {
+              pname = "kani";
+              inherit version;
+              src = pkgs.fetchurl {
+                url = "https://github.com/model-checking/kani/releases/download/kani-${version}/kani-${version}-${bundle.target}.tar.gz";
+                inherit (bundle) hash;
+              };
+              sourceRoot = "kani-${version}";
+              nativeBuildInputs = pkgs.lib.optional pkgs.stdenv.hostPlatform.isLinux pkgs.autoPatchelfHook;
+              buildInputs = pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [
+                pkgs.stdenv.cc.cc.lib
+                pkgs.zlib
+              ];
+              dontFixup = pkgs.stdenv.hostPlatform.isDarwin;
+              # kani-compiler links librustc_driver, which the nightly carries.
+              preFixup = pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
+                addAutoPatchelfSearchPath ${toolchain}/lib
+              '';
+              installPhase = ''
+                mkdir -p $out/bin $out/kani-${version}
+                cp -r . $out/kani-${version}
+                ln -s ${toolchain} $out/kani-${version}/toolchain
+                # goto-cc preprocesses with a tool named gcc.
+                ln -s ${pkgs.stdenv.cc}/bin/cc $out/kani-${version}/bin/gcc
+                for name in cargo-kani kani; do
+                  cat > $out/bin/$name <<EOF
+                #!${pkgs.runtimeShell}
+                export KANI_HOME=$out
+                export PATH=$out/kani-${version}/bin:${toolchain}/bin:\$PATH
+                exec -a $name $out/kani-${version}/bin/kani-driver "\$@"
+                EOF
+                  chmod +x $out/bin/$name
+                done
+              '';
+            };
         # The repo's lint and format hooks, defined once. The dev shell installs
         # them as Git hooks and `checks.pre-commit` runs the same set over the
         # whole tree (CI and `nix flake check`). The hook framework writes
@@ -72,12 +137,23 @@
                 excludes = [ "^\\.envrc$" ];
               };
               actionlint.enable = true;
+              zizmor = {
+                enable = true;
+                args = [ "--offline" ];
+              };
               nixfmt.enable = true;
               statix.enable = true;
               deadnix.enable = true;
               # Spelling in code, comments and docs. _typos.toml holds the
               # allowed terms.
               typos.enable = true;
+              taplo.enable = true;
+              destroyed-symlinks = {
+                enable = true;
+                name = "detect destroyed symlinks";
+                entry = "${pkgs.python3Packages.pre-commit-hooks}/bin/destroyed-symlinks";
+                types = [ "file" ];
+              };
               # The toolchain CI uses, from rust-toolchain.toml; the nixpkgs
               # one could format differently.
               rustfmt = {
@@ -96,6 +172,15 @@
               };
               # Scans what is staged, so a secret is stopped before history.
               gitleaks.enable = true;
+              # The release job reads conventional commit subjects, so a commit
+              # whose subject is not one is stopped here, and by pr-title on PRs.
+              conventional-commit = {
+                enable = true;
+                name = "conventional commit";
+                entry = "${pkgs.cocogitto}/bin/cog verify --ignore-merge-commits --ignore-fixup-commits --file";
+                stages = [ "commit-msg" ];
+                always_run = true;
+              };
             };
           in
           git-hooks.lib.${system}.run {
@@ -186,11 +271,20 @@
             pkgs.wasm-bindgen-cli
             pkgs.wasm-pack
             pkgs.cargo-deny
+            pkgs.cargo-machete
+            pkgs.cargo-fuzz
+            pkgs.cargo-mutants
+            pkgs.cargo-llvm-cov
+            pkgs.cargo-nextest
+            pkgs.cocogitto
+            pkgs.gitleaks
+            pkgs.taplo
             pkgs.trunk
             pkgs.binaryen
             pkgs.nodejs
             pkgs.gh
           ]
+          ++ pkgs.lib.optional (kani != null) kani
           ++ hooks.enabledPackages;
           # Installs the hooks on entry; a no-op outside a checkout. CI runs
           # the checks itself, so it skips the install.

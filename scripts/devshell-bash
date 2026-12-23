@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# The shell for a CI step that needs the flake's dev shell: it sources the
+# environment an earlier step wrote with `nix print-dev-env`, then runs the
+# step's script. One evaluation then serves every step instead of paying
+# `nix develop` startup on every command.
+#
+#   shell: devshell-bash {0}
+set -eo pipefail
+# The file is written by the step that precedes the ones using this shell.
+# shellcheck disable=SC1091
+source "${RUNNER_TEMP:?RUNNER_TEMP must name the temp directory}/devshell.sh"
+exec bash -eo pipefail "$1"

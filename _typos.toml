@@ -9,6 +9,7 @@ extend-ignore-re = ["[0-9a-f]{16,}"]
 extend-exclude = [
   "flake.lock",
   "Cargo.lock",
+  "fuzz/Cargo.lock",
   "e2e/package-lock.json",
   "crates/text",
   "crates/core/src/tile_data.rs",
