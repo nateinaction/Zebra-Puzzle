@@ -408,6 +408,11 @@ pub fn load_or_fresh(play: Play, id: &str) -> Restored {
     let saved_time = storage::load_time(id);
     let restored = restore_progress(play, saved_moves.as_deref(), saved_marks, saved_time);
     if restored.reset_storage {
+        tracing::warn!(
+            key = storage::MOVES,
+            reason = "unreplayable",
+            "saved progress could not be replayed and was cleared"
+        );
         storage::clear_progress(id);
     }
     restored
@@ -485,7 +490,12 @@ pub fn attach_hooks(
         ) {
             Ok(next) => next,
             Err(e) => {
-                tracing::error!(error = ?e, "finished puzzle could not be recorded");
+                tracing::error!(
+                    categories,
+                    positions,
+                    reason = storage::reason(&e),
+                    "finished puzzle could not be recorded"
+                );
                 return;
             }
         };
@@ -495,7 +505,13 @@ pub fn attach_hooks(
                 match record_time(&next, categories, positions, open, failure, seconds) {
                     Ok(timed) => timed,
                     Err(e) => {
-                        tracing::error!(error = ?e, "play time could not be recorded");
+                        tracing::error!(
+                            categories,
+                            positions,
+                            open,
+                            reason = storage::reason(&e),
+                            "play time could not be recorded"
+                        );
                         next
                     }
                 }

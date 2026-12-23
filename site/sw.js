@@ -48,7 +48,10 @@ function cachedFallback(key, isNavigate, fallbackResponse) {
     .open(CACHE)
     .then((cache) => cache.match(key, { ignoreSearch: isNavigate }))
     .then((hit) => hit ?? fallbackResponse ?? Response.error())
-    .catch(() => fallbackResponse ?? Response.error());
+    .catch((error) => {
+      console.warn('zebra-sw: cache fallback lookup failed:', error?.name ?? 'Error');
+      return fallbackResponse ?? Response.error();
+    });
 }
 
 // Network first: online, every load asks the server (revalidating, so the
@@ -67,6 +70,7 @@ self.addEventListener('fetch', (event) => {
     fetchWithTimeout(request, NETWORK_TIMEOUT_MS)
       .then((response) => {
         if (response.status >= 500) {
+          console.warn('zebra-sw: server error, falling back to cache:', response.status);
           return cachedFallback(key, isNavigate, response);
         }
         if (response.ok) {
@@ -75,13 +79,20 @@ self.addEventListener('fetch', (event) => {
             caches
               .open(CACHE)
               .then((cache) => cache.put(key, copy))
-              .catch(() => {
+              .catch((error) => {
                 // Storage quota or cache write failures must not break responses.
+                console.warn('zebra-sw: could not update cache:', error?.name ?? 'Error');
               }),
           );
         }
         return response;
       })
-      .catch(() => cachedFallback(key, isNavigate, null)),
+      .catch((error) => {
+        console.debug(
+          'zebra-sw: network request failed, falling back to cache:',
+          error?.name ?? 'Error',
+        );
+        return cachedFallback(key, isNavigate, null);
+      }),
   );
 });
