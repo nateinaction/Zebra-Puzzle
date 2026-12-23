@@ -101,12 +101,6 @@
           git-hooks.lib.${system}.run {
             src = ./.;
             default_stages = [ "pre-commit" ];
-            # The original jQuery page, kept as it was written.
-            excludes = [
-              "^js/"
-              "^styles/"
-              "^index\\.html$"
-            ];
             hooks = shared // pkgs.lib.optionalAttrs withRepo repoOnly;
           };
         hooks = hooksFor { withRepo = true; };

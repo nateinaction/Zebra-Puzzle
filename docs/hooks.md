@@ -26,8 +26,6 @@ The generated `.pre-commit-config.yaml` is ignored; edit `flake.nix` instead.
 | `no-commit-to-branch`, `gitleaks` | commit time only: no commits on `master`, no secrets in the staged diff |
 
 Clippy and the tests stay in CI (`ci.yml`): they take too long for a commit.
-The original jQuery page (`js/`, `styles/`, `index.html`) is excluded so its
-history stays readable.
 
 ## Worktrees
 
