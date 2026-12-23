@@ -31,5 +31,23 @@ path = "fuzz_targets/terminal_parse.rs"
 test = false
 doc = false
 
+[[bin]]
+name = "web_parse_query"
+path = "fuzz_targets/web_parse_query.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "web_decode_steps"
+path = "fuzz_targets/web_decode_steps.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "web_parse_setup"
+path = "fuzz_targets/web_parse_setup.rs"
+test = false
+doc = false
+
 # Its own workspace: the fuzz crate is not built with the site or tests.
 [workspace]

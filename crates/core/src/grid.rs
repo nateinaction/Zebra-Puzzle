@@ -109,13 +109,26 @@ impl Grid {
             if row.len() != usize::from(board.positions()) {
                 return Err(GridError::WrongRowLength { category });
             }
-            let mut sorted = row.clone();
-            sorted.sort_unstable();
-            if !sorted.iter().copied().eq(0..board.positions()) {
-                return Err(GridError::NotAPermutation { category });
+            let mut seen = 0u8;
+            for &tile in row {
+                if tile >= board.positions() {
+                    return Err(GridError::NotAPermutation { category });
+                }
+                let bit = 1u8 << tile;
+                if seen & bit != 0 {
+                    return Err(GridError::NotAPermutation { category });
+                }
+                seen |= bit;
             }
         }
         Ok(Self { cells })
+    }
+
+    /// Builds a grid directly for Kani harnesses that prove `Play`/`Session`
+    /// invariants on a fixed tiny board without unwinding `Grid::new`.
+    #[cfg(kani)]
+    pub(crate) fn from_rows_for_kani(cells: Vec<Vec<u8>>) -> Self {
+        Self { cells }
     }
 
     /// The rows, one per category.

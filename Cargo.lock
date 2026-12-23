@@ -2571,6 +2571,7 @@ dependencies = [
  "criterion",
  "dhat",
  "gungraun",
+ "regex",
  "serde",
  "serde_json",
  "wasm-bindgen-test",

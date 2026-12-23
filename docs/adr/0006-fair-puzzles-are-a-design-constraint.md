@@ -33,7 +33,7 @@ Methods: **Test**, **Lint**, **Checklist**, **Player test**, **Intent** (see ADR
 - **One solution, solvable by deduction, no removable clue, fails closed:** `crates/core/src/generate.rs` tests and property tests, using the independent solver in `solver.rs` and the rules in `deduce.rs`.
 - **Identical on native and wasm32:** the golden vectors in `generate.rs` (currently `GENERATOR_VERSION = 2`; see ADR 0008), run in CI on both targets.
 - **Close to the true minimum:** `crates/core/src/oracle.rs`, nightly. Measured: the exact search finishes on 3x4 only; see the measurements comment on the map.
-- **Bounded proofs:** Kani proofs in `crates/core/src/params.rs`, pinned in `flake.nix` and run in the nightly job (`cargo kani --package zebra-core`).
+- **Bounded proofs:** Kani proofs in `crates/core/src/{params,deduce,generate,play,session}.rs`, pinned in `flake.nix` and run in the nightly job (`cargo kani --package zebra-core`).
 
 ### Not automated yet
 

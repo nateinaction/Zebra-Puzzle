@@ -42,6 +42,10 @@ it, and nothing in it ever goes into a puzzle's parameters.
   checked-in files in `crates/data/tests/golden/` are real exports of each released
   version, and a test imports every one of them. Add a file there when a new
   version is released, and never edit an existing one.
+- A machine-readable JSON Schema (Draft 2020-12) lives alongside this document
+  at [`docs/data-format.schema.json`](data-format.schema.json). `crates/data/tests/golden.rs`
+  validates every golden export and fresh export against that schema during
+  `cargo test`.
 - The importer is the executable form of this description; the tests in
   `crates/data` cover each rule above.
 

@@ -1,0 +1,361 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Zebra Puzzle Player Data",
+  "description": "Strict per-section JSON document used for browser storage, export, and import of Zebra Puzzle player data (ADR 0004, ADR 0014).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "sections"
+  ],
+  "properties": {
+    "format": {
+      "type": "string",
+      "const": "zebra-player-data"
+    },
+    "sections": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "settings",
+        "difficulty",
+        "tile_sets",
+        "totals",
+        "tips"
+      ],
+      "properties": {
+        "settings": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "version",
+            "data"
+          ],
+          "properties": {
+            "version": {
+              "type": "integer",
+              "const": 1
+            },
+            "data": {
+              "$ref": "#/$defs/settingsData"
+            }
+          }
+        },
+        "difficulty": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "version",
+            "data"
+          ],
+          "properties": {
+            "version": {
+              "type": "integer",
+              "const": 1
+            },
+            "data": {
+              "$ref": "#/$defs/difficultyData"
+            }
+          }
+        },
+        "tile_sets": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "version",
+            "data"
+          ],
+          "properties": {
+            "version": {
+              "type": "integer",
+              "const": 1
+            },
+            "data": {
+              "$ref": "#/$defs/tileSetsData"
+            }
+          }
+        },
+        "totals": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "version",
+            "data"
+          ],
+          "properties": {
+            "version": {
+              "type": "integer",
+              "const": 1
+            },
+            "data": {
+              "$ref": "#/$defs/totalsData"
+            }
+          }
+        },
+        "tips": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "version",
+            "data"
+          ],
+          "properties": {
+            "version": {
+              "type": "integer",
+              "const": 1
+            },
+            "data": {
+              "$ref": "#/$defs/tipsData"
+            }
+          }
+        },
+        "times": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "version",
+            "data"
+          ],
+          "properties": {
+            "version": {
+              "type": "integer",
+              "const": 1
+            },
+            "data": {
+              "$ref": "#/$defs/timesData"
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "settingsData": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "clue_view",
+        "theme",
+        "language",
+        "sound_on",
+        "volume"
+      ],
+      "properties": {
+        "clue_view": {
+          "type": "string",
+          "enum": [
+            "pictures",
+            "words"
+          ]
+        },
+        "theme": {
+          "type": "string",
+          "enum": [
+            "system",
+            "light",
+            "dark"
+          ]
+        },
+        "language": {
+          "enum": [
+            "english",
+            "spanish",
+            "french",
+            "german",
+            "portuguese",
+            "russian",
+            null
+          ]
+        },
+        "sound_on": {
+          "type": "boolean"
+        },
+        "volume": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        }
+      }
+    },
+    "difficultyData": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "open_by_size",
+        "frozen"
+      ],
+      "properties": {
+        "open_by_size": {
+          "description": "Default starting open clues per canonical board size (<categories>x<positions>). Each value is at most floor(categories * positions * 3 / 8), with an overall maximum of 24 on an 8x8 board.",
+          "type": "object",
+          "additionalProperties": false,
+          "patternProperties": {
+            "^[3-8]x[4-8]$": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 24
+            }
+          }
+        },
+        "frozen": {
+          "type": "boolean"
+        }
+      }
+    },
+    "tileSetId": {
+      "description": "Built-in tile set identifiers, plus the legacy 'emoji' identifier migrated on import.",
+      "type": "string",
+      "enum": [
+        "emoji",
+        "animals",
+        "fruit",
+        "food",
+        "vehicles",
+        "plants",
+        "weather",
+        "objects",
+        "sea",
+        "clothes",
+        "weapons",
+        "birds",
+        "occupations",
+        "flags",
+        "bugs",
+        "farm",
+        "wildlife",
+        "ungulates",
+        "herbivores",
+        "carnivores",
+        "mythical",
+        "halloween",
+        "christmas",
+        "winter",
+        "astronomy",
+        "moon-phases",
+        "vegetables",
+        "drinks",
+        "desserts",
+        "breakfast",
+        "handheld",
+        "sports",
+        "music",
+        "technology",
+        "health",
+        "shapes"
+      ]
+    },
+    "tileSetsData": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/tileSetId"
+          }
+        }
+      }
+    },
+    "tally": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "wins",
+        "losses"
+      ],
+      "properties": {
+        "wins": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "losses": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        }
+      }
+    },
+    "totalsData": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "by_kind"
+      ],
+      "properties": {
+        "by_kind": {
+          "type": "object",
+          "additionalProperties": false,
+          "patternProperties": {
+            "^[3-8]x[4-8]/(warning|loss|quiet)$": {
+              "$ref": "#/$defs/tally"
+            }
+          }
+        }
+      }
+    },
+    "tipsData": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "dismissed"
+      ],
+      "properties": {
+        "dismissed": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^\\S+$"
+          }
+        }
+      }
+    },
+    "timeTally": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "solved",
+        "seconds"
+      ],
+      "properties": {
+        "solved": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "seconds": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "timesData": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "by_kind"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "by_kind": {
+          "type": "object",
+          "additionalProperties": false,
+          "patternProperties": {
+            "^[3-8]x[4-8]/(0|[1-9]|[1-5][0-9]|6[0-4])/(warning|loss|quiet)$": {
+              "$ref": "#/$defs/timeTally"
+            }
+          }
+        }
+      }
+    }
+  }
+}

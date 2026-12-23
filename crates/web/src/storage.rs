@@ -5,7 +5,6 @@
 
 use leptos::prelude::*;
 use web_sys::wasm_bindgen::JsValue;
-use zebra_core::play::Failure;
 use zebra_data::{from_json, to_json, DataError, PlayerData};
 
 const KEY: &str = "zebra.player";
@@ -284,36 +283,7 @@ pub fn save_feedback(text: &str) {
     write(FEEDBACK, text);
 }
 
-/// The new-puzzle form values the player last started a puzzle with.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SavedSetup {
-    /// Categories, as typed.
-    pub categories: String,
-    /// Positions, as typed.
-    pub positions: String,
-    /// Open clues, only if the player chose a number rather than the default.
-    pub open: Option<String>,
-    /// What happens on a wrong move.
-    pub failure: Failure,
-}
-
-/// Reads [`SavedSetup`] text. Anything that does not parse is "nothing saved".
-fn parse_setup(text: &str) -> Option<SavedSetup> {
-    let mut parts = text.split('|');
-    let categories = parts.next()?.to_string();
-    let positions = parts.next()?.to_string();
-    let open = parts.next()?;
-    let failure = Failure::from_token(parts.next()?)?;
-    if parts.next().is_some() {
-        return None;
-    }
-    Some(SavedSetup {
-        categories,
-        positions,
-        open: (!open.is_empty()).then(|| open.to_string()),
-        failure,
-    })
-}
+pub use zebra_data::browser::{parse_setup, SavedSetup};
 
 /// The last form values, if any were saved and still make sense.
 #[must_use]

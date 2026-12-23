@@ -22,6 +22,7 @@ workspace = true
 criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
 dhat = "0.3"
 gungraun = "0.20"
+regex = "1"
 
 [[bench]]
 name = "storage"

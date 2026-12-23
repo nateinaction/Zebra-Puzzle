@@ -123,7 +123,14 @@ async function audit(page, label) {
   assert.deepEqual(summary, [], `${label} has accessibility violations`);
 }
 
-for (const [theme, lang] of [['light', 'English'], ['dark', 'Español'], ['light', 'Deutsch'], ['dark', 'Русский']]) {
+for (const [theme, lang] of [
+  ['light', 'English'],
+  ['dark', 'Español'],
+  ['light', 'Français'],
+  ['dark', 'Deutsch'],
+  ['light', 'Português'],
+  ['dark', 'Русский'],
+]) {
   test(`an automated accessibility audit passes in ${theme} mode (${lang})`, async ({ page }) => {
     await page.goto('/');
     await page.getByRole('heading', { name: /puzzle|rompecabezas|rätsel|quebra|головоломка/i, level: 2 }).waitFor();
