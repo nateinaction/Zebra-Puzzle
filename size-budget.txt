@@ -13,7 +13,10 @@
 # emoji specs, CLDR pluralization, generator v2, core Session, setup presets,
 # 2D keyboard navigation, ClueDock counts/reveal, and timer lifecycle; measured
 # 445,364 B gzip, +10% rounded up to the next 5 KB).
+# style.css 12000 -> 14000: a layout of its own for a phone held upright (larger
+# candidate pictures, a clue dock of one fixed height, icon filters; measured
+# 12,700 B gzip, plus about 10%).
 
 zebra-web_bg.wasm 490000
 zebra-web.js 10000
-style.css 12000
+style.css 14000

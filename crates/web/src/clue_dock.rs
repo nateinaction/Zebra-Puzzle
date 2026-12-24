@@ -423,6 +423,30 @@ const fn off(disabled: bool) -> Option<&'static str> {
     }
 }
 
+/// The sign a filter shows on a phone held upright, where its name has no room:
+/// the arrow its clues are drawn with, or a struck-out card for hidden clues.
+/// It runs down the screen, as clues do there. The styles hide it elsewhere.
+fn chip_icon(kind: Option<Kind>) -> impl IntoView {
+    let shapes = match kind {
+        Some(Kind::Near) => {
+            view! { <path d="M8 4V12" /><path stroke="none" d="M8 0L12 5H4ZM8 16L12 11H4Z" /> }
+                .into_any()
+        }
+        Some(Kind::Directional) => {
+            view! { <path stroke-dasharray="3 2" d="M8 0V11" /><path stroke="none" d="M8 16L12 11H4Z" /> }
+                .into_any()
+        }
+        Some(Kind::Vertical) => view! { <path d="M3 5.5H13M3 10.5H13" /> }.into_any(),
+        Some(Kind::Between) => {
+            view! { <path stroke="none" d="M8 5L12 0H4ZM8 11L12 16H4ZM3 7H13V9H3Z" /> }.into_any()
+        }
+        Some(Kind::Open) | None => {
+            view! { <path fill="none" d="M3.5 2H12.5V14H3.5ZM1 15L15 1" /> }.into_any()
+        }
+    };
+    view! { <svg class="chip-icon" viewBox="0 0 16 16" aria-hidden="true">{shapes}</svg> }
+}
+
 /// The filters: a label, a toggle per kind of clue with remaining/total count,
 /// and one for hidden clues with its count.
 fn filters(
@@ -458,6 +482,7 @@ fn filters(
                     aria-pressed=boxed_fn(Box::new(move || bool_attr(pager.with(|p| p.shows_kind(kind)))))
                     aria-describedby=desc_id.clone()
                     on:click=boxed_ev(Box::new(move |_| pager.update(|p| *p = p.toggled_kind(kind))))>
+                    {chip_icon(Some(kind))}
                     <span class="dock-chip-label">{say_text(i18n, kind.message())}</span>
                     <span class="dock-count" aria-hidden="true">{boxed_fn(Box::new(badge))}</span>
                 </button>
@@ -485,6 +510,7 @@ fn filters(
                 aria-pressed=boxed_fn(Box::new(move || bool_attr(pager.with(Pager::shows_hidden))))
                 aria-describedby=dom_ids::DOCK_HIDDEN_COUNT
                 on:click=boxed_ev(Box::new(move |_| pager.update(|p| *p = p.toggled_hidden())))>
+                {chip_icon(None)}
                 <span class="dock-chip-label">{say_text(i18n, "dock-hidden-clues")}</span>
                 <span class="dock-count" aria-hidden="true">{boxed_fn(Box::new(hidden_badge))}</span>
             </button>
