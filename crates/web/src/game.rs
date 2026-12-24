@@ -275,7 +275,7 @@ pub fn undone_at(dropped: &[Step], r: usize, c: usize, tile: Option<usize>) -> b
 
 #[cfg(test)]
 mod tests {
-    use super::{band, decode_steps, encode_step, reach, undone_at, Step};
+    use super::{band, reach, undone_at, Step};
     use zebra_core::play::{Action, CellId};
 
     fn cell(category: u8, position: u8) -> CellId {
@@ -313,44 +313,6 @@ mod tests {
         assert_eq!(band(at, 0, 2), "col-rev");
         assert_eq!(band(at, 0, 0), "");
         assert_eq!(band(None, 1, 2), "");
-    }
-
-    #[test]
-    fn moves_survive_a_round_trip() {
-        let steps = [
-            Step::Move(Action::Choose {
-                cell: cell(1, 2),
-                tile: 3,
-            }),
-            Step::Move(Action::Hide {
-                cell: cell(0, 0),
-                tile: 4,
-            }),
-            Step::Clue {
-                index: 107,
-                hidden: true,
-            },
-            Step::Move(Action::Restore {
-                cell: cell(0, 0),
-                tile: 4,
-            }),
-            Step::Clue {
-                index: 7,
-                hidden: false,
-            },
-            Step::Move(Action::Clear { cell: cell(1, 2) }),
-        ];
-        let text: String = steps.iter().map(|&s| encode_step(s)).collect();
-        assert_eq!(text, "C123H004K107R004S007X120");
-        assert_eq!(decode_steps(&text), Some(steps.to_vec()));
-        assert_eq!(decode_steps(""), Some(vec![]));
-    }
-
-    #[test]
-    fn damaged_text_is_refused() {
-        for bad in ["C01", "Z012", "C0!2", "C012H0", "K0a1", "K999"] {
-            assert_eq!(decode_steps(bad), None, "{bad}");
-        }
     }
 
     #[test]

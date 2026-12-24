@@ -867,6 +867,46 @@ mod tests {
     }
 
     #[test]
+    fn a_move_off_the_board_or_with_an_unknown_tile_is_refused() {
+        // A 3x4 board, so each bad value is the first one past the end.
+        let p = play(Failure::Quiet);
+        let cell = open_cells(&p)[0];
+        let off_board = [
+            CellId {
+                category: 3,
+                position: 0,
+            },
+            CellId {
+                category: 0,
+                position: 4,
+            },
+        ];
+        let bad = off_board
+            .into_iter()
+            .flat_map(|cell| {
+                [
+                    Action::Choose { cell, tile: 0 },
+                    Action::Hide { cell, tile: 0 },
+                    Action::Restore { cell, tile: 0 },
+                    Action::Clear { cell },
+                ]
+            })
+            .chain([
+                Action::Choose { cell, tile: 4 },
+                Action::Hide { cell, tile: 4 },
+                Action::Restore { cell, tile: 4 },
+            ]);
+        for action in bad {
+            assert_eq!(p.check(action), Err(Refusal::OutOfRange), "{action:?}");
+            let (after, outcome) = p.step(action);
+            assert_eq!(outcome, Outcome::Refused(Refusal::OutOfRange), "{action:?}");
+            assert_eq!(after.view(), p.view(), "{action:?} changed the board");
+        }
+        // The last tile there is can still be hidden.
+        assert_eq!(p.check(Action::Hide { cell, tile: 3 }), Ok(()));
+    }
+
+    #[test]
     fn a_cell_with_one_candidate_left_is_forced() {
         let mut p = play(Failure::WarningOnly);
         let cell = CellId {

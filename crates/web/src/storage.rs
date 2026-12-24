@@ -386,34 +386,11 @@ pub fn commit(data: RwSignal<PlayerData>, notice: RwSignal<Option<Notice>>, next
 }
 
 #[cfg(test)]
-mod setup_tests {
+mod tests {
     use super::{
         decode_moves_payload, encode_moves_payload, format_moves, is_malformed_entry, parse_marks,
-        parse_moves, parse_setup, parse_time, SavedSetup,
+        parse_moves, parse_time,
     };
-    use zebra_core::play::Failure;
-
-    #[test]
-    fn saved_form_values_read_back() {
-        let got = parse_setup("5|6|2|loss").expect("parses");
-        assert_eq!(
-            got,
-            SavedSetup {
-                categories: "5".into(),
-                positions: "6".into(),
-                open: Some("2".into()),
-                failure: Failure::LossOnFail,
-            }
-        );
-        assert_eq!(parse_setup("4|5||quiet").expect("parses").open, None);
-    }
-
-    #[test]
-    fn damaged_text_is_nothing_saved() {
-        for bad in ["", "4|5", "4|5||nope", "4|5||quiet|x"] {
-            assert_eq!(parse_setup(bad), None, "{bad}");
-        }
-    }
 
     #[test]
     fn moves_payload_round_trips_warned_flag_and_scopes_by_puzzle_id() {

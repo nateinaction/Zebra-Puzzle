@@ -1,7 +1,8 @@
 // Summarizes cargo-mutants output (`mutants.out/outcomes.json`, or fallback
 // `caught.txt`/`missed.txt`/`timeout.txt`/`unviable.txt`) into a structured
 // JSON report and Markdown step summary.
-// Usage: node scripts/ci/summarize-nightly-mutants.mjs <mutants-out-dir> <output-json> [summary-md] [--exit-code <n>]
+// Usage: node scripts/ci/summarize-nightly-mutants.mjs <mutants-out-dir> <output-json> [summary-md] [--exit-code <n>] [--min-catch-rate <pct>]
+// With --min-catch-rate the report's `ok` means the run finished and caught at least that share.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,6 +18,29 @@ function calcCatchRate(caught, missed, timeout) {
   const viable = caught + missed + timeout;
   if (viable === 0) return null;
   return round2((caught / viable) * 100);
+}
+
+// cargo-mutants exits 0 when every mutant was caught, 2 when some were missed
+// and 3 when some timed out. Any other code means the run itself went wrong.
+const FINISHED_EXIT_CODES = [0, 2, 3];
+
+/**
+ * Judges a report against a catch rate floor. Anything that leaves the rate in
+ * doubt (a failed run, a failed baseline, nothing tested) fails it.
+ */
+export function applyFloor(report, minCatchRatePct) {
+  const problem = () => {
+    if (report.note) return report.note;
+    if (!FINISHED_EXIT_CODES.includes(report.exitCode)) return `cargo mutants did not finish (exit code ${report.exitCode ?? 'unknown'})`;
+    if (report.baselineOk !== true) return 'the tests did not pass before any mutation';
+    if (report.catchRatePct === null) return 'no mutants were tested';
+    if (report.catchRatePct < minCatchRatePct) {
+      return `the tests caught ${formatRate(report.catchRatePct)} of mutants, below the floor of ${formatRate(minCatchRatePct)}`;
+    }
+    return null;
+  };
+  const failure = problem();
+  return { ...report, ok: failure === null, minCatchRatePct, failure };
 }
 
 function inferPackageFromText(line) {
@@ -265,6 +289,12 @@ export function renderMutantsMarkdown(report) {
   );
   lines.push('');
 
+  if (report.failure) {
+    lines.push(`> **Failed:** ${report.failure}.`, '');
+  } else if (report.minCatchRatePct !== undefined) {
+    lines.push(`> Passed: at or above the floor of ${formatRate(report.minCatchRatePct)}.`, '');
+  }
+
   if (report.baselineOk === false) {
     lines.push('> Warning: baseline test suite failed before mutations ran.', '');
   }
@@ -305,6 +335,7 @@ export function renderMutantsMarkdown(report) {
 function parseCliArgs(argv) {
   const positional = [];
   let exitCode = null;
+  let minCatchRatePct = null;
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--exit-code') {
@@ -313,6 +344,13 @@ function parseCliArgs(argv) {
       i += 1;
       const parsed = Number(value);
       exitCode = Number.isFinite(parsed) ? parsed : null;
+    } else if (arg === '--min-catch-rate') {
+      const value = argv[i + 1];
+      i += 1;
+      minCatchRatePct = Number.parseFloat(value);
+      if (!(minCatchRatePct >= 0 && minCatchRatePct <= 100)) {
+        return { error: `--min-catch-rate needs a number from 0 to 100, got: ${value}` };
+      }
     } else if (arg.startsWith('--')) {
       return { error: `Unknown option: ${arg}` };
     } else {
@@ -321,9 +359,9 @@ function parseCliArgs(argv) {
   }
   const [mutantsDir, outputPath, summaryMdPath] = positional;
   if (!mutantsDir || !outputPath) {
-    return { error: 'Usage: node scripts/ci/summarize-nightly-mutants.mjs <mutants-out-dir> <output-json> [summary-md] [--exit-code <n>]' };
+    return { error: 'Usage: node scripts/ci/summarize-nightly-mutants.mjs <mutants-out-dir> <output-json> [summary-md] [--exit-code <n>] [--min-catch-rate <pct>]' };
   }
-  return { mutantsDir, outputPath, summaryMdPath, exitCode };
+  return { mutantsDir, outputPath, summaryMdPath, exitCode, minCatchRatePct };
 }
 
 function emptyReport(exitCode, note) {
@@ -381,6 +419,8 @@ function main() {
   } else {
     report = emptyReport(args.exitCode, `No outcomes.json or outcome text files found in ${args.mutantsDir}`);
   }
+
+  if (args.minCatchRatePct !== null) report = applyFloor(report, args.minCatchRatePct);
 
   fs.mkdirSync(path.dirname(args.outputPath), { recursive: true });
   fs.writeFileSync(args.outputPath, `${JSON.stringify(report, null, 2)}\n`);

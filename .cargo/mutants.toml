@@ -1,4 +1,8 @@
 # Exclude Kani proof harnesses gated behind #[cfg(kani)]. They are never
 # compiled under normal test runs, so mutating them produces false "missed"
-# results.
-exclude_re = ["\\bproofs::"]
+# results. The same goes for the constructors only those proofs call.
+exclude_re = ["\\bproofs::", "_for_kani\\b"]
+
+# A research harness compiled only for tests. cargo-mutants skips a plain
+# #[cfg(test)] module, but not one behind #[cfg(all(test, ...))].
+exclude_globs = ["crates/core/src/pareto_research.rs"]
