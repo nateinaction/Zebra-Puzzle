@@ -9,6 +9,7 @@ import {
   renderMutantsMarkdown,
   summarizeOutcomesJson,
   summarizeTextFiles,
+  applyFloor,
 } from './summarize-nightly-mutants.mjs';
 import {
   buildTrendEntry,
@@ -247,6 +248,31 @@ test('summarizeOutcomesJson computes totals, catch rate, and package breakdown',
   assert.match(md, /2m 5s/);
   assert.match(md, /`zebra-data`/);
   assert.equal(md.includes('\u2014'), false);
+});
+
+test('applyFloor passes a finished run at the floor and fails everything else', () => {
+  const report = { exitCode: 2, baselineOk: true, catchRatePct: 85 };
+  assert.equal(applyFloor(report, 85).ok, true);
+  assert.equal(applyFloor({ ...report, exitCode: 3 }, 85).ok, true);
+  assert.equal(applyFloor(report, 85).failure, null);
+
+  const low = applyFloor(report, 85.01);
+  assert.equal(low.ok, false);
+  assert.match(low.failure, /85\.00% of mutants, below the floor of 85\.01%/);
+
+  for (const broken of [
+    { exitCode: 1 },
+    { exitCode: 4 },
+    { exitCode: null },
+    { baselineOk: false },
+    { baselineOk: null },
+    { catchRatePct: null },
+    { note: 'no outcomes found' },
+  ]) {
+    const judged = applyFloor({ ...report, ...broken }, 0);
+    assert.equal(judged.ok, false, JSON.stringify(broken));
+    assert.ok(judged.failure, JSON.stringify(broken));
+  }
 });
 
 test('summarizeTextFiles falls back cleanly when outcomes.json is missing', () => {

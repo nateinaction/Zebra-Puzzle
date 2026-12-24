@@ -511,7 +511,7 @@ pub fn builtin() -> Vec<TileSet> {
 #[cfg(test)]
 mod tests {
     use super::{
-        builtin, draw_families, overlaps, Art, DrawError, Family, Gender, Shape, TileSet,
+        builtin, draw_families, overlaps, splitmix, Art, DrawError, Family, Gender, Shape, TileSet,
         TileSetError, MIN_FAMILY_SIZE, SCHEMA_VERSION,
     };
     use crate::language::Language;
@@ -924,6 +924,40 @@ mod tests {
                 available: 0
             })
         );
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn the_mixer_is_splitmix64() {
+        // The first outputs of the published algorithm from a state of zero.
+        let mut state = 0;
+        let drawn = [0; 3].map(|_: u64| splitmix(&mut state));
+        assert_eq!(
+            drawn,
+            [
+                0xE220_A839_7B1D_CDAF,
+                0x6E78_9E6A_A1B9_65F4,
+                0x06C4_5D18_8009_454F
+            ]
+        );
+    }
+
+    /// A shared puzzle shows the same pictures to everyone, so a key must go on
+    /// drawing the same families. The shapes set is used because new emoji
+    /// families would rightly change what the full pool draws.
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn a_key_always_draws_the_same_families() {
+        let sets = builtin();
+        for (key, expected) in [
+            (0, ["purple", "green", "yellow", "orange"]),
+            (42, ["purple", "orange", "red", "green"]),
+            (u64::MAX, ["orange", "yellow", "red", "blue"]),
+        ] {
+            let drawn = draw_families(&sets, &["shapes"], 4, key).expect("enough");
+            let ids: Vec<&str> = drawn.iter().map(|f| f.family.id.as_str()).collect();
+            assert_eq!(ids, expected, "key {key}");
+        }
     }
 
     fn emoji_of(f: &Family) -> Vec<&Art> {

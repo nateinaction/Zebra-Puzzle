@@ -125,9 +125,14 @@ jobs:
           printf '%s\n' "$status" > ci-out/mutants.exit
       - name: Summarize mutation testing results
         if: always()
+        env:
+          # The share of mutants the tests must catch, in percent. Some mutants
+          # change nothing a test could see, so 100 is out of reach. Raise this
+          # when the rate rises; lower it only in a change that says why.
+          MIN_CATCH_RATE: "85"
         run: |
           status="$(cat ci-out/mutants.exit 2>/dev/null || echo 1)"
-          node scripts/ci/summarize-nightly-mutants.mjs ci-out/mutants.out ci-out/mutants-report.json ci-out/mutants-summary.md --exit-code "$status"
+          node scripts/ci/summarize-nightly-mutants.mjs ci-out/mutants.out ci-out/mutants-report.json ci-out/mutants-summary.md --exit-code "$status" --min-catch-rate "$MIN_CATCH_RATE"
           if [ -f ci-out/mutants-summary.md ]; then
             cat ci-out/mutants-summary.md >> "$GITHUB_STEP_SUMMARY"
           fi
@@ -145,14 +150,11 @@ jobs:
             ci-out/mutants.out/unviable.txt
           if-no-files-found: ignore
           retention-days: 30
-      - name: Fail if mutation testing exited non-zero
+      - name: Fail if the catch rate is below the floor
         if: always()
         run: |
-          status="$(cat ci-out/mutants.exit 2>/dev/null || echo 1)"
-          if [ "$status" != "0" ]; then
-            echo "cargo mutants exited with status ${status}"
-            exit "$status"
-          fi
+          jq -r '.failure // "Caught \(.catchRatePct)% of mutants; the floor is \(.minCatchRatePct)%."' ci-out/mutants-report.json
+          jq -e '.ok == true' ci-out/mutants-report.json > /dev/null
 
   coverage:
     runs-on: ubuntu-latest
