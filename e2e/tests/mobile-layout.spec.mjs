@@ -101,6 +101,8 @@ phoneTest('on an upright phone the clue dock stays small and keeps one height on
     await page.waitForSelector('.clue[data-cur]');
     const first = await box(page, '.clue-dock');
     assert.ok(first.height <= viewport.height / 3, `${name}: dock is ${first.height}px, over a third of the screen`);
+    const page1Cut = await page.locator('.clue-panel').evaluate((e) => e.scrollHeight > e.clientHeight || e.scrollWidth > e.clientWidth);
+    assert.equal(page1Cut, false, `${name}: a clue is cut off on page 1`);
     const total = Number((await page.locator('#dock-page').textContent()).split('/')[1]);
     assert.ok(total > 1, `${name}: there are pages to turn`);
     for (let at = 2; at <= total; at += 1) {
@@ -132,6 +134,120 @@ phoneTest('on an upright phone candidate pictures fill their tiles', async ({ pa
       const px = await page.locator('.cand .emoji').first().evaluate((e) => parseFloat(getComputedStyle(e).fontSize));
       assert.ok(px >= least, `${viewport.width}px wide, ${size}: pictures are ${px}px, below ${least}px`);
     }
+  }
+});
+
+phoneTest('on an upright phone the board fills the screen symmetrically and position numbers stay sticky when scrolling', async ({ page }) => {
+  for (const viewport of uprightPhones) {
+    const name = `${viewport.width}x${viewport.height}`;
+    await page.setViewportSize(viewport);
+    await page.goto('/?c=6&p=6&o=4&seed=7');
+    await page.waitForSelector('[role=grid]');
+    const scrollBox = await box(page, '.board-scroll');
+    const rightMargin = viewport.width - (scrollBox.x + scrollBox.width);
+    assert.ok(scrollBox.x <= 3 && rightMargin <= 3, `${name}: board margins left=${scrollBox.x}px right=${rightMargin}px`);
+    assert.ok(Math.abs(scrollBox.x - rightMargin) <= 1, `${name}: board margins asymmetric (left=${scrollBox.x}px, right=${rightMargin}px)`);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    assert.ok(overflow <= 0, `${name}: page overflows by ${overflow}px`);
+
+    const before = await box(page, '.board-indices');
+    const scrolled = await page.locator('.board-wrap').evaluate((el) => {
+      el.scrollLeft = el.scrollWidth;
+      return el.scrollLeft;
+    });
+    assert.ok(scrolled > 0, `${name}: 6x6 board scrolls horizontally`);
+    const after = await box(page, '.board-indices');
+    assert.ok(Math.abs(after.x - before.x) <= 1, `${name}: position numbers moved from x=${before.x} to x=${after.x}`);
+  }
+});
+
+phoneTest('on an upright phone empty-state notices never cover Show all and 10+ page numbers stay inside the dock', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto('/?c=6&p=6&o=4&seed=7');
+  await page.waitForSelector('.clue[data-cur]');
+
+  for (const lang of ['English', 'Deutsch', 'Русский']) {
+    if (lang !== 'English') await chooseLanguage(page, lang);
+    // Turn off every clue-kind filter button (all buttons with data-kind).
+    for (const btn of await page.locator('.dock-filters button[data-kind]').all()) {
+      if ((await btn.getAttribute('aria-pressed')) === 'true') await btn.click();
+    }
+    const showAll = page.locator('#dock-show-all');
+    await showAll.waitFor();
+    const noteBox = await box(page, '.dock-note');
+    const btnBox = await box(page, '#dock-show-all');
+    assert.ok(
+      noteBox.y + noteBox.height <= btnBox.y + 1,
+      `${lang}: .dock-note (bottom ${noteBox.y + noteBox.height}) overlaps #dock-show-all (top ${btnBox.y})`,
+    );
+    const hitId = await page.evaluate(
+      ({ x, y }) => document.elementFromPoint(x, y)?.closest('button')?.id ?? null,
+      { x: btnBox.x + btnBox.width / 2, y: btnBox.y + btnBox.height / 2 },
+    );
+    assert.equal(hitId, 'dock-show-all', `${lang}: #dock-show-all center tap is intercepted`);
+    await showAll.click();
+    await showAll.waitFor({ state: 'detached' });
+    await page.locator('.clue[data-cur]').first().waitFor();
+  }
+
+  // On an 8x8 puzzle at 320px wide in Words mode, page count reaches 10+ and must fit in column 3.
+  await page.goto('/?c=8&p=8&o=0&seed=9');
+  await page.waitForSelector('.clue[data-cur]');
+  await chooseClueView(page, 'words');
+  await page.waitForSelector('#dock-page');
+  const total = Number((await page.locator('#dock-page').textContent()).split('/')[1]);
+  assert.ok(total >= 10, `expected 10+ pages on 8x8 words mode at 320px, got ${total}`);
+  for (let i = 1; i < 10; i += 1) {
+    await page.locator('#dock-next').click();
+  }
+  await page.waitForFunction(() => document.querySelector('#dock-page')?.textContent.startsWith('10 /'));
+  const pageBox = await box(page, '#dock-page');
+  assert.ok(pageBox.x + pageBox.width <= 320 + 0.5, `10+ page indicator overflows right edge (${pageBox.x + pageBox.width}px)`);
+  const pageClipped = await page.locator('#dock-page').evaluate((e) => e.scrollWidth > e.clientWidth + 1);
+  assert.equal(pageClipped, false, '10+ page indicator text is clipped');
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  assert.ok(overflow <= 0, `page overflows horizontally by ${overflow}px on 10+ page indicator`);
+});
+
+phoneTest('on an upright phone a broken clue keeps dock height fixed without clipping or emptying the page', async ({ page }) => {
+  for (const viewport of [{ width: 320, height: 568 }, { width: 430, height: 932 }]) {
+    const name = `${viewport.width}x${viewport.height}`;
+    await page.setViewportSize(viewport);
+    await page.goto('/?c=6&p=6&o=4&seed=7&failure=warning');
+    await page.waitForSelector('.clue[data-cur]');
+    const initialDock = await box(page, '.clue-dock');
+
+    let triggered = false;
+    const openIds = await page.locator('[data-state=open]').evaluateAll((els) => els.map((e) => e.id));
+    for (const cellId of openIds) {
+      if (triggered) break;
+      const candIds = await page
+        .locator(`#${cellId} button.cand[data-status=candidate]`)
+        .evaluateAll((els) => els.map((e) => e.id));
+      for (const candId of candIds) {
+        if ((await page.locator(`#${cellId}`).getAttribute('data-state')) !== 'open') break;
+        const cand = page.locator(`#${candId}`);
+        if ((await cand.getAttribute('data-status')) !== 'candidate') continue;
+        await cand.click();
+        await page.locator('#pop-primary').click();
+        if (await page.locator('.clue[data-broken=true]').count()) {
+          triggered = true;
+          break;
+        }
+      }
+    }
+    assert.ok(triggered, `${name}: triggered a warning that marks a broken clue`);
+    await page.locator('.clue[data-cur][data-broken=true]').waitFor();
+    const flagBox = await box(page, '.clue[data-cur][data-broken=true] .flag');
+    const panelBox = await box(page, '.clue-panel');
+    assert.ok(
+      flagBox.y >= panelBox.y && flagBox.y + flagBox.height <= panelBox.y + panelBox.height + 1,
+      `${name}: broken badge sits inside .clue-panel`,
+    );
+    const cut = await page.locator('.clue-panel').evaluate((e) => e.scrollHeight > e.clientHeight || e.scrollWidth > e.clientWidth);
+    assert.equal(cut, false, `${name}: broken clue caused .clue-panel overflow/clipping`);
+    assert.equal((await box(page, '.clue-dock')).height, initialDock.height, `${name}: broken clue changed dock height`);
+    assert.ok((await page.locator('.clue[data-cur]').count()) > 1, `${name}: broken clue kept sibling clues on the page`);
   }
 });
 
