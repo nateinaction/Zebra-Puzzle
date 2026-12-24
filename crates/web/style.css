@@ -92,7 +92,7 @@ a:focus, input:focus, form button:focus, button.help:focus, .dialog-close:focus,
 .board-scroll::after { right: 0; background: linear-gradient(to left, var(--bg), transparent); }
 .board-scroll[data-scroll-left="true"]::before, .board-scroll[data-scroll-right="true"]::after { display: block; }
 .board-wrap { position: relative; max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; }
-.board-stage { display: flex; width: 100%; margin: 8px 0; }
+.board-stage { display: flex; width: 100%; margin: 8px 0; --row-min: calc(var(--bcols, 3) * var(--cand, 2.25rem) + (var(--bcols, 3) - 1) * 2px + 4px); }
 .board-indices { display: flex; color: var(--muted); font-size: 0.75rem; font-weight: 600; font-variant-numeric: tabular-nums; user-select: none; }
 .pos-index { display: flex; align-items: center; justify-content: center; }
 .board { display: flex; width: 100%; margin: 0; }
@@ -153,16 +153,16 @@ a:focus, input:focus, form button:focus, button.help:focus, .dialog-close:focus,
   .board-indices { flex-direction: column; flex: 0 0 1.5rem; padding-right: 4px; }
   .pos-index { flex: 1 1 0; }
   .board { flex: 1 1 auto; min-width: 0; flex-direction: row; align-items: flex-start; justify-content: safe center; }
-  .row { flex: 1 1 0; flex-direction: column; max-width: 10rem; min-width: calc(var(--bcols, 3) * var(--cand, 2.25rem) + (var(--bcols, 3) - 1) * 2px + 4px); }
+  .row { flex: 1 1 0; flex-direction: column; max-width: 10rem; min-width: var(--row-min); }
   .row .cell { flex: 0 0 auto; width: 100%; min-width: 0; max-width: none; }
 }
 @media (orientation: landscape) {
   .board-stage { flex-direction: column; }
   .board-indices { flex-direction: row; justify-content: safe center; margin-bottom: 4px; }
-  .pos-index { flex: 1 1 0; max-width: 10rem; min-width: calc(var(--bcols, 3) * var(--cand, 2.25rem) + (var(--bcols, 3) - 1) * 2px + 4px); }
+  .pos-index { flex: 1 1 0; max-width: 10rem; min-width: var(--row-min); }
   .board { flex-direction: column; }
   .row { align-items: flex-start; justify-content: safe center; }
-  .row .cell { flex: 1 1 0; max-width: 10rem; min-width: calc(var(--bcols, 3) * var(--cand, 2.25rem) + (var(--bcols, 3) - 1) * 2px + 4px); }
+  .row .cell { flex: 1 1 0; max-width: 10rem; min-width: var(--row-min); }
 }
 
 /* ---------------------------------------------------------------------------
@@ -348,11 +348,11 @@ a:focus, input:focus, form button:focus, button.help:focus, .dialog-close:focus,
   .note, .status-won, .status-lost { margin-left: 0; margin-right: 0; }
 
   /* The board runs almost to the screen's edges, and its position numbers stay put as it scrolls. */
-  .board-scroll { margin: 0 -6px; }
+  .board-scroll { margin: 0 -6px; max-width: none; }
   .board-wrap { scroll-padding-left: 1.1rem; }
   /* As wide as its columns, or the numbers would scroll away past the first screenful.
      Worked out here, not `max-content`, under which Chrome gives the tiles no size. */
-  .board-stage { --row-min: calc(var(--bcols, 3) * var(--cand, 2.25rem) + (var(--bcols, 3) - 1) * 2px + 4px); width: max(min(100%, var(--bcats, 4) * 10rem + 1.1rem), var(--bcats, 4) * var(--row-min) + 1.1rem); max-width: none; margin: 4px auto; }
+  .board-stage { width: max(min(100%, var(--bcats, 4) * 10rem + 1.1rem), var(--bcats, 4) * var(--row-min) + 1.1rem); max-width: none; margin: 4px auto; }
   .board-indices { position: sticky; left: 0; z-index: 3; flex-basis: 1.1rem; padding: 0; background: var(--bg); }
   .board-scroll::before { left: 1.1rem; }
   .board-stage[data-n="6"], .board[data-n="6"] { --cand: 2.5rem; }
@@ -367,15 +367,18 @@ a:focus, input:focus, form button:focus, button.help:focus, .dialog-close:focus,
 
   .clue-dock { --clue-tile: 2.5rem; --band: 8.25rem; display: grid; grid-template-columns: 2.75rem minmax(0, 1fr) 2.75rem; }
   .clue-area, .dock-meta { display: contents; }
-  .clue-panel { box-sizing: border-box; height: var(--band); max-height: none; padding: 6px 2px; gap: 6px; align-content: stretch; }
+  .clue-panel { box-sizing: border-box; height: var(--band); max-height: none; padding: 6px 3px; gap: 6px; align-content: stretch; }
   /* The page number sits under the arrow, and the highlight button floats over
      the board, so neither takes a line of its own. */
-  .dock-page { grid-area: 1 / 3; align-self: end; justify-self: center; padding-bottom: 6px; font-size: 0.75rem; white-space: nowrap; pointer-events: none; }
+  .dock-page { grid-area: 1 / 3; align-self: end; justify-self: center; max-width: 100%; overflow: hidden; padding-bottom: 6px; font-size: 0.68rem; letter-spacing: -0.02em; white-space: nowrap; pointer-events: none; }
   .clue-dock .dock-clear-highlight { position: absolute; right: 8px; bottom: calc(100% + 8px); padding: 4px 14px; box-shadow: var(--float); }
-  .dock-note { grid-area: 1 / 2; align-self: start; text-align: center; }
-  .clue-panel .dock-show-all { align-self: end; margin-bottom: 8px; }
+  /* Empty-state notice and Show all button sit in separate full-width rows so long translations never overlap the button. */
+  .dock-note { grid-area: 1 / 1 / 2 / -1; padding: 8px 12px 4px; font-size: 0.9rem; line-height: 1.35; text-align: center; }
+  .clue-dock:has(.dock-note:not(:empty)) .clue-panel { grid-area: 2 / 1 / 3 / -1; height: auto; padding: 4px 12px 10px; align-content: center; }
 
   .clue-panel .clue { padding: 4px; }
+  /* On a fixed-height picture band, the broken badge overlays the card rim so marking a clue never clips or kicks siblings off the page. */
+  .clue-panel .clue:has(.picture-wrap:not([hidden])) .flag { position: absolute; inset: auto 0 0; z-index: 2; padding: 1px 2px; background: var(--bad); color: var(--bg); font-size: 0.6rem; line-height: 1.15; contain: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
   .clue-panel .tile { width: var(--clue-tile); height: var(--clue-tile); font-size: calc(var(--clue-tile) * 0.72); }
   .clue-panel .picture { gap: 2px; }
   .clue-panel .stretch-arrow { min-height: 1.2rem; padding: 0.4rem 0; }
