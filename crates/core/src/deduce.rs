@@ -996,6 +996,144 @@ mod tests {
         assert_eq!((c2, stats2), (c, stats));
     }
 
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn a_tile_off_the_largest_board_has_no_dirty_bit() {
+        assert_eq!(super::tile_bit(tile(7, 7)), 1 << 63);
+        // One past the end would otherwise alias another category's tile.
+        assert_eq!(super::tile_bit(tile(0, 8)), 0);
+        assert_eq!(super::tile_bit(tile(8, 0)), 0);
+    }
+
+    /// A 3x`N` board where only `category` is narrowed, to `masks`.
+    fn with_row<const N: usize>(category: u8, masks: [u8; N]) -> Candidates {
+        let positions = u8::try_from(N).expect("a small board");
+        let mut state = Candidates::new(board(3, positions));
+        for (index, keep) in (0..positions).zip(masks) {
+            state.restrict(tile(category, index), keep);
+        }
+        state
+    }
+
+    /// Runs only the singles rules, checking that the counting path settles on
+    /// the same candidates as the path used in play.
+    fn singles(start: Candidates) -> (Candidates, DeduceStats) {
+        let (settled, stats) = narrow_with_stats(start, &[]);
+        assert_eq!(settled, narrow(start, &[]));
+        (settled, stats)
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn a_chain_of_naked_singles_runs_to_the_end_in_every_category() {
+        for category in 0..3 {
+            let start = with_row(category, [0b0001, 0b0011, 0b1110, 0b1110]);
+            let settled = with_row(category, [0b0001, 0b0010, 0b1100, 0b1100]);
+            assert_eq!(singles(start).0, settled, "category {category}");
+        }
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn a_chain_of_hidden_singles_runs_to_the_end_in_every_category() {
+        // Only tile 2 can take position 3. That leaves position 0 to tile 1.
+        for category in 0..3 {
+            let start = with_row(category, [0b0110, 0b0111, 0b1001, 0b0110]);
+            let settled = with_row(category, [0b0110, 0b0001, 0b1000, 0b0110]);
+            assert_eq!(singles(start).0, settled, "category {category}");
+        }
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn a_hidden_single_exposed_by_a_naked_one_is_found_in_the_same_sweep() {
+        let (c, stats) = singles(with_row(1, [0b0001, 0b0111, 0b1101, 0b1101]));
+        assert_eq!(c, with_row(1, [0b0001, 0b0010, 0b1100, 0b1100]));
+        assert_eq!((stats.naked_singles, stats.hidden_singles), (1, 1));
+        assert_eq!(stats.sweeps, 2);
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn the_last_tile_of_a_pair_counts_as_a_naked_single() {
+        let (c, stats) = singles(with_row(0, [0b01, 0b11]));
+        assert_eq!(c, with_row(0, [0b01, 0b10]));
+        assert_eq!((stats.naked_singles, stats.hidden_singles), (1, 0));
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn two_tiles_fixed_at_one_position_contradict() {
+        let clues = [0, 1].map(|index| Clue::Open {
+            tile: tile(0, index),
+            position: 2,
+        });
+        assert!(deduce(board(3, 4), &clues).is_contradiction());
+        assert!(deduce_with_stats(board(3, 4), &clues).0.is_contradiction());
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn singles_still_run_when_the_clues_narrow_a_whole_category() {
+        // Every tile of category 0 loses an end, which leaves position 0 to
+        // tile 0 alone.
+        let b = board(2, 8);
+        let clues: Vec<Clue> = (1..8)
+            .map(|i| Clue::Directional {
+                left: tile(1, 0),
+                right: tile(0, i),
+            })
+            .chain([Clue::Directional {
+                left: tile(0, 0),
+                right: tile(1, 1),
+            }])
+            .collect();
+        assert_eq!(mask(&deduce(b, &clues), 0, 0), 1);
+        assert_eq!(mask(&deduce_with_stats(b, &clues).0, 0, 0), 1);
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn a_clue_is_tried_again_when_exactly_its_own_tiles_narrowed() {
+        // The later clues narrow both tiles of the Vertical and nothing else,
+        // since the tiles they are measured against are already off the ends.
+        let (a, b) = (tile(0, 0), tile(1, 0));
+        let (last, first) = (tile(2, 0), tile(2, 1));
+        let start = Candidates::new(board(3, 4))
+            .without_tile_at(last, 0)
+            .without_tile_at(first, 3);
+        let clues = [
+            Clue::Vertical(a, b),
+            Clue::Directional {
+                left: a,
+                right: last,
+            },
+            Clue::Directional {
+                left: first,
+                right: b,
+            },
+        ];
+        let c = narrow(start, &clues);
+        assert_eq!((c.mask(a), c.mask(b)), (0b0110, 0b0110));
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn the_sweep_counter_counts_every_sweep() {
+        // Each clue waits on the one after it, then one sweep confirms.
+        let clues = [
+            Clue::Vertical(tile(1, 0), tile(2, 1)),
+            Clue::Near(tile(0, 0), tile(1, 0)),
+            Clue::Open {
+                tile: tile(0, 0),
+                position: 0,
+            },
+        ];
+        let mut counter = super::SweepCounter::default();
+        let _ = super::deduce_with_sink(board(3, 4), &clues, &mut counter);
+        assert_eq!(counter.sweeps(), 4);
+    }
+
     /// Reference implementation of `filter_clue` via `Clue::eval` over the
     /// Cartesian product of candidate domains.
     pub(super) fn ref_filter_clue(state: &mut Candidates, clue: Clue) -> bool {
@@ -1138,12 +1276,43 @@ mod tests {
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod properties {
     use super::tests::ref_filter_clue;
-    use super::{filter_clue, Candidates};
+    use super::{deduce, deduce_with_stats, filter_clue, Candidates};
     use crate::clue::Clue;
     use crate::grid::{Board, Tile, MAX_DIMENSION};
+    use crate::testing::{all_clues, all_tiles};
     use proptest::prelude::*;
+    use proptest::sample::Index;
+
+    /// A category's tiles in some order: entry `i` is where tile `i` sits.
+    fn places() -> impl Strategy<Value = Vec<u8>> {
+        Just((0..5).collect::<Vec<u8>>()).prop_shuffle()
+    }
 
     proptest! {
+        #[test]
+        fn true_clues_never_rule_out_the_solution_and_both_paths_agree(
+            solution in [places(), places(), places()],
+            picks in prop::collection::vec(any::<Index>(), 1..16),
+        ) {
+            let board = Board::new(3, 5).unwrap();
+            let place = |t: Tile| {
+                solution
+                    .get(usize::from(t.category))?
+                    .get(usize::from(t.index))
+                    .copied()
+            };
+            let mut truths = all_clues(board);
+            truths.retain(|clue| clue.eval(place) == Some(true));
+            let clues: Vec<Clue> = picks.iter().map(|pick| *pick.get(&truths)).collect();
+
+            let fast = deduce(board, &clues);
+            prop_assert_eq!(fast, deduce_with_stats(board, &clues).0);
+            for tile in all_tiles(board) {
+                let bit = 1u8 << place(tile).unwrap();
+                prop_assert!(fast.mask(tile) & bit != 0, "{:?} lost its place", tile);
+            }
+        }
+
         #[test]
         fn bitmask_filter_matches_reference_for_all_boards_and_masks(
             cats in 2u8..=MAX_DIMENSION,
