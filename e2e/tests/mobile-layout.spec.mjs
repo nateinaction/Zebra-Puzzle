@@ -90,6 +90,51 @@ phoneTest('on an 8x8 board candidate emoji fit inside their cells and the header
   }
 });
 
+// The smallest phone, a phone with its browser's bars showing, and a large phone.
+const uprightPhones = [{ width: 320, height: 568 }, { width: 390, height: 664 }, { width: 430, height: 932 }];
+
+phoneTest('on an upright phone the clue dock stays small and keeps one height on every page', async ({ page }) => {
+  for (const viewport of uprightPhones) {
+    const name = `${viewport.width}x${viewport.height}`;
+    await page.setViewportSize(viewport);
+    await page.goto('/?c=6&p=6&o=4&seed=7');
+    await page.waitForSelector('.clue[data-cur]');
+    const first = await box(page, '.clue-dock');
+    assert.ok(first.height <= viewport.height / 3, `${name}: dock is ${first.height}px, over a third of the screen`);
+    const total = Number((await page.locator('#dock-page').textContent()).split('/')[1]);
+    assert.ok(total > 1, `${name}: there are pages to turn`);
+    for (let at = 2; at <= total; at += 1) {
+      await page.locator('#dock-next').click();
+      await page.waitForFunction((n) => document.querySelector('#dock-page')?.textContent.startsWith(`${n} /`), at);
+      assert.equal((await box(page, '.clue-dock')).height, first.height, `${name}: dock height changed on page ${at}`);
+      const cut = await page.locator('.clue-panel').evaluate((e) => e.scrollHeight > e.clientHeight || e.scrollWidth > e.clientWidth);
+      assert.equal(cut, false, `${name}: a clue is cut off on page ${at}`);
+    }
+    // The last page holds a "between" clue, whose popup must leave the dock where it is.
+    await page.locator('.clue[data-cur] .clue-btn').last().click();
+    const popup = await box(page, '.clue .popover');
+    const dock = await box(page, '.clue-dock');
+    assert.equal(dock.y + dock.height, viewport.height, `${name}: the popup moved the dock`);
+    assert.ok(popup.x >= 0 && popup.x + popup.width <= viewport.width && popup.y >= 0 && popup.y + popup.height <= dock.y,
+      `${name}: popup is on the screen, above the dock`);
+    await page.locator('.clue [data-act=light]').click();
+    await page.locator('#dock-clear-highlight').waitFor();
+    assert.equal((await box(page, '.clue-dock')).height, first.height, `${name}: highlighting changed the dock height`);
+  }
+});
+
+phoneTest('on an upright phone candidate pictures fill their tiles', async ({ page }) => {
+  for (const viewport of uprightPhones) {
+    await page.setViewportSize(viewport);
+    for (const [size, least] of [['c=3&p=4', 32], ['c=4&p=5', 30], ['c=6&p=6', 30], ['c=8&p=8', 25]]) {
+      await page.goto(`/?${size}&o=0&seed=9`);
+      await page.waitForSelector('.cand .emoji');
+      const px = await page.locator('.cand .emoji').first().evaluate((e) => parseFloat(getComputedStyle(e).fontSize));
+      assert.ok(px >= least, `${viewport.width}px wide, ${size}: pictures are ${px}px, below ${least}px`);
+    }
+  }
+});
+
 phoneTest('rotating keeps focus and reading order, and the arrows follow the screen', async ({ page }) => {
   await page.goto('/?c=4&p=5&o=0&seed=3&failure=warning');
   await page.waitForSelector('[role=grid]');

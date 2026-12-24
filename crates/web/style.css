@@ -331,6 +331,97 @@ a:focus, input:focus, form button:focus, button.help:focus, .dialog-close:focus,
 }
 
 /* ---------------------------------------------------------------------------
+   Phone held upright: the board gets the screen. Tiles are as large as they go,
+   and the dock is one band of clues over one row of buttons. Its height is fixed,
+   so turning a page or lighting a clue never moves the board's edge.
+   --------------------------------------------------------------------------- */
+.chip-icon { display: none; }
+@media (orientation: portrait) and (max-width: 600px) {
+  .topbar { margin-bottom: 8px; padding: 4px 8px; }
+  #menu-button { width: 2.75rem; height: 2.75rem; min-width: 2.75rem; }
+  .note { margin-bottom: 8px; padding: 6px 6px 6px 12px; font-size: 0.9rem; line-height: 1.35; }
+
+  /* The page fills the screen, so the dock stands at the bottom under a short board too. */
+  body:has(.clue-dock):not(:has([hidden] .clue-dock)) { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; padding-bottom: 0; }
+  body > div:has(.clue-dock), div:has(> main > .clue-dock), main:has(> .clue-dock) { flex: 1 0 auto; display: flex; flex-direction: column; min-width: 0; }
+  main > .clue-dock { margin-top: auto; }
+  .note, .status-won, .status-lost { margin-left: 0; margin-right: 0; }
+
+  /* The board runs almost to the screen's edges, and its position numbers stay put as it scrolls. */
+  .board-scroll { margin: 0 -6px; }
+  .board-wrap { scroll-padding-left: 1.1rem; }
+  /* As wide as its columns, or the numbers would scroll away past the first screenful.
+     Worked out here, not `max-content`, under which Chrome gives the tiles no size. */
+  .board-stage { --row-min: calc(var(--bcols, 3) * var(--cand, 2.25rem) + (var(--bcols, 3) - 1) * 2px + 4px); width: max(min(100%, var(--bcats, 4) * 10rem + 1.1rem), var(--bcats, 4) * var(--row-min) + 1.1rem); max-width: none; margin: 4px auto; }
+  .board-indices { position: sticky; left: 0; z-index: 3; flex-basis: 1.1rem; padding: 0; background: var(--bg); }
+  .board-scroll::before { left: 1.1rem; }
+  .board-stage[data-n="6"], .board[data-n="6"] { --cand: 2.5rem; }
+  .board-stage[data-n="7"], .board[data-n="7"] { --cand: 2.25rem; }
+  .board-stage[data-n="8"], .board[data-n="8"] { --cand: 2.125rem; }
+  /* An emoji can be a quarter wider than its font size, so this is as big as fits. */
+  .cand .emoji { font-size: clamp(0.75rem, 76cqi, 3rem); }
+  .cand .shape { width: 78%; height: 78%; }
+  .answer .emoji { font-size: clamp(1.2rem, 60cqi, 4.5rem); }
+  /* A quieter band, so the pictures stand out from it. */
+  .row .cell:nth-child(even):not([data-state="answered"], [data-state="given"]) .cand { background: color-mix(in srgb, var(--box) 90%, var(--acc)); }
+
+  .clue-dock { --clue-tile: 2.5rem; --band: 8.25rem; display: grid; grid-template-columns: 2.75rem minmax(0, 1fr) 2.75rem; }
+  .clue-area, .dock-meta { display: contents; }
+  .clue-panel { box-sizing: border-box; height: var(--band); max-height: none; padding: 6px 2px; gap: 6px; align-content: stretch; }
+  /* The page number sits under the arrow, and the highlight button floats over
+     the board, so neither takes a line of its own. */
+  .dock-page { grid-area: 1 / 3; align-self: end; justify-self: center; padding-bottom: 6px; font-size: 0.75rem; white-space: nowrap; pointer-events: none; }
+  .clue-dock .dock-clear-highlight { position: absolute; right: 8px; bottom: calc(100% + 8px); padding: 4px 14px; box-shadow: var(--float); }
+  .dock-note { grid-area: 1 / 2; align-self: start; text-align: center; }
+  .clue-panel .dock-show-all { align-self: end; margin-bottom: 8px; }
+
+  .clue-panel .clue { padding: 4px; }
+  .clue-panel .tile { width: var(--clue-tile); height: var(--clue-tile); font-size: calc(var(--clue-tile) * 0.72); }
+  .clue-panel .picture { gap: 2px; }
+  .clue-panel .stretch-arrow { min-height: 1.2rem; padding: 0.4rem 0; }
+  .clue-panel .picture.stack .tag { font-size: 1.1rem; line-height: 1; }
+  .clue-group:has(.clue[data-kind="vertical"]) ul { display: grid; grid-auto-flow: column; grid-template-rows: repeat(2, minmax(0, 1fr)); gap: 6px; }
+
+  /* Three tiles in a line would be half as tall again as two. The middle one steps
+     to the side instead, still halfway down, with an arrow bending in from each end. */
+  .clue-panel [data-kind="between"] .picture { display: grid; grid-template-columns: repeat(2, var(--clue-tile)); grid-template-rows: minmax(0, 1fr) var(--clue-tile) minmax(0, 1fr); gap: 0 3px; }
+  .clue-panel [data-kind="between"] .tile:first-child { grid-area: 1 / 1 / 4 / 2; align-self: start; }
+  .clue-panel [data-kind="between"] .tile:last-child { grid-area: 1 / 1 / 4 / 2; align-self: end; }
+  .clue-panel [data-kind="between"] .tile:not(:first-child, :last-child) { grid-area: 2 / 2; }
+  .clue-panel [data-kind="between"] .stretch-arrow { box-sizing: border-box; grid-column: 2; align-self: stretch; justify-self: start; width: calc(50% + 1.2px); min-height: 0; padding: 0; background: none; border: 0 solid var(--fg); border-right-width: 2.4px; }
+  .clue-panel [data-kind="between"] .stretch-arrow[data-end="true"] { grid-row: 1; margin: 0.6rem 0 0.35rem; border-top-width: 2.4px; border-top-right-radius: 6px; }
+  .clue-panel [data-kind="between"] .stretch-arrow[data-start="true"] { grid-row: 3; margin: 0.35rem 0 0.6rem; border-bottom-width: 2.4px; border-bottom-right-radius: 6px; }
+  .clue-panel [data-kind="between"] .stretch-arrow::before, .clue-panel [data-kind="between"] .stretch-arrow::after { left: auto; right: calc(-0.35rem - 1.2px); width: 0.7rem; height: 0.45rem; margin: 0; }
+  .clue-panel [data-kind="between"] .stretch-arrow[data-end="true"]::after { bottom: -0.35rem; }
+  .clue-panel [data-kind="between"] .stretch-arrow[data-start="true"]::before { top: -0.35rem; }
+
+  /* A clue's popup hangs from the dock, not from its card: one that ran off the side
+     would widen the page, and a phone then pushes the dock off the screen. */
+  .clue-panel .clue:has(.popover) { position: static; }
+  .clue-panel .clue:has(.popover)::before { display: none; }
+  .clue-panel .popover { left: 8px; right: 8px; width: auto; max-width: none; }
+
+  /* Sentences need room to be read, so they keep a taller page. */
+  .clue-panel:has(.words:not([hidden])) { height: auto; min-height: var(--band); max-height: max(var(--band), 30vh); align-content: flex-start; }
+  .clue-group:has(.words:not([hidden])) ul { display: contents; }
+
+  /* Each filter shows the sign its clues are drawn with. Its name is still read out. */
+  .dock-bar { grid-column: 1 / -1; display: flex; gap: 5px; padding: 0 8px 6px; }
+  .dock-bar button { flex: 1 1 0; }
+  .dock-filters button { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 2px; }
+  .dock-filters button::before { position: absolute; top: 3px; left: 3px; box-sizing: border-box; width: 0.8rem; height: 0.8rem; border-width: 1.5px; font-size: 0.6rem; line-height: 0.62rem; }
+  .dock-filters button[aria-pressed="false"] { border-style: dashed; border-color: var(--line); }
+  .dock-chip-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .chip-icon { display: block; width: 1.15rem; height: 1.15rem; margin-left: 0.7rem; fill: currentColor; stroke: currentColor; stroke-width: 2; }
+  .dock-count { font-size: 0.72rem; line-height: 1; }
+  .dock-bar .dock-undo { flex: 1.5 1 0; flex-direction: column; gap: 2px; padding: 2px; font-size: 0.72rem; line-height: 1; }
+}
+/* A tall phone has room for bigger clue tiles as well. */
+@media (orientation: portrait) and (max-width: 600px) and (min-height: 47rem) {
+  .clue-dock { --clue-tile: 2.75rem; --band: 9.25rem; }
+}
+
+/* ---------------------------------------------------------------------------
    Clue rail: in landscape height is scarce and width is not, so the dock stands
    at the right, full height, and the page keeps clear of it. Windows too narrow
    for a board beside it (a phone-sized or heavily zoomed one) keep the bottom bar.
