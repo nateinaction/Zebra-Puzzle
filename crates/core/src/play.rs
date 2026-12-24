@@ -849,9 +849,17 @@ impl Play {
 
 #[cfg(test)]
 mod tests {
-    use super::{Action, CellContent, CellId, Failure, Outcome, Play, Refusal, Status};
+    use super::{
+        find_any_conflict, find_relational_conflict, Action, CellContent, CellId, Failure, Outcome,
+        Play, Refusal, Status,
+    };
+    use crate::clue::Clue;
+    use crate::deduce::Candidates;
     use crate::generate::generate;
+    use crate::grid::MAX_DIMENSION;
     use crate::params::Params;
+    use crate::puzzle::Puzzle;
+    use crate::testing::{board, tile};
 
     fn play(failure: Failure) -> Play {
         let params = Params::new(3, 4, 2, [9; 32]).expect("valid");
@@ -1462,10 +1470,7 @@ mod tests {
     #[test]
     #[wasm_bindgen_test::wasm_bindgen_test]
     fn all_open_puzzle_settles_immediately_as_won() {
-        use crate::clue::Clue;
         use crate::grid::{Board, Tile};
-        use crate::puzzle::Puzzle;
-
         let board = Board::new(2, 2).expect("valid board");
         let solution = vec![vec![0, 1], vec![1, 0]];
         let clues = vec![
@@ -1521,10 +1526,6 @@ mod tests {
     #[test]
     #[wasm_bindgen_test::wasm_bindgen_test]
     fn conflicting_clue_blames_relational_clue_before_trailing_open_clue() {
-        use crate::clue::Clue;
-        use crate::puzzle::Puzzle;
-        use crate::testing::{board, tile};
-
         // Exact layout produced by `generate::prune`: relational clues first,
         // Open clues at the end.
         let solution = vec![vec![0, 1, 2, 3], vec![0, 1, 2, 3], vec![0, 1, 2, 3]];
@@ -1572,10 +1573,6 @@ mod tests {
     #[test]
     #[wasm_bindgen_test::wasm_bindgen_test]
     fn conflicting_clue_pinpoints_direct_single_clue_against_board_state() {
-        use crate::clue::Clue;
-        use crate::puzzle::Puzzle;
-        use crate::testing::{board, tile};
-
         let solution = vec![vec![0, 1, 2, 3], vec![0, 1, 2, 3], vec![0, 1, 2, 3]];
         let clues = vec![
             Clue::Directional {
@@ -1617,10 +1614,6 @@ mod tests {
     #[test]
     #[wasm_bindgen_test::wasm_bindgen_test]
     fn conflicting_clue_handles_multi_clue_relational_contradiction_without_blaming_open() {
-        use crate::clue::Clue;
-        use crate::puzzle::Puzzle;
-        use crate::testing::{board, tile};
-
         // Open((0, 0), 0) + Near((0, 0), (1, 1)) forces (1, 1) to pos 1, and
         // Vertical((1, 1), (2, 1)) forces (2, 1) to pos 1. Neither relational
         // clue alone contradicts placing (2, 1) at pos 3 against the start board.
@@ -1649,10 +1642,6 @@ mod tests {
     #[test]
     #[wasm_bindgen_test::wasm_bindgen_test]
     fn conflicting_clue_ignores_self_contradicting_hides_and_overwritten_answers() {
-        use crate::clue::Clue;
-        use crate::puzzle::Puzzle;
-        use crate::testing::{board, tile};
-
         let solution = vec![vec![0, 1, 2, 3], vec![0, 1, 2, 3], vec![0, 1, 2, 3]];
         let clues = vec![
             // Unrelated clue at index 0: must not be falsely blamed.
@@ -1716,10 +1705,6 @@ mod tests {
     #[test]
     #[wasm_bindgen_test::wasm_bindgen_test]
     fn conflicting_clue_returns_none_when_no_clue_contradicts() {
-        use crate::clue::Clue;
-        use crate::puzzle::Puzzle;
-        use crate::testing::{board, tile};
-
         // Under-constrained puzzle: Near((0, 0), (1, 0)) is still satisfiable
         // when (0, 0) is placed at position 2 (with (1, 0) at 1 or 3).
         let solution = vec![vec![0, 1, 2, 3], vec![1, 0, 2, 3]];
@@ -1740,10 +1725,6 @@ mod tests {
     #[test]
     #[wasm_bindgen_test::wasm_bindgen_test]
     fn conflicting_clue_falls_back_to_open_clue_only_when_no_relational_clue_applies() {
-        use crate::clue::Clue;
-        use crate::puzzle::Puzzle;
-        use crate::testing::{board, tile};
-
         // Puzzle with only Open clues on a 2x2 board: hiding the last remaining
         // tile in the only open cell of category 0 contradicts Open((0, 0), 0).
         let solution = vec![vec![0, 1], vec![0, 1]];
@@ -1767,8 +1748,6 @@ mod tests {
     #[test]
     #[wasm_bindgen_test::wasm_bindgen_test]
     fn generated_puzzles_blame_relational_clues_on_wrong_moves() {
-        use crate::clue::Clue;
-
         for (categories, positions, open, seed_byte) in [(3, 4, 2, 9), (4, 4, 2, 10), (4, 5, 3, 11)]
         {
             let params = Params::new(categories, positions, open, [seed_byte; 32]).expect("valid");
@@ -1806,6 +1785,175 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// A two-category puzzle where tile `n` of each category sits at position
+    /// `n`, so every move's truth is easy to read.
+    fn identity_play(positions: u8, clues: Vec<Clue>) -> Play {
+        let solution = vec![(0..positions).collect::<Vec<u8>>(); 2];
+        let puzzle = Puzzle::new(board(2, positions), clues, &solution).expect("valid");
+        Play::new(puzzle, Failure::WarningOnly)
+    }
+
+    fn at(category: u8, position: u8) -> CellId {
+        CellId { category, position }
+    }
+
+    /// Plays every action, each of which must be applied.
+    fn after(p: &Play, actions: impl IntoIterator<Item = Action>) -> Play {
+        actions.into_iter().fold(p.clone(), |p, action| {
+            let (next, outcome) = p.step(action);
+            assert_eq!(outcome, Outcome::Applied, "{action:?}");
+            next
+        })
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn a_tile_is_forced_into_the_one_cell_that_has_not_hidden_it() {
+        let p = identity_play(4, vec![Clue::Vertical(tile(0, 0), tile(1, 0))]);
+        let hides = [0, 1, 3].map(|position| Action::Hide {
+            cell: at(0, position),
+            tile: 2,
+        });
+        assert_eq!(
+            after(&p, hides).forced(),
+            Some(Action::Choose {
+                cell: at(0, 2),
+                tile: 2
+            })
+        );
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn an_answered_tile_is_never_forced_into_another_cell() {
+        let p = identity_play(4, vec![Clue::Vertical(tile(0, 0), tile(1, 0))]);
+        // Cell 3 is the only open cell that has not hidden tile 0.
+        let p = after(
+            &p,
+            [
+                Action::Hide {
+                    cell: at(0, 1),
+                    tile: 0,
+                },
+                Action::Hide {
+                    cell: at(0, 2),
+                    tile: 0,
+                },
+                Action::Choose {
+                    cell: at(0, 0),
+                    tile: 0,
+                },
+            ],
+        );
+        assert_eq!(p.forced(), None);
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn hidden_tiles_count_when_explaining_a_wrong_move() {
+        let p = identity_play(4, vec![Clue::Vertical(tile(0, 0), tile(1, 0))]);
+        let hide = |position, tile| Action::Hide {
+            cell: at(0, position),
+            tile,
+        };
+        let p = after(&p, [hide(1, 2), hide(3, 2), hide(3, 1)]);
+        let c = p.candidates_with_action(Action::Hide {
+            cell: at(1, 0),
+            tile: 3,
+        });
+        let masks = |category| [0, 1, 2, 3].map(|index| c.mask(tile(category, index)));
+        assert_eq!(masks(0), [0b1111, 0b0111, 0b0101, 0b1111]);
+        assert_eq!(masks(1), [0b1111, 0b1111, 0b1111, 0b1110]);
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn a_new_board_of_any_size_offers_every_tile() {
+        for positions in 2..=MAX_DIMENSION {
+            let p = identity_play(positions, vec![Clue::Vertical(tile(0, 0), tile(1, 0))]);
+            for cell in p.view().cells.iter().flatten() {
+                let every_tile = CellContent::Open((0..positions).collect());
+                assert_eq!(cell.content, every_tile, "{positions} positions");
+            }
+        }
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn a_cell_lists_its_hidden_tiles_and_the_clues_about_tiles_it_may_hold() {
+        let clues = vec![
+            Clue::Vertical(tile(0, 1), tile(1, 1)),
+            Clue::Near(tile(0, 2), tile(1, 3)),
+            Clue::Directional {
+                left: tile(1, 0),
+                right: tile(1, 2),
+            },
+            Clue::Open {
+                tile: tile(0, 3),
+                position: 3,
+            },
+        ];
+        let p = after(
+            &identity_play(4, clues),
+            [
+                Action::Choose {
+                    cell: at(0, 1),
+                    tile: 1,
+                },
+                Action::Hide {
+                    cell: at(0, 0),
+                    tile: 2,
+                },
+            ],
+        );
+        let view = p.view();
+        let clues_at = |category: usize| -> Vec<Vec<usize>> {
+            view.cells[category]
+                .iter()
+                .map(|c| c.clues.clone())
+                .collect()
+        };
+        assert_eq!(clues_at(0), [vec![], vec![0], vec![1], vec![3]]);
+        assert_eq!(clues_at(1), vec![vec![0, 1, 2]; 4]);
+        let hidden: Vec<Vec<u8>> = view.cells[0].iter().map(|c| c.hidden.clone()).collect();
+        assert_eq!(hidden, [vec![2], vec![], vec![], vec![]]);
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn a_clue_that_fails_alone_is_blamed_before_clues_that_fail_together() {
+        // Clues 0 and 1 put two tiles of category 2 at position 0. Clue 2 fails
+        // on its own: with (1, 0) at position 2, tiles (1, 1) and (1, 2) are
+        // both left with only position 3.
+        let mut base = Candidates::new(board(3, 4))
+            .with_tile_at(tile(0, 0), 2)
+            .with_tile_at(tile(0, 1), 0);
+        for index in [1, 2] {
+            base = base
+                .without_tile_at(tile(1, index), 0)
+                .without_tile_at(tile(1, index), 1);
+        }
+        let clues = [
+            Clue::Vertical(tile(0, 1), tile(2, 0)),
+            Clue::Vertical(tile(0, 1), tile(2, 1)),
+            Clue::Vertical(tile(0, 0), tile(1, 0)),
+        ];
+        assert_eq!(find_relational_conflict(base, &clues), Some(2));
+        assert_eq!(find_relational_conflict(base, &clues[..2]), Some(1));
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn the_open_clue_that_contradicts_is_the_one_named() {
+        let base = Candidates::new(board(2, 4)).with_tile_at(tile(0, 0), 1);
+        let open = |category, position| Clue::Open {
+            tile: tile(category, 0),
+            position,
+        };
+        assert_eq!(find_any_conflict(base, &[open(1, 0), open(0, 0)]), Some(1));
+        assert_eq!(find_any_conflict(base, &[open(1, 0), open(0, 1)]), None);
     }
 }
 

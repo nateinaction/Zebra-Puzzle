@@ -129,7 +129,7 @@ jobs:
           # The share of mutants the tests must catch, in percent. Some mutants
           # change nothing a test could see, so 100 is out of reach. Raise this
           # when the rate rises; lower it only in a change that says why.
-          MIN_CATCH_RATE: "85"
+          MIN_CATCH_RATE: "88"
         run: |
           status="$(cat ci-out/mutants.exit 2>/dev/null || echo 1)"
           node scripts/ci/summarize-nightly-mutants.mjs ci-out/mutants.out ci-out/mutants-report.json ci-out/mutants-summary.md --exit-code "$status" --min-catch-rate "$MIN_CATCH_RATE"
