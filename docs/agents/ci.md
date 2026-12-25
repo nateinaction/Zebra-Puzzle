@@ -1,6 +1,6 @@
 # CI diagnostics and visual baselines
 
-CI runs all Rust (`clippy`, `rustdoc`, `cargo-machete`, native `nextest` and `wasm-bindgen-test`, `crates/policy` ADR tests, benches), `hooks`, `deny`, `fuzz`, `reproducible`, size-budget, advisory `mutants-diff`, browser E2E, and Linux visual regression checks without short-circuiting, then posts one sticky PR comment (`<!-- zebra-ci-report -->`) and uploads structured artifacts. Docs-only PRs (files under `docs/` or `*.md` other than `GLOSSARY.md`) skip the heavy build/test/browser jobs and still run `hooks` (lint, format, `zizmor`, and commit-range `gitleaks`). Pull request titles are checked by `pr-title.yml` (`cog verify`), and pushes to `main` cut semantic releases via `semantic-release` with the reproducible `zebra-site.tar.gz` archive attached.
+CI runs all Rust (`clippy`, `rustdoc`, `cargo-machete`, native `nextest` and `wasm-bindgen-test`, `crates/policy` ADR tests, benches), `hooks`, `deny`, `fuzz`, `reproducible`, size-budget, advisory `mutants-diff`, browser E2E, mobile Lighthouse audits, and Linux visual regression checks without short-circuiting, then posts one sticky PR comment (`<!-- zebra-ci-report -->`) and uploads structured artifacts. Docs-only PRs (files under `docs/` or `*.md` other than `GLOSSARY.md`) skip the heavy build/test/browser jobs and still run `hooks` (lint, format, `zizmor`, and commit-range `gitleaks`). Pull request titles are checked by `pr-title.yml` (`cog verify`), and pushes to `main` cut semantic releases via `semantic-release` with the reproducible `zebra-site.tar.gz` archive attached.
 
 Nightly CI (`.github/workflows/nightly.yml`) runs heavier verification outside the PR critical path: the exact-minimum oracle, Kani formal proofs, dependency advisories, a 10-minute fuzz run, full mutation testing, and test coverage. The `mutants` job fails when the share of mutants the tests catch drops below `MIN_CATCH_RATE` in that workflow, not on every missed mutant; its `mutants-report` artifact lists the missed ones.
 
@@ -11,7 +11,7 @@ Run `scripts/check.sh` inside the dev shell to match CI checks 1:1:
 ```sh
 scripts/check.sh --fast    # format, clippy, rustdoc, machete, native nextest, policy ADR tests
 scripts/check.sh --wasm    # wasm32 compile + wasm-bindgen-test
-scripts/check.sh --site    # nix build .#site, size budget, Playwright E2E, visual regression
+scripts/check.sh --site    # nix build .#site, size budget, Playwright E2E, visual regression, mobile Lighthouse
 scripts/check.sh --all     # --fast + --wasm + --site
 scripts/check.sh --ci      # full CI parity (adds hooks, deny, fuzz, reproducible checks)
 ```

@@ -283,6 +283,16 @@ export function buildCompactDigest(unified) {
             })),
         }
       : null,
+    lighthouse: unified.lighthouse
+      ? {
+          ok: unified.lighthouse.ok,
+          formFactor: unified.lighthouse.formFactor,
+          runs: unified.lighthouse.runs,
+          categories: unified.lighthouse.categories,
+          metrics: unified.lighthouse.metrics,
+          failures: (unified.lighthouse.failures ?? []).slice(0, 10),
+        }
+      : null,
     size: unified.size,
     hooks: compactWrappedReport(unified.hooks),
     deny: compactWrappedReport(unified.deny),
@@ -388,9 +398,64 @@ function formatVisualChange(s) {
   return change;
 }
 
+function renderLighthouseSection(lines, lighthouse) {
+  if (!lighthouse) return;
+  const label = lighthouse.runs === 1 ? '1 run' : `median of ${lighthouse.runs} runs`;
+  lines.push(
+    '',
+    `### Lighthouse (${lighthouse.formFactor ?? 'mobile'}, ${label}): ${lighthouse.ok ? 'pass' : '**FAIL**'}`,
+    '',
+    '| Category | Score | Gate | Status |',
+    '|---|---:|---:|---|',
+  );
+  const categoryOrder = [
+    ['performance', 'Performance'],
+    ['accessibility', 'Accessibility'],
+    ['best-practices', 'Best Practices'],
+    ['seo', 'SEO'],
+  ];
+  const catScores = lighthouse.categories ?? {};
+  const catGates = lighthouse.gates?.categories ?? {};
+  for (const [id, title] of categoryOrder) {
+    const score = catScores[id];
+    const min = catGates[id];
+    const pass = score !== null && score !== undefined && (min === undefined || score >= min);
+    lines.push(
+      `| ${title} | ${score ?? '-'} | ${min !== undefined ? `>= ${min}` : '-'} | ${pass ? 'pass' : '**FAIL**'} |`,
+    );
+  }
+  const m = lighthouse.metrics ?? {};
+  const metricGates = lighthouse.gates?.metrics ?? {};
+  const tbtLimit = metricGates.tbtMs !== undefined ? ` (<= ${formatDurationMs(metricGates.tbtMs)})` : '';
+  const clsLimit = metricGates.cls !== undefined ? ` (<= ${metricGates.cls})` : '';
+  lines.push(
+    '',
+    `Core Web Vitals: FCP **${formatDurationMs(m.fcpMs)}**, LCP **${formatDurationMs(m.lcpMs)}**, TBT **${formatDurationMs(m.tbtMs)}**${tbtLimit}, CLS **${m.cls ?? '-'}**${clsLimit}, Speed Index **${formatDurationMs(m.speedIndexMs)}**`,
+  );
+  if (!lighthouse.ok) {
+    if (lighthouse.reproCommand) {
+      lines.push('', `Repro: \`${lighthouse.reproCommand}\``);
+    }
+    if ((lighthouse.failures ?? []).length > 0) {
+      lines.push('', 'Gate failures:');
+      for (const f of lighthouse.failures.slice(0, 10)) {
+        lines.push(`- ${escapeCell(f.message ?? f.id)}`);
+      }
+    }
+    if ((lighthouse.notableAudits ?? []).length > 0) {
+      lines.push('', '<details><summary>Non-100 Lighthouse audits</summary>', '');
+      for (const a of lighthouse.notableAudits.slice(0, 15)) {
+        const detail = a.displayValue ? ` (${escapeCell(a.displayValue)})` : '';
+        lines.push(`- \`${a.id}\`: ${escapeCell(a.title)} [${a.score}]${detail}`);
+      }
+      lines.push('', '</details>');
+    }
+  }
+}
+
 export function renderComment(unified, urls = {}) {
   const {
-    repo, runId, sha, jobs, check, e2e, visual, size,
+    repo, runId, sha, jobs, check, e2e, visual, lighthouse, size,
     hooks, deny, fuzz, reproducible, mutants, conformanceNote,
   } = unified;
   const runUrl = repo && runId ? `https://github.com/${repo}/actions/runs/${runId}` : null;
@@ -575,6 +640,9 @@ export function renderComment(unified, urls = {}) {
   renderFuzzFailureSection(lines, fuzz);
   renderWrappedFailureSection(lines, 'Reproducible build failed', reproducible);
 
+  // Lighthouse mobile audit section
+  renderLighthouseSection(lines, lighthouse);
+
   // Size budget section (with optional main delta and twiggy attribution)
   lines.push(...renderSizeSection(size, { boldOverBudget: true }));
 
@@ -642,6 +710,7 @@ function main() {
   const check = readJson(process.env.CHECK_REPORT_PATH ?? 'artifacts/check-report/check-report.json');
   const e2e = readJson(process.env.E2E_SUMMARY_PATH ?? 'artifacts/site-report/e2e-summary.json');
   const visual = readJson(process.env.VISUAL_REPORT_PATH ?? 'artifacts/visual-linux/report.json');
+  const lighthouse = readJson(process.env.LIGHTHOUSE_REPORT_PATH ?? 'artifacts/site-report/lighthouse-summary.json');
   const rawSize = readJson(process.env.SIZE_REPORT_PATH ?? 'artifacts/site-report/size-report.json');
   const baselineSize = readJson(process.env.BASELINE_SIZE_JSON ?? '');
   const size = rawSize && !hasBaseline(rawSize) && baselineSize
@@ -663,6 +732,7 @@ function main() {
     check,
     e2e,
     visual,
+    lighthouse,
     size,
     hooks,
     deny,

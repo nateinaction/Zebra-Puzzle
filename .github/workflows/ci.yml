@@ -508,6 +508,10 @@ jobs:
         id: visual
         continue-on-error: true
         run: cd e2e && npm run visual
+      - name: Lighthouse mobile audit
+        id: lighthouse
+        continue-on-error: true
+        run: cd e2e && npm run lighthouse -- --out ../ci-out/lighthouse-summary.json
       - name: Keep the screenshots and diffs
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -537,11 +541,13 @@ jobs:
           SIZE_OUTCOME: ${{ steps.size.outcome }}
           E2E_OUTCOME: ${{ steps.e2e.outcome }}
           VISUAL_OUTCOME: ${{ steps.visual.outcome }}
+          LIGHTHOUSE_OUTCOME: ${{ steps.lighthouse.outcome }}
         run: |
           if [ "$SIZE_OUTCOME" != "success" ] || \
              [ "$E2E_OUTCOME" != "success" ] || \
-             [ "$VISUAL_OUTCOME" != "success" ]; then
-            echo "Site gate failed (size=${SIZE_OUTCOME}, e2e=${E2E_OUTCOME}, visual=${VISUAL_OUTCOME})"
+             [ "$VISUAL_OUTCOME" != "success" ] || \
+             [ "$LIGHTHOUSE_OUTCOME" != "success" ]; then
+            echo "Site gate failed (size=${SIZE_OUTCOME}, e2e=${E2E_OUTCOME}, visual=${VISUAL_OUTCOME}, lighthouse=${LIGHTHOUSE_OUTCOME})"
             exit 1
           fi
 
@@ -593,6 +599,7 @@ jobs:
           MUTANTS_REPORT_PATH: artifacts/mutants-report/mutants-report.json
           E2E_SUMMARY_PATH: artifacts/site-report/e2e-summary.json
           VISUAL_REPORT_PATH: artifacts/visual-linux/report.json
+          LIGHTHOUSE_REPORT_PATH: artifacts/site-report/lighthouse-summary.json
           SIZE_REPORT_PATH: artifacts/site-report/size-report.json
           ASSET_URLS_PATH: ci-out/asset-urls.json
           CI_REPORT_OUT: ci-out/ci-report.json
