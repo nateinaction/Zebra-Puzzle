@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {
   chooseLanguage,
-  closeSettings,
+  closeScreen,
   clueAction,
   loseAndRead,
   openClueExplanation,
@@ -146,7 +146,7 @@ test('the title sits beside the menu on every page, and other pages name themsel
   await openSettings(page);
   assert.equal(await page.getByRole('heading', { level: 1 }).textContent(), 'Zebra Puzzle');
   await page.getByRole('heading', { name: 'Settings', level: 2 }).waitFor();
-  await closeSettings(page);
+  await closeScreen(page);
   await page.locator('#menu-button').click();
   await page.locator('#menu-howto').click();
   await page.getByRole('heading', { name: 'How to play', level: 2 }).waitFor();
@@ -214,7 +214,7 @@ test('a hamburger menu at the top left holds Settings and How to play, and Setti
     assert.equal(await page.locator(id).isVisible(), true, id);
   }
   assert.equal(await page.locator('[role=grid]').isVisible(), false);
-  await closeSettings(page);
+  await closeScreen(page);
   assert.equal(await page.locator('[role=grid]').isVisible(), true);
   assert.equal(await page.locator('.clue').first().getAttribute('data-lit'), 'true');
 });

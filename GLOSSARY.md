@@ -95,7 +95,7 @@ An optional count of the time a puzzle has been in play. It is off until the pla
 _Avoid_: Clock, stopwatch
 
 **Play time**:
-How long the player spent on a solved puzzle, averaged over puzzles with the same board size, open clue count and failure setting.
+How long the player spent on a timed puzzle. After a win, the timer shows the average over solved puzzles with the same board size, open clue count and failure setting; on the stats page, best and average times cover solved puzzles of a board size and failure setting, while total time played also counts timed losses.
 
 **Wrong move**:
 A choice or a hide that the solution contradicts. Under "warning only" each one brings a warning, under "loss on fail" the first one is the loss, and under "quiet" they are not counted.

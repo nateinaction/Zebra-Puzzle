@@ -124,6 +124,79 @@ fn sample(set: &TileSet) -> impl IntoView {
         .collect_view()
 }
 
+fn choose_sets(
+    data: RwSignal<PlayerData>,
+    notice: RwSignal<Option<Notice>>,
+    sets: &[&str],
+    on: bool,
+) {
+    let mut next = data.get_untracked();
+    next.tile_sets.enabled = with_sets(&next.tile_sets.enabled, sets, on);
+    commit(data, notice, next);
+}
+
+fn count_text(i18n: I18n, on: usize, total: usize) -> String {
+    i18n.say(
+        "tileset-count",
+        &[("on", Arg::from(on)), ("total", Arg::from(total))],
+    )
+}
+
+fn card_view(
+    i18n: I18n,
+    data: RwSignal<PlayerData>,
+    notice: RwSignal<Option<Notice>>,
+    set: &'static TileSet,
+) -> impl IntoView {
+    let id = set.id.as_str();
+    view! {
+        <label class="ts-card" for=format!("ts-{id}")>
+            <input type="checkbox" id=format!("ts-{id}")
+                prop:checked=boxed_fn(Box::new(move || data.with(|d| count_on(&d.tile_sets.enabled, &[id]) == 1)))
+                on:change=boxed_ev(Box::new(move |ev| choose_sets(data, notice, &[id], event_target_checked(&ev)))) />
+            <span class="ts-name">{boxed_fn(Box::new(move || i18n.say(&name_key(id), &[])))}</span>
+            <span class="ts-art" aria-hidden="true">{sample(set)}</span>
+        </label>
+    }
+}
+
+fn group_view(
+    i18n: I18n,
+    data: RwSignal<PlayerData>,
+    notice: RwSignal<Option<Notice>>,
+    group: &'static Group,
+) -> impl IntoView {
+    let on = move || data.with(|d| count_on(&d.tile_sets.enabled, group.sets));
+    let total = group.sets.len();
+    let button_id = format!("{}-all", group.id);
+    // The button is named by itself and the group: "Clear all Food and drink".
+    let named_by = format!("{button_id} {}", group.id);
+    let cards = group
+        .sets
+        .iter()
+        .filter_map(|id| builtin_sets().iter().find(|set| set.id == *id))
+        .map(|set| card_view(i18n, data, notice, set))
+        .collect_view();
+    view! {
+        <section class="ts-group" aria-labelledby=group.id>
+            <div class="ts-head">
+                <h4 id=group.id>{say_text(i18n, group.title)}</h4>
+                <span class="ts-count">{boxed_fn(Box::new(move || count_text(i18n, on(), total)))}</span>
+                <button type="button" id=button_id aria-labelledby=named_by
+                    on:click=boxed_ev(Box::new(move |_| {
+                        let all_on = data.with_untracked(|d| count_on(&d.tile_sets.enabled, group.sets)) == total;
+                        choose_sets(data, notice, group.sets, !all_on);
+                    }))>
+                    {boxed_fn(Box::new(move || {
+                        i18n.say(if on() == total { "data-tilesets-none" } else { "data-tilesets-all" }, &[])
+                    }))}
+                </button>
+            </div>
+            <div class="tilesets">{cards}</div>
+        </section>
+    }
+}
+
 /// The tile set picker.
 #[component]
 #[allow(
@@ -138,62 +211,9 @@ pub fn TilePicker(
     /// The storage notice.
     notice: RwSignal<Option<Notice>>,
 ) -> impl IntoView {
-    let choose = move |sets: &[&str], on: bool| {
-        let mut next = data.get_untracked();
-        next.tile_sets.enabled = with_sets(&next.tile_sets.enabled, sets, on);
-        commit(data, notice, next);
-    };
-    let count_text = move |on: usize, total: usize| {
-        i18n.say(
-            "tileset-count",
-            &[("on", Arg::from(on)), ("total", Arg::from(total))],
-        )
-    };
-    let card = move |set: &'static TileSet| {
-        let id = set.id.as_str();
-        view! {
-            <label class="ts-card" for=format!("ts-{id}")>
-                <input type="checkbox" id=format!("ts-{id}")
-                    prop:checked=boxed_fn(Box::new(move || data.with(|d| count_on(&d.tile_sets.enabled, &[id]) == 1)))
-                    on:change=boxed_ev(Box::new(move |ev| choose(&[id], event_target_checked(&ev)))) />
-                <span class="ts-name">{boxed_fn(Box::new(move || i18n.say(&name_key(id), &[])))}</span>
-                <span class="ts-art" aria-hidden="true">{sample(set)}</span>
-            </label>
-        }
-    };
     let groups = GROUPS
         .iter()
-        .map(|group| {
-            let on = move || data.with(|d| count_on(&d.tile_sets.enabled, group.sets));
-            let total = group.sets.len();
-            let button_id = format!("{}-all", group.id);
-            // The button is named by itself and the group: "Clear all Food and drink".
-            let named_by = format!("{button_id} {}", group.id);
-            let cards = group
-                .sets
-                .iter()
-                .filter_map(|id| builtin_sets().iter().find(|set| set.id == *id))
-                .map(card)
-                .collect_view();
-            view! {
-                <section class="ts-group" aria-labelledby=group.id>
-                    <div class="ts-head">
-                        <h4 id=group.id>{say_text(i18n, group.title)}</h4>
-                        <span class="ts-count">{boxed_fn(Box::new(move || count_text(on(), total)))}</span>
-                        <button type="button" id=button_id aria-labelledby=named_by
-                            on:click=boxed_ev(Box::new(move |_| {
-                                let all_on = data.with_untracked(|d| count_on(&d.tile_sets.enabled, group.sets)) == total;
-                                choose(group.sets, !all_on);
-                            }))>
-                            {boxed_fn(Box::new(move || {
-                                i18n.say(if on() == total { "data-tilesets-none" } else { "data-tilesets-all" }, &[])
-                            }))}
-                        </button>
-                    </div>
-                    <div class="tilesets">{cards}</div>
-                </section>
-            }
-        })
+        .map(|group| group_view(i18n, data, notice, group))
         .collect_view();
     let set_all = move |on: bool| {
         let mut next = data.get_untracked();
@@ -204,7 +224,7 @@ pub fn TilePicker(
         <p class="help">{say_text(i18n, "tileset-help")}</p>
         <div class="ts-head ts-total">
             <span class="ts-count" id="ts-count">
-                {boxed_fn(Box::new(move || count_text(data.with(|d| d.tile_sets.enabled.len()), builtin_sets().len())))}
+                {boxed_fn(Box::new(move || count_text(i18n, data.with(|d| d.tile_sets.enabled.len()), builtin_sets().len())))}
             </span>
             <button type="button" id="ts-all" on:click=boxed_ev(Box::new(move |_| set_all(true)))>
                 {say_text(i18n, "data-tilesets-all")}

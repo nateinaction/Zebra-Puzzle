@@ -16,6 +16,16 @@ use crate::tile_picker::TilePicker;
 use crate::toolbar::{theme_attr, Screen};
 use crate::ui::{bool_attr, boxed_ev, boxed_fn, say_text, PageHeader};
 
+fn update(
+    data: RwSignal<PlayerData>,
+    notice: RwSignal<Option<Notice>>,
+    mutate: impl FnOnce(&mut PlayerData),
+) {
+    let mut next = data.get_untracked();
+    mutate(&mut next);
+    commit(data, notice, next);
+}
+
 /// The settings page.
 #[component]
 #[allow(
@@ -39,9 +49,9 @@ pub fn SettingsScreen(
     on_erase: Callback<()>,
 ) -> impl IntoView {
     let choose_language = move |language: Language| {
-        let mut next = data.get_untracked();
-        next.settings.language = Some(lang_setting(language));
-        commit(data, notice, next);
+        update(data, notice, |d| {
+            d.settings.language = Some(lang_setting(language));
+        });
     };
     let choose_theme = move |ev| {
         let theme = match event_target_value(&ev).as_str() {
@@ -49,15 +59,12 @@ pub fn SettingsScreen(
             "dark" => Theme::Dark,
             _ => Theme::System,
         };
-        let mut next = data.get_untracked();
-        next.settings.theme = theme;
-        commit(data, notice, next);
+        update(data, notice, |d| d.settings.theme = theme);
     };
     let current_theme = move || theme_attr(data.with(|d| d.settings.theme)).unwrap_or("system");
     let toggle_sound = move |ev| {
-        let mut next = data.get_untracked();
-        next.settings.sound_on = event_target_checked(&ev);
-        commit(data, notice, next);
+        let on = event_target_checked(&ev);
+        update(data, notice, |d| d.settings.sound_on = on);
     };
     let volume_display = RwSignal::new(data.with_untracked(|d| d.settings.volume));
     Effect::new(move |_| {
@@ -89,14 +96,11 @@ pub fn SettingsScreen(
         )
     };
     let toggle_frozen = move |ev| {
-        let mut next = data.get_untracked();
-        next.difficulty.frozen = event_target_checked(&ev);
-        commit(data, notice, next);
+        let frozen = event_target_checked(&ev);
+        update(data, notice, |d| d.difficulty.frozen = frozen);
     };
     let choose_clue_view = move |view: ClueView| {
-        let mut next = data.get_untracked();
-        next.settings.clue_view = view;
-        commit(data, notice, next);
+        update(data, notice, |d| d.settings.clue_view = view);
     };
     let clue_view = move || data.with(|d| d.settings.clue_view);
     // One option per language, each named in its own language.

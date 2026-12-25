@@ -477,15 +477,22 @@ fn parse_totals_key(key: &str) -> Option<(u8, u8, Failure)> {
     Some((categories, positions, Failure::from_token(failure)?))
 }
 
-/// Details must agree with the totals of the same kind of puzzle: nothing can
-/// be said of wins or losses that never happened.
+/// Each details entry must name a valid `<size>/<failure>` key, and `warnings`
+/// and `unaided_wins` may be non-zero only under the `warning` setting. Because
+/// counts can be switched off independently, details need not agree with
+/// `totals`.
 fn validate_details(data: &PlayerData) -> Result<(), DataError> {
-    // Each kind of count can be off while another is on, so the details need not
-    // agree with the totals.
-    match data.details.by_kind.keys().find(|key| !totals_key_ok(key)) {
-        Some(key) => Err(DataError::Invalid(format!("details key \"{key}\""))),
-        None => Ok(()),
+    for (key, detail) in &data.details.by_kind {
+        let Some((_, _, failure)) = parse_totals_key(key) else {
+            return Err(DataError::Invalid(format!("details key \"{key}\"")));
+        };
+        if failure != Failure::WarningOnly && (detail.warnings > 0 || detail.unaided_wins > 0) {
+            return Err(DataError::Invalid(format!(
+                "details \"{key}\" may not hold warnings or unaided wins"
+            )));
+        }
     }
+    Ok(())
 }
 
 fn validate(data: &PlayerData) -> Result<(), DataError> {
@@ -1086,6 +1093,43 @@ mod tests {
                 matches!(from_json(&text), Err(DataError::Invalid(_))),
                 "{key}"
             );
+        }
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn import_refuses_warning_counts_under_non_warning_settings() {
+        for key in ["4x5/loss", "4x5/quiet"] {
+            for bad in [
+                Detail {
+                    warnings: 1,
+                    ..Detail::default()
+                },
+                Detail {
+                    unaided_wins: 1,
+                    ..Detail::default()
+                },
+            ] {
+                let mut data = PlayerData::default();
+                data.details.by_kind.insert(key.into(), bad);
+                let text = to_json(&data).expect("json");
+                assert!(
+                    matches!(from_json(&text), Err(DataError::Invalid(_))),
+                    "{key} {bad:?}"
+                );
+            }
+            // Times remain valid under non-warning settings.
+            let mut ok = PlayerData::default();
+            ok.details.by_kind.insert(
+                key.into(),
+                Detail {
+                    best_seconds: Some(45),
+                    lost_seconds: 12,
+                    ..Detail::default()
+                },
+            );
+            let text = to_json(&ok).expect("json");
+            assert_eq!(from_json(&text), Ok(ok));
         }
     }
 

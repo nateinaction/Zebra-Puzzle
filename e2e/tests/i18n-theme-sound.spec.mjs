@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {
   chooseClueView,
   chooseLanguage,
-  closeSettings,
+  closeScreen,
   loseAndRead,
   openSettings,
   recordTones,
@@ -22,7 +22,7 @@ test('switching language updates every sentence, including clues and tile names'
   await page.locator('#lang').selectOption('es');
   await page.waitForFunction(() => document.documentElement.lang === 'es');
   assert.equal(await page.locator('#lang').inputValue(), 'es');
-  await closeSettings(page);
+  await closeScreen(page);
   const after = await page.locator('.clue .words').first().textContent();
   assert.notEqual(after, before);
   assert.match(after, /está/);
@@ -73,7 +73,7 @@ test('every language can be chosen in Settings and reads without a missing messa
   await openSettings(page);
   // One option per language, each named in its own language.
   assert.deepEqual(await page.locator('#lang option').allTextContents(), languages.map(([, name]) => name));
-  await closeSettings(page);
+  await closeScreen(page);
   const bad = /\[(Format|MissingMessage|BadSource|UnnamedTile)/;
   for (const [tag, , title] of languages) {
     await openSettings(page);
@@ -81,7 +81,7 @@ test('every language can be chosen in Settings and reads without a missing messa
     await page.waitForFunction((t) => document.documentElement.lang === t, tag);
     assert.equal(await page.locator('#lang').inputValue(), tag);
     assert.equal(await page.locator(`#lang option[value=${tag}]`).getAttribute('lang'), tag);
-    await closeSettings(page);
+    await closeScreen(page);
     assert.equal(await page.getByRole('heading', { level: 1 }).textContent(), title);
     // Every clue is a sentence in this language, with its first letter a capital.
     const sentences = await page.locator('.clue .words').allTextContents();
@@ -136,7 +136,7 @@ test('sound is on by default, cues go with text, and no audio files are fetched'
   await page.waitForSelector('[role=grid]');
   await openSettings(page);
   assert.equal(await page.locator('#sound-toggle').isChecked(), true);
-  await closeSettings(page);
+  await closeScreen(page);
   // A right move sounds the Correct cue (two tones) and says so in text.
   const cell = page.locator('[data-state=open]').first();
   const [, r, c] = (await cell.getAttribute('id')).split('-').map(Number);
@@ -173,7 +173,7 @@ test('the sound switch and volume work by keyboard and are remembered', async ({
   await page.locator('#sound-toggle').focus();
   await page.keyboard.press('Space');
   assert.equal(await page.locator('#sound-toggle').isChecked(), false);
-  await closeSettings(page);
+  await closeScreen(page);
   await page.locator('[data-state=open] button.cand[data-status=candidate]').first().click();
   await page.locator('#pop-primary').click();
   await page.waitForTimeout(100);

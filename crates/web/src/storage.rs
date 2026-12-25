@@ -205,8 +205,8 @@ pub fn save_marks(puzzle: &str, marks: &[bool]) {
     keep(MARKS, puzzle, &bits);
 }
 
-/// The moves payload saved for `puzzle` (optional `!` warned flag plus steps
-/// written by `game::encode_step`).
+/// The moves payload saved for `puzzle` (optional `!` warning prefix and count
+/// plus steps written by `game::encode_step`).
 #[must_use]
 pub fn load_moves(puzzle: &str) -> Option<String> {
     let text = read(MOVES)?;

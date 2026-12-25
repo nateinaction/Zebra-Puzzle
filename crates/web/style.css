@@ -640,7 +640,7 @@ input[role="switch"]:checked::before { left: auto; right: 4px; background: var(-
 @media (max-width: 480px) {
   .card, fieldset, .topic { padding: 16px; }
   .ts-total .ts-count { flex-basis: 100%; }
-  .set-row:has(> .button, > .danger, > div + button) { flex-direction: column; align-items: stretch; }
+  .set-row.set-action { flex-direction: column; align-items: stretch; }
 }
 
 /* Tile sets: a card each, showing its tiles. The whole card is the target. */

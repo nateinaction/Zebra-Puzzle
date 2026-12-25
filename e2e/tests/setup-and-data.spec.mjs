@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {
   chooseClueView,
-  closeSettings,
+  closeScreen,
   clueAction,
   loseAndRead,
   openFreshSettings,
@@ -71,11 +71,11 @@ test('finished puzzles are recorded in totals and move the starting default', as
   await page.getByText('You solved it.').first().waitFor();
   await openFreshSettings(page);
   assert.equal(await page.locator('#stats-3x4-loss').count(), 0, 'stats are not on the settings page');
-  await closeSettings(page);
+  await closeScreen(page);
   await openStats(page);
   assert.deepEqual([await stat(page, '#stats-3x4-loss', 'wins'), await stat(page, '#stats-3x4-loss', 'losses')], ['0', '1']);
   assert.deepEqual([await stat(page, '#stats-3x4-warning', 'wins'), await stat(page, '#stats-3x4-warning', 'losses')], ['1', '0']);
-  await closeSettings(page);
+  await closeScreen(page);
   // Default for 3x4 is 2; a loss raised it to 3 and an unaided win lowered it back to 2.
   await page.fill('#categories', '3');
   await page.fill('#positions', '4');
@@ -102,7 +102,7 @@ test('an aided win does not lower the default', async ({ page }) => {
   }
   await page.getByText('You solved it.').first().waitFor();
   await openFreshSettings(page);
-  await closeSettings(page);
+  await closeScreen(page);
   await page.fill('#categories', '3');
   await page.fill('#positions', '4');
   assert.equal(await page.inputValue('#open'), '3');
@@ -130,7 +130,7 @@ test('an aided win still does not lower the default after a reload', async ({ pa
   }
   await page.getByText('You solved it.').first().waitFor();
   await openFreshSettings(page);
-  await closeSettings(page);
+  await closeScreen(page);
   await page.fill('#categories', '3');
   await page.fill('#positions', '4');
   assert.equal(await page.inputValue('#open'), '3');
@@ -157,7 +157,7 @@ test('tile set choices persist and decide which families are drawn', async ({ pa
   await openFreshSettings(page);
   assert.equal(await page.locator('#ts-shapes').isChecked(), true);
   assert.equal(await page.locator('#ts-music').isChecked(), false);
-  await closeSettings(page);
+  await closeScreen(page);
   await page.fill('#categories', '4');
   await page.getByRole('button', { name: 'Start' }).click();
   await page.waitForSelector('[role=grid]');
@@ -167,7 +167,7 @@ test('tile set choices persist and decide which families are drawn', async ({ pa
   await openFreshSettings(page);
   await page.locator('#ts-shapes').uncheck();
   for (const id of ['music', 'sports', 'health']) await page.locator(`#ts-${id}`).check();
-  await closeSettings(page);
+  await closeScreen(page);
   await page.fill('#categories', '3');
   await page.getByRole('button', { name: 'Start' }).click();
   await page.waitForSelector('[role=grid]');
@@ -176,7 +176,7 @@ test('tile set choices persist and decide which families are drawn', async ({ pa
   // With no set on, there is nothing to draw.
   await openFreshSettings(page);
   await page.locator('#ts-none').click();
-  await closeSettings(page);
+  await closeScreen(page);
   await page.getByRole('button', { name: 'Start' }).click();
   await page.getByText(/Enable more tile sets/).waitFor();
 });
@@ -201,7 +201,7 @@ test('Settings holds tile sets and Your data, off the setup form, and is easy to
     });
     assert.deepEqual(small, []);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
-    await closeSettings(page);
+    await closeScreen(page);
     await page.getByRole('heading', { name: 'New puzzle' }).waitFor();
     assert.equal(await page.locator('#data').count(), 0);
   }
@@ -269,12 +269,12 @@ test('the statistics settings leave out single counts, or all of them and the pa
   await loseAndRead(page);
   await openSettings(page);
   await page.locator('#results-toggle').uncheck();
-  await closeSettings(page);
+  await closeScreen(page);
   await openStats(page);
   // The loss is still stored, but nothing of it shows.
   assert.equal(await page.locator('[data-stat=stats-wins]').count(), 0);
   assert.deepEqual((await stored()).totals.data.by_kind['3x4/loss'], { wins: 0, losses: 1 });
-  await closeSettings(page);
+  await closeScreen(page);
   // Another loss, from a fresh start, is not counted.
   await page.evaluate(() => localStorage.removeItem('zebra.moves'));
   await loseAndRead(page);
@@ -283,7 +283,7 @@ test('the statistics settings leave out single counts, or all of them and the pa
   await page.locator('#timer-toggle').check();
   await page.locator('#stats-toggle').uncheck();
   assert.equal(await page.locator('#results-toggle, #wrong-toggle, #timer-toggle').count(), 0);
-  await closeSettings(page);
+  await closeScreen(page);
   // With all stats off there is no page to open and no timer, and the arrows skip the gap.
   assert.equal(await page.getByRole('timer').count(), 0);
   await page.locator('#menu-button').click();
@@ -294,9 +294,39 @@ test('the statistics settings leave out single counts, or all of them and the pa
   await page.keyboard.press('Enter');
   await page.locator('#stats-toggle').check();
   await page.locator('#results-toggle').check();
-  await closeSettings(page);
+  await closeScreen(page);
   await openStats(page);
   assert.equal(await stat(page, '#stats-overall', 'losses'), '1');
+});
+
+test('All puzzles hides unknown loss-on-fail wrong moves instead of saying Not checked', async ({ page }) => {
+  await page.clock.install();
+  await openFreshSettings(page);
+  await page.locator('#results-toggle').uncheck();
+  await page.locator('#timer-toggle').check();
+  await closeScreen(page);
+  await page.goto(`/?${settings}&failure=loss`);
+  await page.waitForSelector('[role=grid]');
+  await page.clock.runFor(5000);
+  // Make a wrong move to end the timed loss-on-fail puzzle.
+  const cell = page.locator('[data-state=open]').first();
+  await cell.locator('button').first().click();
+  await page.locator('#pop-primary').click();
+  if ((await page.locator('.status-lost').count()) === 0) {
+    // First candidate happened to be right; pick a second cell and trigger a loss.
+    for (const c of await page.locator('[data-state=open]').all()) {
+      for (const b of await c.locator('button').all()) {
+        await b.click();
+        await page.locator('#pop-primary').click();
+        if ((await page.locator('.status-lost').count()) > 0) break;
+      }
+      if ((await page.locator('.status-lost').count()) > 0) break;
+    }
+  }
+  await page.locator('.status-lost').waitFor();
+  await openStats(page);
+  assert.equal(await page.locator('#stats-3x4-loss').count(), 1);
+  assert.equal(await page.locator('[data-stat=stats-wrong], [data-stat=stats-flawless]').count(), 0);
 });
 
 test('with every count off the stats page leaves the menu, and the switches stay', async ({ page }) => {
@@ -332,7 +362,7 @@ test('clearing the stats keeps every setting', async ({ page }) => {
   assert.equal(await page.locator('#theme').inputValue(), 'dark');
   assert.equal(await page.locator('#results-toggle').isChecked(), false);
   await page.locator('#results-toggle').check();
-  await closeSettings(page);
+  await closeScreen(page);
   // The puzzle behind the settings is still there, and is not counted again.
   assert.equal(await page.locator('.status-lost').count(), 1);
   await openStats(page);
@@ -396,10 +426,10 @@ test('every setting and the stats survive export, erase and import', async ({ pa
     .map((el) => `${el.id}=${el.getAttribute('aria-pressed') ?? (el.type === 'checkbox' ? el.checked : el.value)}`));
   const chosen = await read();
   const href = await page.locator('#download').getAttribute('href');
-  await closeSettings(page);
+  await closeScreen(page);
   await openStats(page);
   const before = await page.locator('#stats-overall').textContent();
-  await closeSettings(page);
+  await closeScreen(page);
   await openSettings(page);
   await page.locator('#erase').click();
   await page.locator('#confirm-yes').click();
@@ -409,8 +439,9 @@ test('every setting and the stats survive export, erase and import', async ({ pa
   await page.locator('#import-preview').click();
   await page.locator('#import-apply').click();
   await page.getByText('Your data was replaced.').waitFor();
+  assert.equal(await page.locator('#data-feedback').textContent(), '');
   assert.deepEqual(await read(), chosen);
-  await closeSettings(page);
+  await closeScreen(page);
   await openStats(page);
   assert.equal(await page.locator('#stats-overall').textContent(), before);
 });
@@ -419,7 +450,7 @@ test('sets that share an emoji are never on one board, so they cannot fill it to
   await openFreshSettings(page);
   await page.locator('#ts-none').click();
   for (const id of ['farm', 'ungulates', 'herbivores']) await page.locator(`#ts-${id}`).check();
-  await closeSettings(page);
+  await closeScreen(page);
   await page.fill('#categories', '3');
   await page.getByRole('button', { name: 'Start' }).click();
   await page.getByText(/can be played together/).waitFor();
@@ -427,7 +458,7 @@ test('sets that share an emoji are never on one board, so they cannot fill it to
   // Adding sets that share nothing with them makes a board possible.
   await page.locator('#ts-music').check();
   await page.locator('#ts-sports').check();
-  await closeSettings(page);
+  await closeScreen(page);
   await page.getByRole('button', { name: 'Start' }).click();
   await page.waitForSelector('[role=grid]');
   const heads = (await page.locator('.rowhead').allTextContents()).join('|');
@@ -442,7 +473,7 @@ test('the new sets are offered, and jellyfish turns up even in the smallest sea 
   assert.equal(await page.locator('#ts-nature').count(), 0);
   await page.locator('#ts-none').click();
   for (const id of ['sea', 'music', 'sports']) await page.locator(`#ts-${id}`).check();
-  await closeSettings(page);
+  await closeScreen(page);
   await page.fill('#categories', '3');
   await page.fill('#positions', '4');
   await page.getByRole('button', { name: 'Start' }).click();
@@ -538,7 +569,7 @@ test.describe(() => {
     // The only things stored are settings, never anything about the player.
     assert.match(await page.locator('#data').textContent(), /Nothing is sent anywhere/);
     assert.equal(await page.locator('#sound-toggle').isChecked(), true);
-    await closeSettings(page);
+    await closeScreen(page);
   });
 });
 
@@ -621,7 +652,7 @@ test('erasing data clears Feedback notes and unmounts the hidden puzzle in memor
   await page.locator('[role=dialog]').waitFor({ state: 'detached' });
 
   // Returning from Settings shows a clean New puzzle form rather than the erased hidden board.
-  await closeSettings(page);
+  await closeScreen(page);
   await page.getByRole('heading', { name: 'New puzzle' }).waitFor();
   assert.equal(await page.locator('[role=grid]').count(), 0);
   assert.equal(new URL(page.url()).search, '');

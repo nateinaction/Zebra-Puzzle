@@ -114,6 +114,7 @@ fn check(name: &str, theme: &BTreeMap<String, Rgb>) {
         ("fg", "hi"),
         ("muted", "bg"),
         ("muted", "cell"),
+        ("muted", "answer"),
         ("muted", "panel"),
         ("muted", "box"),
         ("bad", "bg"),
@@ -150,6 +151,7 @@ fn check(name: &str, theme: &BTreeMap<String, Rgb>) {
         ("acc", "box"),
         ("acc", "cellbg"),
         ("acc", "answer"),
+        ("cell", "acc"),
         ("lit", "bg"),
         ("lit", "cellbg"),
         ("lit", "panel"),
@@ -219,6 +221,8 @@ fn check_clue_tints(name: &str, theme: &BTreeMap<String, Rgb>) {
 }
 
 fn check_shapes(name: &str, theme: &BTreeMap<String, Rgb>) {
+    let bg = get(theme, "bg");
+    let answer_bg = get(theme, "answer");
     let box_bg = get(theme, "box");
     let cell_bg = get(theme, "cellbg");
     let band_cand = mix_srgb(box_bg, 0.80, get(theme, "acc"));
@@ -233,6 +237,8 @@ fn check_shapes(name: &str, theme: &BTreeMap<String, Rgb>) {
         );
         let fill = get(theme, &token);
         for (surface_name, surface) in [
+            ("bg", bg),
+            ("answer", answer_bg),
             ("box", box_bg),
             ("cellbg", cell_bg),
             ("band-cand", band_cand),

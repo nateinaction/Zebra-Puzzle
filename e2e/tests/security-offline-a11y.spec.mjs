@@ -3,7 +3,7 @@ import AxeBuilder from '@axe-core/playwright';
 import {
   choose,
   chooseLanguage,
-  closeSettings,
+  closeScreen,
   openClueExplanation,
   openSettings,
   openStats,
@@ -86,7 +86,7 @@ test('the shell serves manifest and favicon, applies the saved theme before wasm
   await page.getByRole('heading', { name: 'New puzzle' }).waitFor();
   await openSettings(page);
   await page.selectOption('#theme', 'dark');
-  await closeSettings(page);
+  await closeScreen(page);
   // Unregister any service worker installed during the first load so the next
   // navigation fetches zebra-web_bg.wasm through page.route() instead of SW cache.
   await page.evaluate(async () => {
@@ -138,7 +138,7 @@ for (const [theme, lang] of [
     await page.selectOption('#theme', theme);
     await page.locator('#lang').selectOption({ label: lang });
     await audit(page, `settings (${theme}, ${lang})`);
-    await closeSettings(page);
+    await closeScreen(page);
     await page.locator('#menu-button').click();
     await page.locator('#menu').waitFor();
     await audit(page, `menu open (${theme}, ${lang})`);
@@ -182,7 +182,7 @@ test('an automated accessibility audit finds nothing on Won and Lost states in b
     await page.getByRole('heading', { name: 'New puzzle', level: 2 }).waitFor();
     await openSettings(page);
     await page.selectOption('#theme', theme);
-    await closeSettings(page);
+    await closeScreen(page);
 
     // Won state
     await page.goto(`/?${settings}&failure=warning`);

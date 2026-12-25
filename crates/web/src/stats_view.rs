@@ -29,7 +29,7 @@ const fn failure_label(failure: Failure) -> &'static str {
 fn percent(i18n: I18n, sums: &Sums) -> String {
     sums.win_percent().map_or_else(
         || i18n.say("stats-none", &[]),
-        |share| i18n.say("volume-percent", &[("percent", Arg::from(share))]),
+        |share| i18n.say("stats-percent", &[("percent", Arg::from(share))]),
     )
 }
 
@@ -84,12 +84,26 @@ fn wrong_figures(i18n: I18n, sums: &Sums) -> Vec<Figure> {
     ]
 }
 
-fn overall_figures(i18n: I18n, sums: &Sums, shown: Shown) -> Vec<Figure> {
+/// Whether `All puzzles` should show wrong moves and flawless wins: only when
+/// the count is on and either a checked mode supplied a figure or every kind is
+/// `Quiet` (where "Not checked" holds for all of them). When `Loss on fail` has
+/// no figure because results are off, omit the row rather than saying "Not
+/// checked".
+fn show_overall_wrong(kinds: &[KindSums], sums: &Sums, wrong_moves_on: bool) -> bool {
+    wrong_moves_on
+        && (sums.wrong_moves.is_some()
+            || (!kinds.is_empty() && kinds.iter().all(|kind| kind.failure == Failure::Quiet)))
+}
+
+fn overall_figures(i18n: I18n, kinds: &[KindSums], sums: &Sums, shown: Shown) -> Vec<Figure> {
     only_shown([
         (shown.times, vec![("stats-time", clock(sums.seconds))]),
         (shown.results, result_figures(sums)),
         (shown.results, vec![("stats-win-rate", percent(i18n, sums))]),
-        (shown.wrong_moves, wrong_figures(i18n, sums)),
+        (
+            show_overall_wrong(kinds, sums, shown.wrong_moves),
+            wrong_figures(i18n, sums),
+        ),
     ])
 }
 
@@ -180,6 +194,7 @@ pub fn StatsScreen(
         screen.set(Screen::Settings);
         focus_soon(dom_ids::SCREEN_BACK.to_string());
     };
+    let has_quiet = kinds.iter().any(|kind| kind.failure == Failure::Quiet);
     let sums = if kinds.is_empty() {
         Either::Left(view! {
             <p class="card stat-empty" id="stats-empty">{say_text(i18n, "stats-empty")}</p>
@@ -193,7 +208,7 @@ pub fn StatsScreen(
         Either::Right(view! {
             <h3>{say_text(i18n, "stats-overall")}</h3>
             <dl class="stat-tiles" id="stats-overall">
-                {figures_view(i18n, overall_figures(i18n, &all, shown))}
+                {figures_view(i18n, overall_figures(i18n, &kinds, &all, shown))}
             </dl>
             <h3>{say_text(i18n, "stats-by-kind")}</h3>
             <div class="stat-cards" id="stats-kinds">{cards}</div>
@@ -204,6 +219,7 @@ pub fn StatsScreen(
             <PageHeader i18n screen name="stats-title" />
             {sums}
             {shown.times.then(|| view! { <p class="help">{say_text(i18n, "stats-times-note")}</p> })}
+            {(shown.wrong_moves && has_quiet).then(|| view! { <p class="help">{say_text(i18n, "stats-quiet-note")}</p> })}
             <p class="help">{say_text(i18n, "stats-note")}</p>
             <div class="card stat-choose">
                 <p>{say_text(i18n, "stats-choose")}</p>
@@ -212,5 +228,46 @@ pub fn StatsScreen(
                 </button>
             </div>
         </main>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use zebra_core::play::Failure;
+    use zebra_data::stats::{overall, KindSums, Sums};
+
+    use super::show_overall_wrong;
+
+    fn kind(failure: Failure, wrong_moves: Option<u32>) -> KindSums {
+        KindSums {
+            categories: 3,
+            positions: 4,
+            failure,
+            sums: Sums {
+                wrong_moves,
+                flawless: wrong_moves,
+                ..Sums::default()
+            },
+        }
+    }
+
+    #[test]
+    fn overall_hides_unknown_loss_on_fail_wrong_moves_and_keeps_quiet_unchecked() {
+        let loss_only = [kind(Failure::LossOnFail, None)];
+        assert!(!show_overall_wrong(&loss_only, &overall(&loss_only), true));
+
+        let quiet_only = [kind(Failure::Quiet, None)];
+        assert!(show_overall_wrong(&quiet_only, &overall(&quiet_only), true));
+        assert!(!show_overall_wrong(
+            &quiet_only,
+            &overall(&quiet_only),
+            false
+        ));
+
+        let mixed = [
+            kind(Failure::LossOnFail, None),
+            kind(Failure::WarningOnly, Some(2)),
+        ];
+        assert!(show_overall_wrong(&mixed, &overall(&mixed), true));
     }
 }

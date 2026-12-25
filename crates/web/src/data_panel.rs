@@ -86,11 +86,57 @@ impl Removal {
         }
     }
 
+    const fn heading(self) -> &'static str {
+        match self {
+            Self::Stats => "settings-stats",
+            Self::Everything => "data-erase-heading",
+        }
+    }
+
     const fn note(self) -> &'static str {
         match self {
             Self::Stats => "data-stats-note",
             Self::Everything => "data-erase-note",
         }
+    }
+}
+
+fn preview_summary(i18n: I18n, parsed: &PlayerData) -> String {
+    let p: Preview = preview(parsed);
+    i18n.say(
+        "data-import-summary",
+        &[
+            ("wins", Arg::from(p.wins)),
+            ("losses", Arg::from(p.losses)),
+            ("sizes", Arg::from(p.sizes)),
+            ("sets", Arg::from(p.tile_sets)),
+            ("tips", Arg::from(p.tips)),
+            ("timed", Arg::from(p.timed)),
+        ],
+    )
+}
+
+fn export_json(data: RwSignal<PlayerData>) -> String {
+    // A failed serialization shows an empty box rather than stale text, and is
+    // logged so an empty export is not a mystery.
+    to_json(&data.get()).unwrap_or_else(|e| {
+        tracing::error!(reason = reason(&e), "player data could not be exported");
+        String::new()
+    })
+}
+
+fn removal_row(i18n: I18n, removal: Removal, on_ask: Callback<Removal>) -> impl IntoView {
+    view! {
+        <div class="set-row set-action">
+            <div>
+                <h4>{say_text(i18n, removal.heading())}</h4>
+                <p class="help">{say_text(i18n, removal.note())}</p>
+            </div>
+            <button type="button" id=removal.button() class="danger" aria-haspopup="dialog"
+                on:click=boxed_ev(Box::new(move |_| on_ask.run(removal)))>
+                {say_text(i18n, removal.label())}
+            </button>
+        </div>
     }
 }
 
@@ -154,10 +200,6 @@ fn ConfirmRemoval(
     clippy::must_use_candidate,
     reason = "the component macro generates this signature"
 )]
-#[allow(
-    clippy::too_many_lines,
-    reason = "one component builds the whole panel; the rules are in `zebra-data`"
-)]
 pub fn DataPanel(
     /// The language in force.
     i18n: I18n,
@@ -177,20 +219,10 @@ pub fn DataPanel(
 
     let on_preview = move |_| {
         pending.set(None);
+        done.set(String::new());
         match from_json(&import_text.get_untracked()) {
             Ok(parsed) => {
-                let p: Preview = preview(&parsed);
-                feedback.set(say(
-                    "data-import-summary",
-                    &[
-                        ("wins", Arg::from(p.wins)),
-                        ("losses", Arg::from(p.losses)),
-                        ("sizes", Arg::from(p.sizes)),
-                        ("sets", Arg::from(p.tile_sets)),
-                        ("tips", Arg::from(p.tips)),
-                        ("timed", Arg::from(p.timed)),
-                    ],
-                ));
+                feedback.set(preview_summary(i18n, &parsed));
                 pending.set(Some(parsed));
             }
             Err(e) => {
@@ -204,6 +236,7 @@ pub fn DataPanel(
             commit(data, notice, next);
             pending.set(None);
             import_text.set(String::new());
+            done.set(String::new());
             feedback.set(say("data-import-done", &[]));
         }
     };
@@ -211,10 +244,12 @@ pub fn DataPanel(
         let mut next = data.get_untracked();
         next.tips.dismissed.clear();
         commit(data, notice, next);
+        feedback.set(String::new());
         done.set(say("data-tips-reset-done", &[]));
     };
     let clear_stats = move || {
         commit(data, notice, data.with_untracked(PlayerData::without_stats));
+        feedback.set(String::new());
         done.set(say("data-stats-cleared", &[]));
     };
     let erase_everything = move || {
@@ -227,34 +262,26 @@ pub fn DataPanel(
         done.set(say("data-erased", &[]));
     };
     let asking = RwSignal::new(None::<Removal>);
-    let ask = move |removal: Removal| {
+    let ask = Callback::new(move |removal: Removal| {
         done.set(String::new());
         asking.set(Some(removal));
         focus_soon(dom_ids::CONFIRM_CANCEL.to_string());
-    };
+    });
     let on_confirm = Callback::new(move |removal: Removal| match removal {
         Removal::Stats => clear_stats(),
         Removal::Everything => erase_everything(),
     });
-    // A failed serialization shows an empty box rather than stale text, and is
-    // logged so an empty export is not a mystery.
-    let export = move || {
-        to_json(&data.get()).unwrap_or_else(|e| {
-            tracing::error!(reason = reason(&e), "player data could not be exported");
-            String::new()
-        })
-    };
 
     view! {
         <section class="card" id="data" aria-labelledby="data-title">
             <h3 id="data-title">{say_text(i18n, "data-heading")}</h3>
             <p class="help">{say_text(i18n, "data-local-only")}</p>
-            <div class="set-row">
+            <div class="set-row set-action">
                 <div>
                     <h4>{say_text(i18n, "data-export")}</h4>
                     <p class="help">{say_text(i18n, "data-export-note")}</p>
                 </div>
-                <a id="download" class="button" download="zebra-puzzle-data.json" href=boxed_fn(Box::new(move || data_url(&export())))>{say_text(i18n, "data-export-download")}</a>
+                <a id="download" class="button" download="zebra-puzzle-data.json" href=boxed_fn(Box::new(move || data_url(&export_json(data))))>{say_text(i18n, "data-export-download")}</a>
             </div>
             <div class="set-row set-stack">
                 <h4>{say_text(i18n, "data-import")}</h4>
@@ -268,27 +295,15 @@ pub fn DataPanel(
                 </div>
                 <p role="status" id="import-feedback">{boxed_fn(Box::new(move || feedback.get()))}</p>
             </div>
-            <div class="set-row">
+            <div class="set-row set-action">
                 <div>
                     <h4>{say_text(i18n, "data-tips")}</h4>
                     <p class="help">{say_text(i18n, "data-tips-note")}</p>
                 </div>
                 <button type="button" id="tips-reset" on:click=boxed_ev(Box::new(on_reset_tips))>{say_text(i18n, "data-tips-reset")}</button>
             </div>
-            <div class="set-row">
-                <div>
-                    <h4>{say_text(i18n, "settings-stats")}</h4>
-                    <p class="help">{say_text(i18n, "data-stats-note")}</p>
-                </div>
-                <button type="button" id=dom_ids::STATS_CLEAR class="danger" aria-haspopup="dialog" on:click=boxed_ev(Box::new(move |_| ask(Removal::Stats)))>{say_text(i18n, "data-stats-clear")}</button>
-            </div>
-            <div class="set-row">
-                <div>
-                    <h4>{say_text(i18n, "data-erase-heading")}</h4>
-                    <p class="help">{say_text(i18n, "data-erase-note")}</p>
-                </div>
-                <button type="button" id=dom_ids::ERASE class="danger" aria-haspopup="dialog" on:click=boxed_ev(Box::new(move |_| ask(Removal::Everything)))>{say_text(i18n, "data-erase")}</button>
-            </div>
+            {removal_row(i18n, Removal::Stats, ask)}
+            {removal_row(i18n, Removal::Everything, ask)}
             <p role="status" id="data-feedback">{boxed_fn(Box::new(move || done.get()))}</p>
             <ConfirmRemoval i18n asking on_confirm />
         </section>

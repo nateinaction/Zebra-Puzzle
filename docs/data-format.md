@@ -47,9 +47,9 @@ it, and nothing in it ever goes into a puzzle's parameters.
   are in `totals` but leave nothing here. Each count can be off while another is
   on, so the details need not agree with `totals`.
 - `stats` came with `details`. It is written once the player has switched
-  something off, and a file without it means everything is counted. While
-  `enabled` is false nothing is, times included. What was counted before is kept
-  but not shown.
+  something off, and a file without it means all three are on (the timer still
+  follows `times`). While `enabled` is false nothing is counted, times included.
+  What was counted before is kept but not shown.
 - A file the game wrote must import into any later version of the game. The
   checked-in files in `crates/data/tests/golden/` are real exports of each released
   version, and a test imports every one of them. Add a file there when a new

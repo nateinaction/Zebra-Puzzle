@@ -14,14 +14,16 @@ struct Switch {
     id: &'static str,
     label: &'static str,
     help: &'static str,
-    choice: fn(&mut PlayerData) -> &mut bool,
+    read: fn(&PlayerData) -> bool,
+    write: fn(&mut PlayerData) -> &mut bool,
 }
 
 const ALL: Switch = Switch {
     id: "stats-toggle",
     label: "stats-toggle",
     help: "stats-toggle-help",
-    choice: |d| &mut d.stats.enabled,
+    read: |d| d.stats.enabled,
+    write: |d| &mut d.stats.enabled,
 };
 
 /// The counts that can be left out one by one.
@@ -30,19 +32,22 @@ const COUNTS: [Switch; 3] = [
         id: "results-toggle",
         label: "stats-results-toggle",
         help: "stats-results-help",
-        choice: |d| &mut d.stats.results,
+        read: |d| d.stats.results,
+        write: |d| &mut d.stats.results,
     },
     Switch {
         id: "wrong-toggle",
         label: "stats-wrong-toggle",
         help: "stats-wrong-help",
-        choice: |d| &mut d.stats.wrong_moves,
+        read: |d| d.stats.wrong_moves,
+        write: |d| &mut d.stats.wrong_moves,
     },
     Switch {
         id: "timer-toggle",
         label: "timer-toggle",
         help: "timer-help",
-        choice: |d| &mut d.times.enabled,
+        read: |d| d.times.enabled,
+        write: |d| &mut d.times.enabled,
     },
 ];
 
@@ -52,13 +57,13 @@ fn row(
     notice: RwSignal<Option<Notice>>,
     switch: &Switch,
 ) -> impl IntoView {
-    let (id, choice) = (switch.id, switch.choice);
+    let (id, read, write) = (switch.id, switch.read, switch.write);
     let help_id = format!("{id}-help");
     let described_by = help_id.clone();
-    let checked = move || *choice(&mut data.get());
+    let checked = move || data.with(read);
     let toggle = move |ev| {
         let mut next = data.get_untracked();
-        *choice(&mut next) = event_target_checked(&ev);
+        *write(&mut next) = event_target_checked(&ev);
         commit(data, notice, next);
     };
     view! {
