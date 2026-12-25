@@ -151,6 +151,10 @@ for (const [theme, lang] of [
     await page.locator('[role=dialog]').waitFor({ state: 'detached' });
     await openStats(page);
     await audit(page, `stats with nothing finished (${theme}, ${lang})`);
+    await page.locator('#stats-settings').click();
+    await page.locator('#erase').click();
+    await page.locator('[role=dialog]').waitFor();
+    await audit(page, `asking before erasing (${theme}, ${lang})`);
     await page.goto(`/?${settings}&failure=warning`);
     await page.waitForSelector('[role=grid]');
     await audit(page, `game (${theme}, ${lang})`);

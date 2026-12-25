@@ -105,6 +105,7 @@ action-hide = Ausblenden
 action-restore = Einblenden
 action-clear = Leeren
 action-close = Schließen
+action-cancel = Abbrechen
 new-puzzle = Neues Rätsel
 try-again = Nochmal versuchen
 clues-heading = Hinweise
@@ -300,6 +301,9 @@ data-tips-reset-done = Die Tipps werden wieder angezeigt.
 data-stats-note = Entfernt alles Gezählte und alle Zeiten, auch was du ausgeschaltet hast. Deine Einstellungen und Kachelsätze bleiben.
 data-stats-clear = Meine Statistik löschen
 data-stats-cleared = Deine Statistik wurde gelöscht.
+confirm-stats-title = Deine Statistik löschen?
+confirm-erase-title = Alle deine Daten löschen?
+confirm-note = Das lässt sich nicht rückgängig machen. Wenn du sie vielleicht noch brauchst, lade deine Daten vorher herunter.
 data-erase-note = Das entfernt alles, was in diesem Browser gespeichert ist. Exportierte Dateien und anderswo gespeicherte Kopien sind davon nicht betroffen.
 
 feedback-open = Feedback

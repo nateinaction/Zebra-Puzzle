@@ -5,9 +5,11 @@ use leptos::prelude::*;
 use zebra_data::{from_json, preview, to_json, DataError, PlayerData, Preview};
 use zebra_text::Arg;
 
+use crate::dom::focus_soon;
+use crate::dom_ids;
 use crate::i18n::I18n;
 use crate::storage::{commit, erase, reason, Notice};
-use crate::ui::{boxed_ev, boxed_fn, say_text};
+use crate::ui::{boxed_ev, boxed_fn, say_text, ModalDialog};
 
 /// A `data:` address carrying `content` with `mime`, percent-encoded.
 #[must_use]
@@ -48,6 +50,101 @@ fn error_message(error: &DataError) -> (&'static str, Vec<(&'static str, Arg<'st
             "data-error-invalid",
             vec![("detail", Arg::from(detail.clone()))],
         ),
+    }
+}
+
+/// Something the player can remove. It cannot be brought back, so each is asked
+/// about first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Removal {
+    /// The counts and times.
+    Stats,
+    /// Everything stored.
+    Everything,
+}
+
+impl Removal {
+    /// The button that asks for it.
+    const fn button(self) -> &'static str {
+        match self {
+            Self::Stats => dom_ids::STATS_CLEAR,
+            Self::Everything => dom_ids::ERASE,
+        }
+    }
+
+    const fn label(self) -> &'static str {
+        match self {
+            Self::Stats => "data-stats-clear",
+            Self::Everything => "data-erase",
+        }
+    }
+
+    const fn title(self) -> &'static str {
+        match self {
+            Self::Stats => "confirm-stats-title",
+            Self::Everything => "confirm-erase-title",
+        }
+    }
+
+    const fn note(self) -> &'static str {
+        match self {
+            Self::Stats => "data-stats-note",
+            Self::Everything => "data-erase-note",
+        }
+    }
+}
+
+/// Asks before removing data. It opens on Cancel, so a second tap or a held
+/// Enter removes nothing.
+#[component]
+fn ConfirmRemoval(
+    i18n: I18n,
+    asking: RwSignal<Option<Removal>>,
+    on_confirm: Callback<Removal>,
+) -> impl IntoView {
+    let leave = move || {
+        if let Some(removal) = asking.get_untracked() {
+            asking.set(None);
+            focus_soon(removal.button().to_string());
+        }
+    };
+    let go_ahead = move || {
+        if let Some(removal) = asking.get_untracked() {
+            leave();
+            on_confirm.run(removal);
+        }
+    };
+    // Empty only for the moment in which the dialog goes away.
+    let words = move |of: fn(Removal) -> &'static str| {
+        move || {
+            asking
+                .get()
+                .map_or_else(String::new, |removal| i18n.say(of(removal), &[]))
+        }
+    };
+    view! {
+        <ModalDialog
+            open=Signal::derive(move || asking.with(Option::is_some))
+            dialog_class="explainer confirm"
+            body_class="explain-scroll"
+            title_id=dom_ids::CONFIRM_TITLE
+            close_id=dom_ids::CONFIRM_CLOSE
+            focus_cycle=&[dom_ids::CONFIRM_CANCEL, dom_ids::CONFIRM_YES, dom_ids::CONFIRM_CLOSE]
+            on_close=Callback::new(move |()| leave())
+            i18n
+        >
+            <h3 id=dom_ids::CONFIRM_TITLE>{boxed_fn(Box::new(words(Removal::title)))}</h3>
+            <div id=dom_ids::CONFIRM_NOTE>
+                <p>{boxed_fn(Box::new(words(Removal::note)))}</p>
+                <p>{say_text(i18n, "confirm-note")}</p>
+            </div>
+            <div class="pills">
+                <button type="button" id=dom_ids::CONFIRM_CANCEL aria-describedby=dom_ids::CONFIRM_NOTE
+                    on:click=boxed_ev(Box::new(move |_| leave()))>{say_text(i18n, "action-cancel")}</button>
+                <button type="button" id=dom_ids::CONFIRM_YES class="danger"
+                    on:click=boxed_ev(Box::new(move |_| go_ahead()))>{boxed_fn(Box::new(words(Removal::label)))}</button>
+            </div>
+        </ModalDialog>
     }
 }
 
@@ -116,11 +213,11 @@ pub fn DataPanel(
         commit(data, notice, next);
         done.set(say("data-tips-reset-done", &[]));
     };
-    let on_clear_stats = move |_| {
+    let clear_stats = move || {
         commit(data, notice, data.with_untracked(PlayerData::without_stats));
         done.set(say("data-stats-cleared", &[]));
     };
-    let handle_erase = move |_| {
+    let erase_everything = move || {
         let result = erase();
         pending.set(None);
         data.set(PlayerData::default());
@@ -129,6 +226,16 @@ pub fn DataPanel(
         feedback.set(String::new());
         done.set(say("data-erased", &[]));
     };
+    let asking = RwSignal::new(None::<Removal>);
+    let ask = move |removal: Removal| {
+        done.set(String::new());
+        asking.set(Some(removal));
+        focus_soon(dom_ids::CONFIRM_CANCEL.to_string());
+    };
+    let on_confirm = Callback::new(move |removal: Removal| match removal {
+        Removal::Stats => clear_stats(),
+        Removal::Everything => erase_everything(),
+    });
     // A failed serialization shows an empty box rather than stale text, and is
     // logged so an empty export is not a mystery.
     let export = move || {
@@ -173,16 +280,17 @@ pub fn DataPanel(
                     <h4>{say_text(i18n, "settings-stats")}</h4>
                     <p class="help">{say_text(i18n, "data-stats-note")}</p>
                 </div>
-                <button type="button" id="stats-clear" class="danger" on:click=boxed_ev(Box::new(on_clear_stats))>{say_text(i18n, "data-stats-clear")}</button>
+                <button type="button" id=dom_ids::STATS_CLEAR class="danger" aria-haspopup="dialog" on:click=boxed_ev(Box::new(move |_| ask(Removal::Stats)))>{say_text(i18n, "data-stats-clear")}</button>
             </div>
             <div class="set-row">
                 <div>
                     <h4>{say_text(i18n, "data-erase-heading")}</h4>
                     <p class="help">{say_text(i18n, "data-erase-note")}</p>
                 </div>
-                <button type="button" id="erase" class="danger" on:click=boxed_ev(Box::new(handle_erase))>{say_text(i18n, "data-erase")}</button>
+                <button type="button" id=dom_ids::ERASE class="danger" aria-haspopup="dialog" on:click=boxed_ev(Box::new(move |_| ask(Removal::Everything)))>{say_text(i18n, "data-erase")}</button>
             </div>
             <p role="status" id="data-feedback">{boxed_fn(Box::new(move || done.get()))}</p>
+            <ConfirmRemoval i18n asking on_confirm />
         </section>
     }
 }

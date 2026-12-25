@@ -96,6 +96,7 @@ action-hide = Ocultar
 action-restore = Mostrar
 action-clear = Vaciar
 action-close = Cerrar
+action-cancel = Cancelar
 new-puzzle = Nuevo rompecabezas
 try-again = Intentar de nuevo
 clues-heading = Pistas
@@ -291,6 +292,9 @@ data-tips-reset-done = Los consejos se mostrarán otra vez.
 data-stats-note = Elimina todas las cuentas y todos los tiempos, también los que tienes apagados. Tus ajustes y conjuntos de fichas se conservan.
 data-stats-clear = Borrar mis estadísticas
 data-stats-cleared = Tus estadísticas se borraron.
+confirm-stats-title = ¿Borrar tus estadísticas?
+confirm-erase-title = ¿Borrar todos tus datos?
+confirm-note = Esto no se puede deshacer. Si quizá los quieras recuperar, descarga antes tus datos.
 data-erase-note = Esto elimina todo lo guardado en este navegador. No alcanza los archivos que exportaste ni las copias guardadas en otro sitio.
 
 feedback-open = Comentarios

@@ -69,6 +69,20 @@ pub const STATUS_TRY_AGAIN: &str = "status-try-again";
 /// Live percentage readout beside the settings volume slider.
 pub const VOLUME_VALUE: &str = "volume-value";
 
+/// The button that clears the stats.
+pub const STATS_CLEAR: &str = "stats-clear";
+/// The button that erases everything.
+pub const ERASE: &str = "erase";
+/// The heading of the question asked before removing data.
+pub const CONFIRM_TITLE: &str = "confirm-title";
+/// What removing the data means.
+pub const CONFIRM_NOTE: &str = "confirm-note";
+/// The button that goes ahead with removing data.
+pub const CONFIRM_YES: &str = "confirm-yes";
+/// The button that leaves the data alone.
+pub const CONFIRM_CANCEL: &str = "confirm-cancel";
+/// The close button of the question.
+pub const CONFIRM_CLOSE: &str = "confirm-close";
 /// Selector matching any open dialog element.
 pub const SEL_DIALOG: &str = "[role=dialog]";
 /// Selector matching the board cell popover.

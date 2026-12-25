@@ -101,6 +101,7 @@ action-hide = Masquer
 action-restore = Afficher
 action-clear = Vider
 action-close = Fermer
+action-cancel = Annuler
 new-puzzle = Nouveau puzzle
 try-again = Réessayer
 clues-heading = Indices
@@ -296,6 +297,9 @@ data-tips-reset-done = Les astuces s'afficheront de nouveau.
 data-stats-note = Supprime tous les comptes et tous les temps, même ceux que vous avez désactivés. Vos réglages et vos jeux de tuiles restent.
 data-stats-clear = Effacer mes statistiques
 data-stats-cleared = Vos statistiques ont été effacées.
+confirm-stats-title = Effacer vos statistiques ?
+confirm-erase-title = Effacer toutes vos données ?
+confirm-note = C'est irréversible. Si vous pensez en avoir encore besoin, téléchargez d'abord vos données.
 data-erase-note = Cela supprime tout ce qui est stocké dans ce navigateur. Les fichiers que vous avez exportés et les copies conservées ailleurs ne sont pas touchés.
 
 feedback-open = Retour

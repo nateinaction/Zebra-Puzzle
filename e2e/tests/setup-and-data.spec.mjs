@@ -324,6 +324,7 @@ test('clearing the stats keeps every setting', async ({ page }) => {
   // Counts that are switched off are cleared too.
   await page.locator('#results-toggle').uncheck();
   await page.getByRole('button', { name: 'Clear my stats' }).click();
+  await page.getByRole('dialog', { name: 'Clear your stats?' }).getByRole('button', { name: 'Clear my stats' }).click();
   await page.getByText('Your stats were cleared.').waitFor();
   assert.equal(await page.locator('#ts-music').isChecked(), false);
   assert.equal(await page.locator('#theme').inputValue(), 'dark');
@@ -334,6 +335,47 @@ test('clearing the stats keeps every setting', async ({ page }) => {
   assert.equal(await page.locator('.status-lost').count(), 1);
   await openStats(page);
   await page.locator('#stats-empty').waitFor();
+});
+
+test('clearing and erasing ask first, and only a clear yes removes anything', async ({ page }) => {
+  const stored = () => page.evaluate(() => localStorage.getItem('zebra.player'));
+  const focused = (id) => page.waitForFunction((want) => document.activeElement?.id === want, id);
+  await loseAndRead(page);
+  await openSettings(page);
+  const before = await stored();
+  for (const [opener, title] of [['stats-clear', 'Clear your stats?'], ['erase', 'Erase all your data?']]) {
+    const dialog = page.getByRole('dialog', { name: title });
+    const ways = [
+      () => page.keyboard.press('Escape'),
+      // Enter again lands on Cancel, where the dialog opens.
+      () => page.keyboard.press('Enter'),
+      () => page.locator('#confirm-close').click(),
+      () => page.locator('.scrim').click({ position: { x: 3, y: 3 } }),
+    ];
+    for (const leave of ways) {
+      await page.locator(`#${opener}`).focus();
+      await page.keyboard.press('Enter');
+      await dialog.waitFor();
+      await focused('confirm-cancel');
+      await leave();
+      await dialog.waitFor({ state: 'detached' });
+      await focused(opener);
+      assert.equal(await stored(), before);
+    }
+    // Tab stays inside the dialog.
+    await page.locator(`#${opener}`).click();
+    await focused('confirm-cancel');
+    for (const id of ['confirm-yes', 'confirm-close', 'confirm-cancel']) {
+      await page.keyboard.press('Tab');
+      await focused(id);
+    }
+    await page.keyboard.press('Escape');
+  }
+  await page.locator('#erase').click();
+  await page.locator('#confirm-yes').click();
+  await page.getByText('Your data was erased from this device.').waitFor();
+  await focused('erase');
+  assert.notEqual(await stored(), before);
 });
 
 test('every setting and the stats survive export, erase and import', async ({ page }) => {
@@ -358,6 +400,7 @@ test('every setting and the stats survive export, erase and import', async ({ pa
   await closeSettings(page);
   await openSettings(page);
   await page.locator('#erase').click();
+  await page.locator('#confirm-yes').click();
   await page.getByText('Your data was erased from this device.').waitFor();
   assert.notDeepEqual(await read(), chosen);
   await page.fill('#import-text', decodeURIComponent(href.split(',')[1]));
@@ -433,6 +476,7 @@ test('export and import round trip, and a bad file changes nothing', async ({ pa
   assert.equal(await page.locator('#frozen').isChecked(), true);
   // Erase puts everything back.
   await page.locator('#erase').click();
+  await page.locator('#confirm-yes').click();
   await page.getByText('Your data was erased from this device.').waitFor();
   assert.equal(await page.locator('#frozen').isChecked(), false);
 });
@@ -462,6 +506,7 @@ test('export, wipe, then import brings everything back', async ({ page }) => {
   const href = await page.locator('#download').getAttribute('href');
   const exported = decodeURIComponent(href.split(',')[1]);
   await page.locator('#erase').click();
+  await page.locator('#confirm-yes').click();
   await page.getByText('Your data was erased from this device.').waitFor();
   assert.equal(await page.locator('#frozen').isChecked(), false);
   assert.equal(await page.locator('#ts-music').isChecked(), true);
@@ -531,6 +576,7 @@ test('importing a backup with another language updates the Settings page live wi
 
   // Erasing also restores the browser default language immediately without reloading.
   await page.locator('#erase').click();
+  await page.locator('#confirm-yes').click();
   await page.waitForFunction(() => document.documentElement.lang === 'en');
   assert.match(await page.locator('#data-feedback').textContent(), /Your data was erased from this device\./);
   assert.equal(await page.locator('#data h3').textContent(), 'Your data');
@@ -556,6 +602,7 @@ test('erasing data clears Feedback notes and unmounts the hidden puzzle in memor
 
   await openSettings(page);
   await page.locator('#erase').click();
+  await page.locator('#confirm-yes').click();
   await page.getByText('Your data was erased from this device.').waitFor();
 
   const keysAfterErase = await page.evaluate(() =>

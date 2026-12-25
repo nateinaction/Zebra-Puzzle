@@ -84,6 +84,7 @@ action-hide = Hide
 action-restore = Show
 action-clear = Clear
 action-close = Close
+action-cancel = Cancel
 new-puzzle = New puzzle
 try-again = Try again
 clues-heading = Clues
@@ -279,6 +280,9 @@ data-tips-reset-done = The tips will show again.
 data-stats-note = Removes every count and time, including the ones you have switched off. Your settings and tile sets stay.
 data-stats-clear = Clear my stats
 data-stats-cleared = Your stats were cleared.
+confirm-stats-title = Clear your stats?
+confirm-erase-title = Erase all your data?
+confirm-note = This cannot be undone. If you might want it back, download your data first.
 data-erase-note = This removes everything stored in this browser. It cannot reach files you exported or copies held elsewhere.
 
 feedback-open = Feedback

@@ -98,6 +98,7 @@ action-hide = Ocultar
 action-restore = Mostrar
 action-clear = Limpar
 action-close = Fechar
+action-cancel = Cancelar
 new-puzzle = Novo quebra-cabeça
 try-again = Tentar de novo
 clues-heading = Pistas
@@ -293,6 +294,9 @@ data-tips-reset-done = As dicas serão mostradas de novo.
 data-stats-note = Remove todas as contagens e todos os tempos, também os que você desligou. Suas configurações e seus conjuntos de peças continuam.
 data-stats-clear = Apagar minhas estatísticas
 data-stats-cleared = Suas estatísticas foram apagadas.
+confirm-stats-title = Apagar suas estatísticas?
+confirm-erase-title = Apagar todos os seus dados?
+confirm-note = Isto não pode ser desfeito. Se você talvez queira tudo de volta, baixe seus dados antes.
 data-erase-note = Isto remove tudo o que está guardado neste navegador. Não alcança os arquivos que você exportou nem as cópias guardadas em outro lugar.
 
 feedback-open = Feedback

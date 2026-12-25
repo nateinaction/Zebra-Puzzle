@@ -201,6 +201,15 @@ const scenarios = [
     },
   })),
   {
+    name: 'phone-confirm', viewport: phone, scheme: 'light', query: '', ready: 'h2',
+    steps: async (page) => {
+      await page.locator('#menu-button').click();
+      await page.locator('#menu-settings').click();
+      await page.locator('#erase').click();
+      await page.waitForFunction(() => document.activeElement?.id === 'confirm-cancel');
+    },
+  },
+  {
     name: 'desktop-settings-dark', viewport: desktop, scheme: 'dark', query: '', ready: 'h2',
     steps: async (page) => {
       await page.locator('#menu-button').click();
