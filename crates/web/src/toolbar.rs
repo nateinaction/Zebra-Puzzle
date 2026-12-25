@@ -12,7 +12,8 @@ use crate::feedback::FeedbackButton;
 use crate::i18n::{html_lang, I18n};
 use crate::ui::{bool_attr, boxed_ev, boxed_fn, say_text};
 
-/// The menu items on show, in order. Stats is there only while stats are kept.
+/// The menu items on show, in order. Stats is there only while something
+/// is being counted.
 #[must_use]
 pub fn menu_items(stats: bool) -> Vec<&'static str> {
     [
@@ -182,7 +183,7 @@ pub fn TopBar(
                             .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
                             .map(|e| e.id())
                             .unwrap_or_default();
-                        let items = menu_items(data.with_untracked(|d| d.stats.enabled));
+                        let items = menu_items(data.with_untracked(PlayerData::counts_anything));
                         if let Some(target) = step_menu_item(&items, &current, &key) {
                             ev.prevent_default();
                             focus_id(target);
@@ -204,7 +205,7 @@ pub fn TopBar(
                     ]
                     .into_iter()
                     .filter(|&(id, _, _)| {
-                        id != dom_ids::MENU_STATS || data.with_untracked(|d| d.stats.enabled)
+                        id != dom_ids::MENU_STATS || data.with_untracked(PlayerData::counts_anything)
                     })
                     .map(|(id, target, msg)| {
                         view! {

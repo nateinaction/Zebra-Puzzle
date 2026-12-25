@@ -325,6 +325,27 @@ impl PlayerData {
     pub const fn is_timing(&self) -> bool {
         self.stats.enabled && self.times.enabled
     }
+
+    /// Whether anything is being counted, and so whether there are stats to show.
+    #[must_use]
+    pub const fn counts_anything(&self) -> bool {
+        self.counts_results() || self.counts_wrong_moves() || self.is_timing()
+    }
+
+    /// The same data with every count gone, the ones not on show included. What
+    /// is counted from now on, and every other setting, stays as chosen.
+    #[must_use]
+    pub fn without_stats(&self) -> Self {
+        Self {
+            totals: Totals::default(),
+            times: Times {
+                enabled: self.times.enabled,
+                by_kind: BTreeMap::new(),
+            },
+            details: Details::default(),
+            ..self.clone()
+        }
+    }
 }
 
 impl Default for PlayerData {
@@ -1011,6 +1032,7 @@ mod tests {
             };
             data.times.enabled = bits & 8 != 0;
             let on = |bit: u8| bits & 1 != 0 && bits & bit != 0;
+            assert_eq!(data.counts_anything(), on(2 | 4 | 8), "anything {bits}");
             let after = finish(&data, unaided, 0, 70);
             assert_eq!(!after.totals.by_kind.is_empty(), on(2), "results {bits}");
             assert_eq!(!after.times.by_kind.is_empty(), on(8), "times {bits}");
@@ -1024,6 +1046,22 @@ mod tests {
             assert_eq!(from_json(&to_json(&after).expect("json")), Ok(after));
         }
         assert!(!json().contains("stats"));
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn clearing_the_stats_leaves_every_choice_alone() {
+        let mut chosen = PlayerData::default();
+        chosen.settings.volume = 25;
+        chosen.stats.wrong_moves = false;
+        chosen.times.enabled = true;
+        chosen.tips.dismissed.push("first-board".into());
+        chosen.difficulty.open_by_size.insert("4x5".into(), 4);
+        chosen.difficulty.frozen = true;
+        let played = finish(&chosen, GameResult::Win { unaided: true }, 0, 60);
+        assert_ne!(played, chosen);
+        assert_eq!(played.without_stats(), chosen);
+        assert_eq!(chosen.without_stats(), chosen);
     }
 
     #[test]

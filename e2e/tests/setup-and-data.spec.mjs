@@ -297,6 +297,45 @@ test('the statistics settings leave out single counts, or all of them and the pa
   assert.equal(await stat(page, '#stats-overall', 'losses'), '1');
 });
 
+test('with every count off the stats page leaves the menu, and the switches stay', async ({ page }) => {
+  await openFreshSettings(page);
+  const inMenu = async () => {
+    await page.locator('#menu-button').click();
+    await page.locator('#menu').waitFor();
+    const there = (await page.locator('#menu-stats').count()) === 1;
+    await page.keyboard.press('Escape');
+    await page.locator('#menu').waitFor({ state: 'detached' });
+    return there;
+  };
+  await page.locator('#results-toggle').uncheck();
+  assert.equal(await inMenu(), true);
+  await page.locator('#wrong-toggle').uncheck();
+  assert.equal(await inMenu(), false);
+  assert.equal(await page.locator('#stats-toggle').isChecked(), true);
+  await page.locator('#timer-toggle').check();
+  assert.equal(await inMenu(), true);
+});
+
+test('clearing the stats keeps every setting', async ({ page }) => {
+  await loseAndRead(page);
+  await openSettings(page);
+  await page.locator('#ts-music').uncheck();
+  await page.locator('#theme').selectOption('dark');
+  // Counts that are switched off are cleared too.
+  await page.locator('#results-toggle').uncheck();
+  await page.getByRole('button', { name: 'Clear my stats' }).click();
+  await page.getByText('Your stats were cleared.').waitFor();
+  assert.equal(await page.locator('#ts-music').isChecked(), false);
+  assert.equal(await page.locator('#theme').inputValue(), 'dark');
+  assert.equal(await page.locator('#results-toggle').isChecked(), false);
+  await page.locator('#results-toggle').check();
+  await closeSettings(page);
+  // The puzzle behind the settings is still there, and is not counted again.
+  assert.equal(await page.locator('.status-lost').count(), 1);
+  await openStats(page);
+  await page.locator('#stats-empty').waitFor();
+});
+
 test('every setting and the stats survive export, erase and import', async ({ page }) => {
   await loseAndRead(page);
   await openSettings(page);

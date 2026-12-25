@@ -1,4 +1,4 @@
-//! "Your data", the last part of the settings page: export, import, tips and
+//! "Your data", the last part of the settings page: export, import, tips, stats and
 //! erase. Written plainly: the data is only on this device.
 
 use leptos::prelude::*;
@@ -75,7 +75,7 @@ pub fn DataPanel(
     let import_text = RwSignal::new(String::new());
     let pending = RwSignal::new(None::<PlayerData>);
     let feedback = RwSignal::new(String::new());
-    // Tips and erase answer beside their own buttons, not under the import box.
+    // Tips, stats and erase answer beside their own buttons, not under the import box.
     let done = RwSignal::new(String::new());
 
     let on_preview = move |_| {
@@ -115,6 +115,10 @@ pub fn DataPanel(
         next.tips.dismissed.clear();
         commit(data, notice, next);
         done.set(say("data-tips-reset-done", &[]));
+    };
+    let on_clear_stats = move |_| {
+        commit(data, notice, data.with_untracked(PlayerData::without_stats));
+        done.set(say("data-stats-cleared", &[]));
     };
     let handle_erase = move |_| {
         let result = erase();
@@ -163,6 +167,13 @@ pub fn DataPanel(
                     <p class="help">{say_text(i18n, "data-tips-note")}</p>
                 </div>
                 <button type="button" id="tips-reset" on:click=boxed_ev(Box::new(on_reset_tips))>{say_text(i18n, "data-tips-reset")}</button>
+            </div>
+            <div class="set-row">
+                <div>
+                    <h4>{say_text(i18n, "settings-stats")}</h4>
+                    <p class="help">{say_text(i18n, "data-stats-note")}</p>
+                </div>
+                <button type="button" id="stats-clear" class="danger" on:click=boxed_ev(Box::new(on_clear_stats))>{say_text(i18n, "data-stats-clear")}</button>
             </div>
             <div class="set-row">
                 <div>
