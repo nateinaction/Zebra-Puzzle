@@ -52,7 +52,7 @@ printf '%-22s %10s %10s %10s\n' file raw gzip budget
 for file in zebra-web_bg.wasm zebra-web.js style.css; do
   asset_path=$(resolve_asset "${file}")
   raw=$(wc -c < "${asset_path}" | tr -d ' ')
-  gz=$(gzip -9 -c "${asset_path}" | wc -c | tr -d ' ')
+  gz=$(gzip -9 -n -c "${asset_path}" | wc -c | tr -d ' ')
   limit=$(grep -v '^#' "${budget_file}" | awk -v f="${file}" '$1 == f { print $2 }')
   limit="${limit:-0}"
   mark=""
