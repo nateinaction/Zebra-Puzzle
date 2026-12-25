@@ -59,7 +59,8 @@ mod schema_validation {
     use serde_json::{Map, Number, Value};
     use zebra_core::play::Failure;
     use zebra_data::{
-        record, record_time, to_json, GameResult, Lang, PlayerData, FORMAT, SECTION_VERSION,
+        record, record_details, record_time, to_json, GameResult, Lang, PlayerData, FORMAT,
+        SECTION_VERSION,
     };
 
     use super::golden_files;
@@ -250,13 +251,17 @@ mod schema_validation {
             }
             return;
         }
-        if let Some(expected_type) = schema.get("type").and_then(Value::as_str) {
-            if !matches_type(instance, expected_type) {
-                errors.push(format!(
-                    "{path}: expected type `{expected_type}`, got {instance}"
-                ));
-                return;
-            }
+        // One type, or a list of the types allowed.
+        let expected_types: Vec<&str> = match schema.get("type") {
+            Some(Value::Array(types)) => types.iter().filter_map(Value::as_str).collect(),
+            Some(single) => single.as_str().into_iter().collect(),
+            None => Vec::new(),
+        };
+        if !expected_types.is_empty() && !expected_types.iter().any(|t| matches_type(instance, t)) {
+            errors.push(format!(
+                "{path}: expected type {expected_types:?}, got {instance}"
+            ));
+            return;
         }
         if let Some(expected) = schema.get("const") {
             if instance != expected {
@@ -324,6 +329,16 @@ mod schema_validation {
         populated.tips.dismissed.push("first-board".to_string());
         populated.times.enabled = true;
         populated = record_time(&populated, 4, 5, 2, Failure::WarningOnly, 123).expect("time");
+        populated = record_details(
+            &populated,
+            4,
+            5,
+            Failure::WarningOnly,
+            GameResult::Win { unaided: true },
+            0,
+            Some(123),
+        )
+        .expect("details");
 
         let populated_json = to_json(&populated).expect("populated export");
         let populated_val: Value = serde_json::from_str(&populated_json).expect("valid JSON");
@@ -351,6 +366,7 @@ mod schema_validation {
             "totals",
             "tips",
             "times",
+            "details",
         ] {
             let ptr = format!("/properties/sections/properties/{section}/properties/version/const");
             assert_eq!(

@@ -326,18 +326,22 @@ export async function playSolution(page, rows, failure) {
   }
 }
 
-// "Your data" is a page of its own, reached through the hamburger menu; Back returns.
-export async function openDataPage(page) {
+// The stats page is reached through the hamburger menu; Back returns.
+export async function openStats(page) {
   await page.locator('#menu-button').click();
-  await page.locator('#menu-data').click();
-  await page.locator('#screen-back').waitFor();
+  await page.locator('#menu-stats').click();
+  await page.locator('#stats').waitFor();
   await page.waitForFunction(() => document.activeElement?.id === 'screen-back');
 }
 
-export async function openData(page) {
+// One figure off the stats page: `stat(page, '#stats-overall', 'wins')`.
+export const stat = (page, within, name) => page.locator(`${within} [data-stat=stats-${name}] dd`).textContent();
+
+// "Your data" and the tile sets are parts of the settings page.
+export async function openFreshSettings(page) {
   await page.goto('/');
   await page.getByRole('heading', { name: 'New puzzle' }).waitFor();
-  await openDataPage(page);
+  await openSettings(page);
 }
 
 // Drags a finger over the clues with real touch input, so the browser decides

@@ -10,14 +10,15 @@ use zebra_data::{from_json, to_json, DataError, PlayerData};
 const KEY: &str = "zebra.player";
 /// Progress in the puzzle being played, kept under three keys as
 /// `<puzzle>|<text>`: which clues are marked as used, the moves made (with an
-/// optional leading `!` when a warning has been shown), and elapsed seconds
-/// while the timer is on. Only the latest puzzle is kept, so none grows.
+/// optional leading `!` when a warning has been shown), and elapsed
+/// seconds. Only the latest puzzle is kept, so none grows.
 const MARKS: &str = "zebra.marks";
 pub(crate) const MOVES: &str = "zebra.moves";
 const TIME: &str = "zebra.time";
 /// Prefix inside `zebra.moves` marking that a warning was shown during this
-/// puzzle. Kept inside `zebra.moves` so it stays atomic with saved moves and
-/// is cleared together with them on erase or replay failure.
+/// puzzle, followed by how many when there was more than one. Kept inside
+/// `zebra.moves` so it stays atomic with saved moves and is cleared together
+/// with them on erase or replay failure.
 const WARNED_PREFIX: char = '!';
 /// The notes typed into the feedback form, kept as plain text.
 const FEEDBACK: &str = "zebra.feedback";
@@ -55,34 +56,39 @@ fn parse_entry<'a>(entry: &'a str, puzzle: &str) -> Option<&'a str> {
     (id == puzzle).then_some(rest)
 }
 
-/// Splits a `zebra.moves` payload into `(warned, steps)`.
+/// Splits a `zebra.moves` payload into `(warnings, steps)`. A step starts with a
+/// letter, so digits after the prefix can only be the count. A count that makes
+/// no sense still means there was a warning.
 #[must_use]
-pub fn decode_moves_payload(payload: &str) -> (bool, &str) {
-    payload
-        .strip_prefix(WARNED_PREFIX)
-        .map_or((false, payload), |steps| (true, steps))
+pub fn decode_moves_payload(payload: &str) -> (u32, &str) {
+    let Some(rest) = payload.strip_prefix(WARNED_PREFIX) else {
+        return (0, payload);
+    };
+    let steps = rest.trim_start_matches(|c: char| c.is_ascii_digit());
+    let count = rest.strip_suffix(steps).unwrap_or_default();
+    (count.parse().unwrap_or(1).max(1), steps)
 }
 
-/// Formats a `zebra.moves` payload from `warned` and `steps`.
+/// Formats a `zebra.moves` payload from the number of warnings and `steps`.
 #[must_use]
-pub fn encode_moves_payload(warned: bool, steps: &str) -> String {
-    if warned {
-        format!("{WARNED_PREFIX}{steps}")
-    } else {
-        steps.to_string()
+pub fn encode_moves_payload(warnings: u32, steps: &str) -> String {
+    match warnings {
+        0 => steps.to_string(),
+        1 => format!("{WARNED_PREFIX}{steps}"),
+        many => format!("{WARNED_PREFIX}{many}{steps}"),
     }
 }
 
-/// Parses a `zebra.moves` storage entry for `puzzle` into `(warned, steps)`.
+/// Parses a `zebra.moves` storage entry for `puzzle` into `(warnings, steps)`.
 #[must_use]
-pub fn parse_moves<'a>(entry: &'a str, puzzle: &str) -> Option<(bool, &'a str)> {
+pub fn parse_moves<'a>(entry: &'a str, puzzle: &str) -> Option<(u32, &'a str)> {
     parse_entry(entry, puzzle).map(decode_moves_payload)
 }
 
 /// Formats a `zebra.moves` storage entry for `puzzle`.
 #[must_use]
-pub fn format_moves(puzzle: &str, warned: bool, steps: &str) -> String {
-    format!("{puzzle}|{}", encode_moves_payload(warned, steps))
+pub fn format_moves(puzzle: &str, warnings: u32, steps: &str) -> String {
+    format!("{puzzle}|{}", encode_moves_payload(warnings, steps))
 }
 
 /// Parses a `zebra.marks` storage entry for `puzzle`, returning `None` if it
@@ -260,17 +266,6 @@ pub fn clear_progress(puzzle: &str) {
     }
 }
 
-/// Removes the saved seconds, as when the timer is turned off. A refusal leaves
-/// one small number behind that the next timed puzzle replaces, so it is only
-/// logged.
-pub fn forget_time() {
-    if let Some(store) = storage() {
-        if let Err(e) = store.remove_item(TIME) {
-            tracing::warn!(error = ?e, "could not remove the saved time");
-        }
-    }
-}
-
 /// The saved feedback notes, or empty when there are none or storage is blocked.
 #[must_use]
 pub fn load_feedback() -> String {
@@ -393,32 +388,34 @@ mod tests {
     };
 
     #[test]
-    fn moves_payload_round_trips_warned_flag_and_scopes_by_puzzle_id() {
+    fn moves_payload_round_trips_the_warning_count_and_scopes_by_puzzle_id() {
         let id = "3x4/1/warning/v1/00";
         let other = "3x4/1/loss/v1/00";
 
-        let unaided = format_moves(id, false, "H001K000");
+        let unaided = format_moves(id, 0, "H001K000");
         assert_eq!(unaided, format!("{id}|H001K000"));
-        assert_eq!(parse_moves(&unaided, id), Some((false, "H001K000")));
+        assert_eq!(parse_moves(&unaided, id), Some((0, "H001K000")));
         assert_eq!(parse_moves(&unaided, other), None);
 
-        let warned_with_steps = format_moves(id, true, "H001");
+        let warned_with_steps = format_moves(id, 1, "H001");
         assert_eq!(warned_with_steps, format!("{id}|!H001"));
-        assert_eq!(parse_moves(&warned_with_steps, id), Some((true, "H001")));
+        assert_eq!(parse_moves(&warned_with_steps, id), Some((1, "H001")));
         assert_eq!(parse_moves(&warned_with_steps, other), None);
 
-        let warned_empty = format_moves(id, true, "");
+        let warned_empty = format_moves(id, 1, "");
         assert_eq!(warned_empty, format!("{id}|!"));
-        assert_eq!(parse_moves(&warned_empty, id), Some((true, "")));
+        assert_eq!(parse_moves(&warned_empty, id), Some((1, "")));
 
-        assert_eq!(
-            decode_moves_payload(&encode_moves_payload(true, "C012")),
-            (true, "C012")
-        );
-        assert_eq!(
-            decode_moves_payload(&encode_moves_payload(false, "C012")),
-            (false, "C012")
-        );
+        for warnings in [0, 1, 2, 37, u32::MAX] {
+            assert_eq!(
+                decode_moves_payload(&encode_moves_payload(warnings, "C012")),
+                (warnings, "C012")
+            );
+        }
+        // A damaged count never turns an aided win into an unaided one.
+        for damaged in ["!0C012", "!99999999999C012"] {
+            assert_eq!(decode_moves_payload(damaged), (1, "C012"));
+        }
     }
 
     #[test]

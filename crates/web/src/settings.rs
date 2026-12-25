@@ -1,16 +1,19 @@
-//! The settings page: language, theme, sound, how clues are shown and the timer.
+//! The settings page: language, theme, how clues are shown, sound, the timer, the
+//! starting difficulty, tile sets and, last, the player's data.
 
 use leptos::prelude::*;
 use zebra_core::language::Language;
 use zebra_data::{ClueView, PlayerData, Theme};
 use zebra_text::Arg;
 
+use crate::data_panel::DataPanel;
 use crate::dom_ids;
 use crate::i18n::{lang_setting, I18n};
 use crate::sound::{self, Cue};
 use crate::storage::{commit, Notice};
+use crate::tile_picker::TilePicker;
 use crate::toolbar::{theme_attr, Screen};
-use crate::ui::{bool_attr, boxed_ev, boxed_fn, say_text, BackButton};
+use crate::ui::{bool_attr, boxed_ev, boxed_fn, say_text, PageHeader};
 
 /// The settings page.
 #[component]
@@ -31,6 +34,8 @@ pub fn SettingsScreen(
     notice: RwSignal<Option<Notice>>,
     /// The screen being shown, so Back can return to the puzzle.
     screen: RwSignal<Screen>,
+    /// Called after the data is erased, so the shell can drop what it holds.
+    on_erase: Callback<()>,
 ) -> impl IntoView {
     let choose_language = move |language: Language| {
         let mut next = data.get_untracked();
@@ -87,6 +92,11 @@ pub fn SettingsScreen(
         next.times.enabled = event_target_checked(&ev);
         commit(data, notice, next);
     };
+    let toggle_frozen = move |ev| {
+        let mut next = data.get_untracked();
+        next.difficulty.frozen = event_target_checked(&ev);
+        commit(data, notice, next);
+    };
     let choose_clue_view = move |view: ClueView| {
         let mut next = data.get_untracked();
         next.settings.clue_view = view;
@@ -136,32 +146,36 @@ pub fn SettingsScreen(
     })
     .collect_view();
     view! {
-        <main class="settings">
-            <h2>{say_text(i18n, "settings-title")}</h2>
-            <BackButton i18n screen />
-            <fieldset>
-                <legend>{say_text(i18n, "language-label")}</legend>
-                <label for="lang" class="visually-hidden">{say_text(i18n, "language-label")}</label>
-                <select id="lang" on:change=boxed_ev(Box::new(choose_language_from_menu)) prop:value=boxed_fn(Box::new(move || i18n.language().tag()))>
-                    {language_options}
-                </select>
-            </fieldset>
-            <fieldset>
-                <legend>{say_text(i18n, "theme-label")}</legend>
-                <label for="theme" class="visually-hidden">{say_text(i18n, "theme-label")}</label>
-                <select id="theme" on:change=boxed_ev(Box::new(choose_theme)) prop:value=boxed_fn(Box::new(current_theme))>
-                    {theme_options}
-                </select>
-            </fieldset>
-            <fieldset>
-                <legend>{say_text(i18n, "sound-label")}</legend>
-                <p>
+        <main class="page settings">
+            <PageHeader i18n screen name="settings-title" />
+            <section class="card" aria-labelledby="settings-appearance">
+                <h3 id="settings-appearance">{say_text(i18n, "settings-appearance")}</h3>
+                <div class="set-row">
+                    <label for="lang">{say_text(i18n, "language-label")}</label>
+                    <select id="lang" on:change=boxed_ev(Box::new(choose_language_from_menu)) prop:value=boxed_fn(Box::new(move || i18n.language().tag()))>
+                        {language_options}
+                    </select>
+                </div>
+                <div class="set-row">
+                    <label for="theme">{say_text(i18n, "theme-label")}</label>
+                    <select id="theme" on:change=boxed_ev(Box::new(choose_theme)) prop:value=boxed_fn(Box::new(current_theme))>
+                        {theme_options}
+                    </select>
+                </div>
+                <div class="set-row">
+                    <span id="clue-view-label">{say_text(i18n, "clue-view-label")}</span>
+                    <div class="segments" role="group" aria-labelledby="clue-view-label">{clue_view_buttons}</div>
+                </div>
+            </section>
+            <section class="card" aria-labelledby="settings-play">
+                <h3 id="settings-play">{say_text(i18n, "settings-play")}</h3>
+                <div class="set-row">
+                    <label for="sound-toggle">{say_text(i18n, "sound-label")}</label>
                     <input type="checkbox" id="sound-toggle" role="switch"
                         prop:checked=boxed_fn(Box::new(move || data.with(|d| d.settings.sound_on)))
                         on:change=boxed_ev(Box::new(toggle_sound)) />
-                    <label for="sound-toggle">{say_text(i18n, "sound-label")}</label>
-                </p>
-                <p class="volume-row">
+                </div>
+                <div class="set-row volume-row">
                     <label for="volume">{say_text(i18n, "volume-label")}</label>
                     <input type="range" id="volume" min="0" max="100" step="5"
                         prop:value=boxed_fn(Box::new(move || volume_display.get().to_string()))
@@ -169,22 +183,31 @@ pub fn SettingsScreen(
                         on:input=boxed_ev(Box::new(preview_volume))
                         on:change=boxed_ev(Box::new(set_volume)) />
                     <output for="volume" id=dom_ids::VOLUME_VALUE class="volume-value">{boxed_fn(Box::new(volume_text))}</output>
-                </p>
-            </fieldset>
-            <fieldset>
-                <legend>{say_text(i18n, "clue-view-label")}</legend>
-                {clue_view_buttons}
-            </fieldset>
-            <fieldset>
-                <legend>{say_text(i18n, "timer-label")}</legend>
-                <p>
+                </div>
+                <div class="set-row">
+                    <div>
+                        <label for="timer-toggle">{say_text(i18n, "timer-toggle")}</label>
+                        <p class="help" id="timer-help">{say_text(i18n, "timer-help")}</p>
+                    </div>
                     <input type="checkbox" id="timer-toggle" role="switch" aria-describedby="timer-help"
                         prop:checked=boxed_fn(Box::new(move || data.with(|d| d.times.enabled)))
                         on:change=boxed_ev(Box::new(toggle_timer)) />
-                    <label for="timer-toggle">{say_text(i18n, "timer-toggle")}</label>
-                </p>
-                <p class="help" id="timer-help">{say_text(i18n, "timer-help")}</p>
-            </fieldset>
+                </div>
+                <div class="set-row">
+                    <div>
+                        <label for="frozen">{say_text(i18n, "data-frozen")}</label>
+                        <p class="help" id="frozen-help">{say_text(i18n, "data-frozen-help")}</p>
+                    </div>
+                    <input type="checkbox" id="frozen" role="switch" aria-describedby="frozen-help"
+                        prop:checked=boxed_fn(Box::new(move || data.with(|d| d.difficulty.frozen)))
+                        on:change=boxed_ev(Box::new(toggle_frozen)) />
+                </div>
+            </section>
+            <section class="card" aria-labelledby="settings-tilesets">
+                <h3 id="settings-tilesets">{say_text(i18n, "data-tilesets")}</h3>
+                <TilePicker i18n data notice />
+            </section>
+            <DataPanel i18n data notice on_erase />
         </main>
     }
 }

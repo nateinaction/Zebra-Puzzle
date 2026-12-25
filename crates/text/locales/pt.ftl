@@ -174,33 +174,21 @@ setup-error-internal = Algo deu errado ao criar o quebra-cabeça. Tente outras c
 
 data-heading = Seus dados
 data-local-only = Seus dados ficam guardados só neste dispositivo, no seu navegador. Nada é enviado para lugar nenhum. Limpar os dados do navegador os apaga.
-data-totals = Totais
-data-totals-empty = Ainda não há quebra-cabeças concluídos. Os abandonados não contam.
-data-totals-row =
-    { $kind }: { $wins ->
-        [1] { $wins } ganho
-       *[other] { $wins } ganhos
-    }, { $losses ->
-        [1] { $losses } perdido
-       *[other] { $losses } perdidos
-    }
-data-times = Tempo de jogo
-data-times-empty = Nenhum quebra-cabeça cronometrado foi resolvido ainda.
-data-times-note = Cada linha começa com o tamanho do tabuleiro, o número de pistas abertas e o que acontece com uma jogada errada.
-data-times-row =
-    { $kind }: média { $average }, { $count ->
-        [1] { $count } resolvido
-       *[other] { $count } resolvidos
-    }, total { $total }
-data-difficulty = Dificuldade inicial
 data-frozen = Manter como está o meu número inicial de pistas abertas
+data-frozen-help = Quando isto está desligado, o número muda sozinho: desce depois de uma vitória sem jogadas erradas e sobe depois de uma derrota.
 data-tilesets = Conjuntos de peças
 data-tilesets-all = Selecionar tudo
 data-tilesets-none = Limpar tudo
 tileset-shapes = Formas coloridas
+tileset-help = Cada categoria de um tabuleiro vem de um dos conjuntos que você liga.
+tileset-count = { $on } de { $total } ligados
+tileset-group-creatures = Animais e criaturas
+tileset-group-food = Comida e bebida
+tileset-group-nature = Natureza e estações
+tileset-group-things = Pessoas e coisas
 data-export = Exportar
 data-export-download = Baixar seus dados
-data-export-note = Um arquivo com cada seção e a sua versão.
+data-export-note = Tudo desta página, com suas estatísticas, em um arquivo.
 data-import = Importar
 data-import-label = Cole aqui um arquivo exportado
 data-import-preview = Pré-visualização
@@ -227,6 +215,7 @@ data-error-malformed = Este não é um arquivo de dados válido: { $detail }
 data-error-format = Este arquivo não é um arquivo de dados do Quebra-cabeça da zebra.
 data-error-version = Este arquivo tem uma versão mais nova ou desconhecida da seção { $section }.
 data-error-invalid = Este arquivo tem um valor não permitido: { $detail }
+data-erase-heading = Apagar
 data-erase = Apagar todos os meus dados
 data-erased = Seus dados foram apagados deste dispositivo. Os arquivos que você exportou e as cópias de outras pessoas não são afetados.
 data-notice-unavailable = Seu navegador não deixa esta página guardar dados, então suas configurações e totais não serão mantidos.
@@ -237,6 +226,8 @@ setup-error-tiles = Ative mais conjuntos de peças: este tabuleiro precisa de { 
 menu-label = Menu
 menu-settings = Configurações
 settings-title = Configurações
+settings-appearance = Aparência
+settings-play = Enquanto você joga
 theme-label = Tema
 theme-system = Igual ao meu dispositivo
 theme-light = Claro
@@ -247,8 +238,8 @@ sound-label = Som
 volume-label = Volume
 volume-percent = { $percent }%
 timer-label = Cronômetro
-timer-toggle = Cronometrar meus quebra-cabeças
-timer-help = Mostra há quanto tempo você está jogando e guarda sua média para cada espécie de quebra-cabeça: tamanho do tabuleiro, pistas abertas e o que acontece com uma jogada errada. Um quebra-cabeça já começado não é cronometrado. Desligar o cronômetro esconde seus tempos; apagar seus dados os remove.
+timer-toggle = Mostrar o cronômetro
+timer-help = Mostra há quanto tempo você está jogando e, depois de uma vitória, sua média para essa espécie de quebra-cabeça. Seus tempos são guardados para a página de estatísticas de qualquer forma.
 timer-value = Tempo: { $time }
 timer-average = Média para esta espécie de quebra-cabeça: { $time }
 
@@ -294,6 +285,8 @@ teach-failure-example = Um aviso recusa a jogada e aponta a pista que ela viola;
 note-first-board = Dica: toque numa peça para escolhê-la ou ocultá-la. Os botões ? explicam cada parte.
 note-first-warning = Um aviso significa que essa jogada violaria uma pista, e a pista fica marcada abaixo. Nada foi alterado.
 note-dismiss = Entendi
+data-tips = Dicas
+data-tips-note = Mostre de novo as dicas que você fechou.
 data-tips-reset = Mostrar as dicas de novo
 data-tips-reset-done = As dicas serão mostradas de novo.
 data-erase-note = Isto remove tudo o que está guardado neste navegador. Não alcança os arquivos que você exportou nem as cópias guardadas em outro lugar.
@@ -310,3 +303,23 @@ feedback-diag-copy = Copiar resumo de diagnóstico
 feedback-diag-download = Baixar resumo
 feedback-diag-copied = Resumo de diagnóstico copiado.
 feedback-diag-copy-failed = Não foi possível copiar automaticamente. Selecione o texto acima e copie manualmente.
+
+stats-title = Estatísticas
+stats-overall = Todos os quebra-cabeças
+stats-by-kind = Por espécie de quebra-cabeça
+stats-size = Tabuleiro { $categories }×{ $positions }
+stats-time = Tempo jogado
+stats-played = Quebra-cabeças jogados
+stats-wins = Vitórias
+stats-losses = Derrotas
+stats-win-rate = Taxa de vitórias
+stats-wrong = Jogadas erradas
+stats-flawless = Vitórias sem erros
+stats-best = Melhor tempo
+stats-average = Tempo médio
+stats-total = Tempo total
+stats-none = Nenhum ainda
+stats-unchecked = Não verificado
+stats-empty = Ainda não há quebra-cabeças terminados. Resolva um e ele aparecerá aqui.
+stats-note = Só contam os quebra-cabeças terminados. Um que você deixa pela metade não soma nada.
+stats-times-note = O melhor tempo e a média são dos quebra-cabeças resolvidos. O tempo jogado conta também os perdidos.

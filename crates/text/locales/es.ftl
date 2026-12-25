@@ -172,33 +172,21 @@ setup-error-internal = Algo salió mal al crear el rompecabezas. Prueba con otro
 
 data-heading = Tus datos
 data-local-only = Tus datos se guardan solo en este dispositivo, en tu navegador. No se envía nada a ningún sitio. Borrar los datos del navegador los elimina.
-data-totals = Totales
-data-totals-empty = Aún no hay rompecabezas terminados. Los abandonados no cuentan.
-data-totals-row =
-    { $kind }: { $wins ->
-        [one] { $wins } ganado
-       *[other] { $wins } ganados
-    }, { $losses ->
-        [one] { $losses } perdido
-       *[other] { $losses } perdidos
-    }
-data-times = Tiempo de juego
-data-times-empty = Aún no has resuelto rompecabezas con cronómetro.
-data-times-note = Cada línea empieza con el tamaño del tablero, el número de pistas abiertas y qué pasa con una jugada incorrecta.
-data-times-row =
-    { $kind }: promedio { $average }, { $count ->
-        [one] { $count } resuelto
-       *[other] { $count } resueltos
-    }, total { $total }
-data-difficulty = Dificultad inicial
 data-frozen = Mantener mi número inicial de pistas abiertas como está
+data-frozen-help = Si está apagado, el número cambia solo: baja tras una victoria sin movimientos incorrectos y sube tras una derrota.
 data-tilesets = Conjuntos de fichas
 data-tilesets-all = Seleccionar todo
 data-tilesets-none = Quitar todo
 tileset-shapes = Formas de colores
+tileset-help = Cada categoría de un tablero sale de uno de los conjuntos que actives.
+tileset-count = { $on } de { $total } activos
+tileset-group-creatures = Animales y criaturas
+tileset-group-food = Comida y bebida
+tileset-group-nature = Naturaleza y estaciones
+tileset-group-things = Personas y cosas
 data-export = Exportar
 data-export-download = Descargar tus datos
-data-export-note = Un archivo con todas las secciones y su versión.
+data-export-note = Todo lo de esta página, con tus estadísticas, en un archivo.
 data-import = Importar
 data-import-label = Pega aquí un archivo exportado
 data-import-preview = Vista previa
@@ -225,6 +213,7 @@ data-error-malformed = Ese no es un archivo de datos válido: { $detail }
 data-error-format = Ese archivo no es un archivo de datos del Rompecabezas de la cebra.
 data-error-version = Ese archivo tiene una versión más nueva o desconocida de la sección { $section }.
 data-error-invalid = Ese archivo tiene un valor no permitido: { $detail }
+data-erase-heading = Borrar
 data-erase = Borrar todos mis datos
 data-erased = Tus datos se borraron de este dispositivo. Los archivos que exportaste y las copias que tenga otra persona no se ven afectados.
 data-notice-unavailable = Tu navegador no permite que esta página guarde datos, así que tus ajustes y totales no se conservarán.
@@ -235,6 +224,8 @@ setup-error-tiles = Activa más conjuntos de fichas: este tablero necesita { $ne
 menu-label = Menú
 menu-settings = Ajustes
 settings-title = Ajustes
+settings-appearance = Apariencia
+settings-play = Mientras juegas
 theme-label = Tema
 theme-system = Igual que mi dispositivo
 theme-light = Claro
@@ -245,8 +236,8 @@ sound-label = Sonido
 volume-label = Volumen
 volume-percent = { $percent } %
 timer-label = Cronómetro
-timer-toggle = Medir el tiempo de mis rompecabezas
-timer-help = Muestra cuánto tiempo llevas jugando y guarda tu promedio para cada clase de rompecabezas: tamaño del tablero, pistas abiertas y qué pasa con una jugada incorrecta. No se mide un rompecabezas ya empezado. Al apagar el cronómetro se esconden tus tiempos; al borrar tus datos se eliminan.
+timer-toggle = Mostrar el cronómetro
+timer-help = Muestra cuánto tiempo llevas mientras resuelves y, tras una victoria, tu promedio para esa clase de rompecabezas. Tus tiempos se guardan para la página de estadísticas en cualquier caso.
 timer-value = Tiempo: { $time }
 timer-average = Promedio para esta clase de rompecabezas: { $time }
 
@@ -292,6 +283,8 @@ teach-failure-example = Un aviso rechaza el movimiento y señala la pista que ro
 note-first-board = Consejo: toca una ficha para elegirla u ocultarla. Los botones ? explican cada parte.
 note-first-warning = Un aviso significa que ese movimiento rompería una pista, y la pista queda marcada abajo. No se cambió nada.
 note-dismiss = Entendido
+data-tips = Consejos
+data-tips-note = Vuelve a mostrar los consejos que cerraste.
 data-tips-reset = Mostrar los consejos otra vez
 data-tips-reset-done = Los consejos se mostrarán otra vez.
 data-erase-note = Esto elimina todo lo guardado en este navegador. No alcanza los archivos que exportaste ni las copias guardadas en otro sitio.
@@ -308,3 +301,23 @@ feedback-diag-copy = Copiar resumen de diagnóstico
 feedback-diag-download = Descargar resumen
 feedback-diag-copied = Resumen de diagnóstico copiado.
 feedback-diag-copy-failed = No se pudo copiar automáticamente. Selecciona el texto de arriba y cópialo manualmente.
+
+stats-title = Estadísticas
+stats-overall = Todos los rompecabezas
+stats-by-kind = Por clase de rompecabezas
+stats-size = Tablero de { $categories }×{ $positions }
+stats-time = Tiempo jugado
+stats-played = Rompecabezas jugados
+stats-wins = Victorias
+stats-losses = Derrotas
+stats-win-rate = Porcentaje de victorias
+stats-wrong = Movimientos incorrectos
+stats-flawless = Victorias sin fallos
+stats-best = Mejor tiempo
+stats-average = Tiempo promedio
+stats-total = Tiempo total
+stats-none = Aún ninguno
+stats-unchecked = Sin revisar
+stats-empty = Aún no hay rompecabezas terminados. Resuelve uno y aparecerá aquí.
+stats-note = Solo cuentan los rompecabezas terminados. Uno que dejas a medias no suma nada.
+stats-times-note = El mejor tiempo y el promedio son de los rompecabezas resueltos. El tiempo jugado cuenta también los perdidos.

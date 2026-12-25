@@ -26,18 +26,24 @@ it, and nothing in it ever goes into a puzzle's parameters.
 | `tile_sets` | the enabled tile sets | identifiers of built-in sets |
 | `totals` | wins and losses | keys `"<size>/<failure>"` where failure is `warning`, `loss` or `quiet` |
 | `tips` | tips the player dismissed | tip identifiers |
-| `times` (optional) | whether the timer is on, and for each kind of puzzle how many were solved with it and the seconds they took in all | `{ "enabled": true, "by_kind": { "4x5/3/warning": { "solved": 2, "seconds": 500 } } }`; keys `"<size>/<open clues>/<failure>"` |
+| `times` (optional) | whether the timer is shown during play, and for each kind of puzzle how many were timed and solved and the seconds they took in all | `{ "enabled": true, "by_kind": { "4x5/3/warning": { "solved": 2, "seconds": 500 } } }`; keys `"<size>/<open clues>/<failure>"` |
+| `details` (optional) | for each kind of puzzle: warnings met, wins without one, the shortest timed win and the seconds spent on timed losses | `{ "by_kind": { "4x5/warning": { "warnings": 4, "unaided_wins": 1, "best_seconds": 180, "lost_seconds": 0 } } }`; keys as in `totals`; `best_seconds` is `null` when no win was timed; nothing may contradict the wins and losses in `totals` |
 
 ## Rules
 
 - Every section has its own `version`, so a section can change without touching
   the others. Version 1 is the only version so far.
 - Import is strict and all-or-nothing: an unknown field, an unknown version, a
-  missing section (other than `times`), a wrong `format` or an out-of-range value refuses the whole
+  missing section (other than `times` or `details`), a wrong `format` or an out-of-range value refuses the whole
   file, and nothing is changed.
-- `times` was added after the first release. It is written only once the player
-  has turned the timer on, and a file without it means the timer is off and
-  nothing has been timed.
+- `times` was added after the first release. It is written once the
+  player has solved a timed puzzle or turned the timer on. Times are kept whether
+  or not the timer is shown (`enabled`), and a file without the section means the
+  timer is off and nothing has been timed.
+- `details` was added later still. It is written once there is something in it.
+  `warnings` and `unaided_wins` are counted under the `warning` setting only: under
+  `loss` every loss is one wrong move, and `quiet` checks none. Puzzles finished before the section existed
+  are in `totals` but leave nothing here.
 - A file the game wrote must import into any later version of the game. The
   checked-in files in `crates/data/tests/golden/` are real exports of each released
   version, and a test imports every one of them. Add a file there when a new
@@ -58,14 +64,15 @@ write replaces the last) so that a reload does not lose the puzzle in front of
 the player:
 
 - `zebra.marks`: `<puzzle id>|<one 0 or 1 per clue>`, the clues crossed out.
-- `zebra.moves`: `<puzzle id>|[!]<steps>`, with an optional leading `!` when a
-  warning has been shown during the puzzle (so reloading cannot turn an aided
-  win into an unaided win), followed by four-character steps. A move is a kind
+- `zebra.moves`: `<puzzle id>|[![<count>]]<steps>`, with an optional leading `!`
+  when a warning has been shown during the puzzle (so reloading cannot turn an
+  aided win into an unaided win) and the number of warnings after it when there
+  was more than one, followed by four-character steps. A move is a kind
   (`C` choose, `H` hide, `R` restore, `X` clear), then category, position and
   tile in base 36. A clue hidden (`K`) or shown again (`S`) is followed by the
   clue's index as three digits; undo needs these in order with the moves.
-- `zebra.time`: `<puzzle id>|<seconds>`, the time spent so far. It exists only
-  while the timer is on.
+- `zebra.time`: `<puzzle id>|<seconds>`, the time spent so far, kept whether or
+  not the timer is shown.
 
 Two more entries hold local page state:
 

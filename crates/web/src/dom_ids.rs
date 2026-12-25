@@ -8,11 +8,11 @@ pub const MENU: &str = "menu";
 pub const MENU_NEW: &str = "menu-new";
 /// Settings item inside the top-bar navigation menu.
 pub const MENU_SETTINGS: &str = "menu-settings";
-/// Data item inside the top-bar navigation menu.
-pub const MENU_DATA: &str = "menu-data";
+/// Stats item inside the top-bar navigation menu.
+pub const MENU_STATS: &str = "menu-stats";
 /// Help item inside the top-bar navigation menu.
 pub const MENU_HOWTO: &str = "menu-howto";
-/// Back button shown on secondary screens (settings, data, help).
+/// Back button shown on secondary screens (settings, stats, help).
 pub const SCREEN_BACK: &str = "screen-back";
 
 /// Primary action button inside the board tile/cell popover.

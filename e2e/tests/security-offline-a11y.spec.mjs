@@ -5,8 +5,8 @@ import {
   chooseLanguage,
   closeSettings,
   openClueExplanation,
-  openDataPage,
   openSettings,
+  openStats,
   settings,
   solve,
   test,
@@ -33,7 +33,7 @@ test('the page works under its Content Security Policy and talks only to its own
   await chooseLanguage(page, 'Español');
   await openClueExplanation(page);
   await page.goto('/');
-  await openDataPage(page);
+  await openSettings(page);
   assert.deepEqual(await page.evaluate(() => window.__csp), []);
   assert.deepEqual(violations, []);
   assert.deepEqual(foreign, []);
@@ -56,7 +56,7 @@ test('after one visit the game reloads and plays offline', async ({ page, contex
   await context.setOffline(true);
   // Export works with no network at all.
   await page.goto('/');
-  await openDataPage(page);
+  await openSettings(page);
   assert.match(await page.locator('#download').getAttribute('href'), /^data:application\/json/);
   await page.goto(`/?${settings}&failure=warning`);
   await page.waitForSelector('[role=grid]');
@@ -149,8 +149,8 @@ for (const [theme, lang] of [
     await audit(page, `feedback dialog (${theme}, ${lang})`);
     await page.keyboard.press('Escape');
     await page.locator('[role=dialog]').waitFor({ state: 'detached' });
-    await openDataPage(page);
-    await audit(page, `setup with data open (${theme}, ${lang})`);
+    await openStats(page);
+    await audit(page, `stats with nothing finished (${theme}, ${lang})`);
     await page.goto(`/?${settings}&failure=warning`);
     await page.waitForSelector('[role=grid]');
     await audit(page, `game (${theme}, ${lang})`);
@@ -190,6 +190,8 @@ test('an automated accessibility audit finds nothing on Won and Lost states in b
       return !toast || Number(getComputedStyle(toast).opacity) === 1;
     });
     await audit(page, `won state (${theme})`);
+    await openStats(page);
+    await audit(page, `stats (${theme})`);
 
     // Lost state
     await page.evaluate(() => localStorage.removeItem('zebra.moves'));

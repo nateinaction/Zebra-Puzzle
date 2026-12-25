@@ -27,6 +27,8 @@ const MAX_DIFF_SHARE = 0.001;
 
 const small = 'c=3&p=4&o=1&seed=11';
 const large = 'c=6&p=6&o=4&seed=7';
+// A player with some puzzles behind them, for the stats page.
+const playedData = fs.readFileSync(path.join(here, '../crates/data/tests/golden/v1_details.json'), 'utf8');
 const phone = { width: 390, height: 844 };
 const phoneLandscape = { width: 844, height: 390 };
 const desktop = { width: 1280, height: 800 };
@@ -186,6 +188,25 @@ const scenarios = [
       await page.locator('#menu-button').click();
       await page.locator('#menu-settings').click();
       await page.waitForSelector('#clue-view-words');
+    },
+  },
+  ...[['phone-stats', phone, 'light'], ['desktop-stats-dark', desktop, 'dark']].map(([name, viewport, scheme]) => ({
+    name, viewport, scheme, query: '', ready: 'h2',
+    steps: async (page) => {
+      await page.evaluate((data) => localStorage.setItem('zebra.player', data), playedData);
+      await page.reload();
+      await page.locator('#menu-button').click();
+      await page.locator('#menu-stats').click();
+      await page.waitForSelector('#stats-kinds');
+    },
+  })),
+  {
+    name: 'desktop-settings-dark', viewport: desktop, scheme: 'dark', query: '', ready: 'h2',
+    steps: async (page) => {
+      await page.locator('#menu-button').click();
+      await page.locator('#menu-settings').click();
+      await page.locator('#ts-none').click();
+      await page.locator('#tsg-food-all').click();
     },
   },
   {

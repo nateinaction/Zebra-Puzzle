@@ -92,10 +92,10 @@ const FLAG_BRAZIL: &str = "\u{1F1E7}\u{1F1F7}";
 const FLAG_FRANCE: &str = "\u{1F1EB}\u{1F1F7}";
 const FLAG_GERMANY: &str = "\u{1F1E9}\u{1F1EA}";
 const FLAG_CANADA: &str = "\u{1F1E8}\u{1F1E6}";
-const FLAG_ITALY: &str = "\u{1F1EE}\u{1F1F9}";
 const FLAG_MEXICO: &str = "\u{1F1F2}\u{1F1FD}";
 const FLAG_INDIA: &str = "\u{1F1EE}\u{1F1F3}";
 const FLAG_SPAIN: &str = "\u{1F1EA}\u{1F1F8}";
+const FLAG_UNITED_STATES: &str = "\u{1F1FA}\u{1F1F8}";
 
 /// Every emoji tile, once. A family lists the emoji it holds, so a tile that
 /// belongs to several families is named in one place only.
@@ -227,7 +227,7 @@ const EMOJI: &[EmojiRow] = &[
     (FLAG_FRANCE, ["flag of France", "bandera de Francia|f", "drapeau de la France|m", "Flagge Frankreichs|f", "bandeira da França|f", "флаг Франции|m||флага Франции||флагом Франции"]),
     (FLAG_GERMANY, ["flag of Germany", "bandera de Alemania|f", "drapeau de l'Allemagne|m", "Flagge Deutschlands|f", "bandeira da Alemanha|f", "флаг Германии|m||флага Германии||флагом Германии"]),
     (FLAG_CANADA, ["flag of Canada", "bandera de Canadá|f", "drapeau du Canada|m", "Flagge Kanadas|f", "bandeira do Canadá|f", "флаг Канады|m||флага Канады||флагом Канады"]),
-    (FLAG_ITALY, ["flag of Italy", "bandera de Italia|f", "drapeau de l'Italie|m", "Flagge Italiens|f", "bandeira da Itália|f", "флаг Италии|m||флага Италии||флагом Италии"]),
+    (FLAG_UNITED_STATES, ["flag of the United States", "bandera de Estados Unidos|f", "drapeau des États-Unis|m", "Flagge der Vereinigten Staaten|f", "bandeira dos Estados Unidos|f", "флаг США|m||флага США||флагом США"]),
     (FLAG_MEXICO, ["flag of Mexico", "bandera de México|f", "drapeau du Mexique|m", "Flagge Mexikos|f", "bandeira do México|f", "флаг Мексики|m||флага Мексики||флагом Мексики"]),
     (FLAG_INDIA, ["flag of India", "bandera de la India|f", "drapeau de l'Inde|m", "Flagge Indiens|f", "bandeira da Índia|f", "флаг Индии|m||флага Индии||флагом Индии"]),
     (FLAG_SPAIN, ["flag of Spain", "bandera de España|f", "drapeau de l'Espagne|m", "Flagge Spaniens|f", "bandeira da Espanha|f", "флаг Испании|m||флага Испании||флагом Испании"]),
@@ -434,7 +434,9 @@ const THEMES: &[(&str, &[&str])] = &[
     ("weapons", &["🗡️", "🏹", "⚔️", "🛡️", "💣", "🔱", "🪃", "🔫", "🪓"]),
     ("birds", &["🦆", "🦉", "🦜", "🦩", "🐧", "🦚", "🦢", "🕊️", "🦅"]),
     ("occupations", &[FIREFIGHTER, COOK, ASTRONAUT, DOCTOR, FARMER, TEACHER, MECHANIC, ARTIST, PILOT]),
-    ("flags", &[FLAG_JAPAN, FLAG_BRAZIL, FLAG_FRANCE, FLAG_GERMANY, FLAG_CANADA, FLAG_ITALY, FLAG_MEXICO, FLAG_INDIA, FLAG_SPAIN]),
+    // A board draws from the front, eight at most, so Mexico comes last: at tile
+    // size its three upright bands are hard to tell from France's.
+    ("flags", &[FLAG_JAPAN, FLAG_BRAZIL, FLAG_UNITED_STATES, FLAG_FRANCE, FLAG_CANADA, FLAG_GERMANY, FLAG_INDIA, FLAG_SPAIN, FLAG_MEXICO]),
     ("bugs", &["🦋", "🐝", "🐞", "🐜", "🕷️", "🐛", "🦗", "🦂", "🐌"]),
     ("farm", &["🐄", "🐖", "🐑", "🐔", "🐐", "🐴", "🦆", "🦃", "🐓"]),
     ("wildlife", &["🦁", "🐯", "🐘", "🦒", "🦓", "🦍", "🐺", "🦘", "🦛"]),

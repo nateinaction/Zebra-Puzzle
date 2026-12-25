@@ -22,7 +22,7 @@ The game is built around a set of architecture decision records in
   contextual help, non-spoiling wrong-guess feedback, and compiled-in Fluent
   translations in English, Spanish, French, German, Portuguese, and Russian.
 - **Calm and opt-in** ([ADR 0003](docs/adr/0003-opt-in-engagement-is-a-design-constraint.md)):
-  starts in zen mode with no timer, score, or streaks. The timer is off until
+  starts in zen mode with no timer on show, score, or streaks. The timer is off until
   the player turns it on.
 - **Offline, private, and portable** ([ADR 0004](docs/adr/0004-custody-and-portability-are-design-constraints.md), [ADR 0005](docs/adr/0005-privacy-by-default-is-a-design-constraint.md), [ADR 0014](docs/adr/0014-strict-versioned-player-data.md)):
   static files only, strict Content Security Policy (`default-src 'none'`), no

@@ -52,7 +52,7 @@ style, a marker or a mark, not a color), **Color** or tone (never the only one),
 | State | Channels |
 |---|---|
 | Focus | Shape (a 3 px outline), the browser's own focus order, Announcement where the page moves focus |
-| Pressed toggle (language, clue view, sound) | Text (the label), `aria-pressed` or `aria-checked`, Shape/Color (filled when on) |
+| Pressed toggle (language, clue view, sound, timer, tile set cards, setup presets) | Text (the label), `aria-pressed` or `aria-checked`, Shape/Color (filled when on) |
 | Clue filter | Text (the label beside the word "Filters"; on upright phones, in the accessible name while the clue's sign is shown on screen), `aria-pressed`, Shape (a checkbox, ticked when on; dashed border when off on upright phones), Color (clue tint when on) |
 | Page arrow of the clues | Text (accessible name), Shape (an arrow; it is there only when there is a page that way) |
 | Disabled | `disabled` or `aria-disabled`, Shape (dimmed with the same label) |

@@ -14,8 +14,8 @@ use crate::ui::{bool_attr, boxed_ev, boxed_fn, say_text};
 
 const MENU_ITEMS: [&str; 4] = [
     dom_ids::MENU_NEW,
+    dom_ids::MENU_STATS,
     dom_ids::MENU_SETTINGS,
-    dom_ids::MENU_DATA,
     dom_ids::MENU_HOWTO,
 ];
 
@@ -46,10 +46,10 @@ pub fn step_menu_item(current: &str, key: &str) -> Option<&'static str> {
 pub enum Screen {
     /// The puzzle, or the form that starts one.
     Play,
-    /// The settings page.
+    /// The stats page.
+    Stats,
+    /// The settings page, which also holds export, import and erase.
     Settings,
-    /// "Your data": totals, tile sets, export, import and erase.
-    Data,
     /// The "How to play" page.
     Help,
 }
@@ -189,8 +189,8 @@ pub fn TopBar(
                         {say_text(i18n, "new-puzzle")}
                     </button>
                     {[
+                        (dom_ids::MENU_STATS, Screen::Stats, "stats-title"),
                         (dom_ids::MENU_SETTINGS, Screen::Settings, "menu-settings"),
-                        (dom_ids::MENU_DATA, Screen::Data, "data-heading"),
                         (dom_ids::MENU_HOWTO, Screen::Help, "help-open"),
                     ]
                     .into_iter()
@@ -225,7 +225,7 @@ mod tests {
     fn menu_arrows_step_and_wrap_between_items() {
         assert_eq!(
             step_menu_item(dom_ids::MENU_NEW, "ArrowDown"),
-            Some(dom_ids::MENU_SETTINGS)
+            Some(dom_ids::MENU_STATS)
         );
         assert_eq!(
             step_menu_item(dom_ids::MENU_HOWTO, "ArrowDown"),
@@ -236,11 +236,11 @@ mod tests {
             Some(dom_ids::MENU_HOWTO)
         );
         assert_eq!(
-            step_menu_item(dom_ids::MENU_DATA, "ArrowUp"),
-            Some(dom_ids::MENU_SETTINGS)
+            step_menu_item(dom_ids::MENU_SETTINGS, "ArrowUp"),
+            Some(dom_ids::MENU_STATS)
         );
         assert_eq!(
-            step_menu_item(dom_ids::MENU_DATA, "Home"),
+            step_menu_item(dom_ids::MENU_STATS, "Home"),
             Some(dom_ids::MENU_NEW)
         );
         assert_eq!(

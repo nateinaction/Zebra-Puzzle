@@ -4,11 +4,12 @@ import {
   closeSettings,
   clueAction,
   loseAndRead,
-  openData,
-  openDataPage,
+  openFreshSettings,
   openSettings,
+  openStats,
   playSolution,
   settings,
+  stat,
   test,
 } from './fixtures.mjs';
 
@@ -68,10 +69,12 @@ test('finished puzzles are recorded in totals and move the starting default', as
   const rows = await loseAndRead(page);
   await playSolution(page, rows, 'warning');
   await page.getByText('You solved it.').first().waitFor();
-  await openData(page);
-  const totals = await page.locator('#totals').textContent();
-  assert.match(totals, /3x4\/loss: 0 won, 1 lost/);
-  assert.match(totals, /3x4\/warning: 1 won, 0 lost/);
+  await openFreshSettings(page);
+  assert.equal(await page.locator('#stats-3x4-loss').count(), 0, 'stats are not on the settings page');
+  await closeSettings(page);
+  await openStats(page);
+  assert.deepEqual([await stat(page, '#stats-3x4-loss', 'wins'), await stat(page, '#stats-3x4-loss', 'losses')], ['0', '1']);
+  assert.deepEqual([await stat(page, '#stats-3x4-warning', 'wins'), await stat(page, '#stats-3x4-warning', 'losses')], ['1', '0']);
   await closeSettings(page);
   // Default for 3x4 is 2; a loss raised it to 3 and an unaided win lowered it back to 2.
   await page.fill('#categories', '3');
@@ -98,7 +101,7 @@ test('an aided win does not lower the default', async ({ page }) => {
     }
   }
   await page.getByText('You solved it.').first().waitFor();
-  await openData(page);
+  await openFreshSettings(page);
   await closeSettings(page);
   await page.fill('#categories', '3');
   await page.fill('#positions', '4');
@@ -126,7 +129,7 @@ test('an aided win still does not lower the default after a reload', async ({ pa
     }
   }
   await page.getByText('You solved it.').first().waitFor();
-  await openData(page);
+  await openFreshSettings(page);
   await closeSettings(page);
   await page.fill('#categories', '3');
   await page.fill('#positions', '4');
@@ -145,13 +148,13 @@ test('the clue view is remembered', async ({ page }) => {
 });
 
 test('tile set choices persist and decide which families are drawn', async ({ page }) => {
-  await openData(page);
+  await openFreshSettings(page);
   // Every set starts on; "Clear all" then one pick leaves just that one.
   assert.ok((await page.locator('.tilesets input:checked').count()) > 30);
   await page.locator('#ts-none').click();
   assert.equal(await page.locator('.tilesets input:checked').count(), 0);
   await page.locator('#ts-shapes').check();
-  await openData(page);
+  await openFreshSettings(page);
   assert.equal(await page.locator('#ts-shapes').isChecked(), true);
   assert.equal(await page.locator('#ts-music').isChecked(), false);
   await closeSettings(page);
@@ -161,7 +164,7 @@ test('tile set choices persist and decide which families are drawn', async ({ pa
   const heads = await page.locator('.rowhead').allTextContents();
   assert.ok(heads.length === 4 && heads.every((h) => h.endsWith('shapes')), heads.join());
   // Picking themes by name draws exactly those.
-  await openData(page);
+  await openFreshSettings(page);
   await page.locator('#ts-shapes').uncheck();
   for (const id of ['music', 'sports', 'health']) await page.locator(`#ts-${id}`).check();
   await closeSettings(page);
@@ -171,48 +174,133 @@ test('tile set choices persist and decide which families are drawn', async ({ pa
   const themed = (await page.locator('.rowhead').allTextContents()).join('|');
   for (const word of ['Music', 'Sports', 'Health']) assert.ok(themed.includes(word), themed);
   // With no set on, there is nothing to draw.
-  await openData(page);
+  await openFreshSettings(page);
   await page.locator('#ts-none').click();
   await closeSettings(page);
   await page.getByRole('button', { name: 'Start' }).click();
   await page.getByText(/Enable more tile sets/).waitFor();
 });
 
-test('Your data is a page in the hamburger menu, off the setup form, and easy to touch', async ({ page }) => {
+test('Settings holds tile sets and Your data, off the setup form, and is easy to touch', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('heading', { name: 'New puzzle' }).waitFor();
   assert.equal(await page.locator('#data').count(), 0);
-  await page.locator('#menu-button').click();
-  assert.equal(await page.locator('#menu').getByRole('button', { name: 'Your data' }).count(), 1);
-  await page.locator('#menu-data').click();
-  await page.locator('#data').waitFor();
-  await page.waitForFunction(() => document.activeElement?.id === 'screen-back');
-  assert.equal(await page.getByRole('heading', { name: 'Your data', level: 2 }).count(), 1);
-  // Every button, link and field is at least 44 CSS pixels tall; checkboxes sit in a row that tall.
-  const small = await page.evaluate(() => {
-    const out = [];
-    for (const el of document.querySelectorAll('#data button, #data a, #data textarea, #data label')) {
-      const h = el.getBoundingClientRect().height;
-      if (h > 0 && h < 44) out.push(`${el.id || el.tagName}:${Math.round(h)}`);
-    }
-    return out;
-  });
-  assert.deepEqual(small, []);
-  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
-  await page.locator('#screen-back').click();
-  await page.getByRole('heading', { name: 'New puzzle' }).waitFor();
-  assert.equal(await page.locator('#data').count(), 0);
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    await openSettings(page);
+    assert.equal(await page.getByRole('heading', { name: 'Settings', level: 2 }).count(), 1);
+    assert.equal(await page.getByRole('heading', { name: 'Your data', level: 3 }).count(), 1);
+    // Every button, link, field and tile set card is at least 44 CSS pixels tall.
+    const small = await page.evaluate(() => {
+      const out = [];
+      for (const el of document.querySelectorAll('.settings button, .settings a, .settings textarea, .settings select, .ts-card')) {
+        const h = el.getBoundingClientRect().height;
+        if (h > 0 && h < 44) out.push(`${el.id || el.tagName}:${Math.round(h)}`);
+      }
+      return out;
+    });
+    assert.deepEqual(small, []);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+    await closeSettings(page);
+    await page.getByRole('heading', { name: 'New puzzle' }).waitFor();
+    assert.equal(await page.locator('#data').count(), 0);
+  }
+});
+
+test('the volume slider leaves room for its label in every language on a narrow phone', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await openFreshSettings(page);
+  for (const lang of await page.locator('#lang option').evaluateAll((all) => all.map((o) => o.value))) {
+    await page.locator('#lang').selectOption(lang);
+    const over = await page.evaluate(() => {
+      const text = document.createRange();
+      text.selectNodeContents(document.querySelector('label[for=volume]'));
+      return text.getBoundingClientRect().right - document.querySelector('#volume').getBoundingClientRect().left;
+    });
+    assert.ok(over <= 0, `${lang}: label runs ${over}px under the slider`);
+  }
+});
+
+test('a group of tile sets is turned on and off together, and a card anywhere turns its set', async ({ page }) => {
+  await openFreshSettings(page);
+  const food = page.locator('.ts-group', { has: page.locator('#tsg-food') });
+  const button = page.getByRole('button', { name: 'Clear all Food and drink' });
+  const everything = await page.locator('.tilesets input:checked').count();
+  await button.click();
+  assert.equal(await food.locator('input:checked').count(), 0);
+  assert.equal(await page.locator('.tilesets input:checked').count(), everything - 7);
+  await food.locator('.ts-card', { hasText: 'Fruit' }).locator('.ts-art').click();
+  assert.equal(await page.locator('#ts-fruit').isChecked(), true);
+  assert.equal(await food.locator('.ts-count').textContent(), '1 of 7 on');
+  await page.getByRole('button', { name: 'Select all Food and drink' }).click();
+  assert.equal(await food.locator('input:checked').count(), 7);
+  assert.equal(await page.locator('#ts-count').textContent(), `${everything} of ${everything} on`);
+});
+
+test('the stats page sums finished puzzles and counts wrong moves, over a reload too', async ({ page }) => {
+  await page.goto('/');
+  await openStats(page);
+  await page.locator('#stats-empty').waitFor();
+  const rows = await loseAndRead(page);
+  // Two wrong moves with a reload between them, then the solution.
+  await page.goto(`/?${settings}&failure=warning`);
+  for (let i = 0; i < 2; i += 1) {
+    await page.waitForSelector('[role=grid]');
+    const cell = page.locator('[data-state=open]').first();
+    const [, r, c] = (await cell.getAttribute('id')).split('-').map(Number);
+    await cell.locator(`button[aria-label^="${rows[r].find((_, at) => at !== c)},"]`).click();
+    await page.locator('#pop-primary').click();
+    await page.locator('.toast.warn').waitFor();
+    await page.reload();
+  }
+  await playSolution(page, rows, 'warning');
+  await page.getByText('You solved it.').first().waitFor();
+  await openStats(page);
+  const of = async (within) => Promise.all(['played', 'wins', 'losses', 'win-rate', 'flawless', 'wrong'].map((n) => stat(page, within, n)));
+  assert.deepEqual(await of('#stats-3x4-loss'), ['1', '0', '1', '0%', '0', '1']);
+  assert.deepEqual(await of('#stats-3x4-warning'), ['1', '1', '0', '100%', '0', '2']);
+  assert.deepEqual(await of('#stats-overall'), ['2', '1', '1', '50%', '0', '3']);
+});
+
+test('every setting and the stats survive export, erase and import', async ({ page }) => {
+  await loseAndRead(page);
+  await openStats(page);
+  const before = await page.locator('#stats-overall').textContent();
+  await closeSettings(page);
+  await openSettings(page);
+  await page.locator('#lang').selectOption('en');
+  await page.locator('#theme').selectOption('dark');
+  await page.locator('#clue-view-words').click();
+  await page.locator('#sound-toggle').uncheck();
+  await page.locator('#volume').fill('25');
+  await page.locator('#frozen').check();
+  await page.locator('#ts-music').uncheck();
+  const read = () => page.evaluate(() => [...document.querySelectorAll('.settings input, .settings select, .settings [aria-pressed]')]
+    .map((el) => `${el.id}=${el.getAttribute('aria-pressed') ?? (el.type === 'checkbox' ? el.checked : el.value)}`));
+  const chosen = await read();
+  const href = await page.locator('#download').getAttribute('href');
+  await page.locator('#erase').click();
+  await page.getByText('Your data was erased from this device.').waitFor();
+  assert.notDeepEqual(await read(), chosen);
+  await page.fill('#import-text', decodeURIComponent(href.split(',')[1]));
+  await page.locator('#import-preview').click();
+  await page.locator('#import-apply').click();
+  await page.getByText('Your data was replaced.').waitFor();
+  assert.deepEqual(await read(), chosen);
+  await closeSettings(page);
+  await openStats(page);
+  assert.equal(await page.locator('#stats-overall').textContent(), before);
 });
 
 test('sets that share an emoji are never on one board, so they cannot fill it together', async ({ page }) => {
-  await openData(page);
+  await openFreshSettings(page);
   await page.locator('#ts-none').click();
   for (const id of ['farm', 'ungulates', 'herbivores']) await page.locator(`#ts-${id}`).check();
   await closeSettings(page);
   await page.fill('#categories', '3');
   await page.getByRole('button', { name: 'Start' }).click();
   await page.getByText(/can be played together/).waitFor();
-  await openDataPage(page);
+  await openSettings(page);
   // Adding sets that share nothing with them makes a board possible.
   await page.locator('#ts-music').check();
   await page.locator('#ts-sports').check();
@@ -225,7 +313,7 @@ test('sets that share an emoji are never on one board, so they cannot fill it to
 });
 
 test('the new sets are offered, and jellyfish turns up even in the smallest sea boards', async ({ page }) => {
-  await openData(page);
+  await openFreshSettings(page);
   const wanted = ['plants', 'weather', 'weapons', 'birds', 'occupations', 'flags', 'bugs', 'farm', 'wildlife', 'ungulates', 'herbivores', 'carnivores', 'mythical', 'halloween', 'christmas', 'winter', 'astronomy', 'moon-phases', 'vegetables', 'drinks', 'desserts', 'breakfast', 'handheld', 'sports', 'music', 'technology', 'health'];
   for (const id of wanted) assert.equal(await page.locator(`#ts-${id}`).count(), 1, id);
   assert.equal(await page.locator('#ts-nature').count(), 0);
@@ -240,7 +328,7 @@ test('the new sets are offered, and jellyfish turns up even in the smallest sea 
 });
 
 test('export and import round trip, and a bad file changes nothing', async ({ page }) => {
-  await openData(page);
+  await openFreshSettings(page);
   const href = await page.locator('#download').getAttribute('href');
   const doc = JSON.parse(decodeURIComponent(href.split(',')[1]));
   assert.equal(doc.format, 'zebra-player-data');
@@ -251,7 +339,7 @@ test('export and import round trip, and a bad file changes nothing', async ({ pa
   await page.getByText(/This file holds/).waitFor();
   await page.locator('#import-apply').click();
   await page.getByText('Your data was replaced.').waitFor();
-  await openData(page);
+  await openFreshSettings(page);
   assert.equal(await page.locator('#frozen').isChecked(), true);
   // A bad file is refused with a message and leaves the data alone.
   await page.fill('#import-text', JSON.stringify({ format: 'zebra-player-data', sections: {} }));
@@ -263,7 +351,7 @@ test('export and import round trip, and a bad file changes nothing', async ({ pa
   await page.fill('#import-text', JSON.stringify(wrongVersion));
   await page.locator('#import-preview').click();
   await page.getByText(/newer or unknown version of the totals section/).waitFor();
-  await openData(page);
+  await openFreshSettings(page);
   assert.equal(await page.locator('#frozen').isChecked(), true);
   // Erase puts everything back.
   await page.locator('#erase').click();
@@ -290,7 +378,7 @@ test.describe(() => {
 });
 
 test('export, wipe, then import brings everything back', async ({ page }) => {
-  await openData(page);
+  await openFreshSettings(page);
   await page.locator('#frozen').check();
   await page.locator('#ts-music').uncheck();
   const href = await page.locator('#download').getAttribute('href');
@@ -320,12 +408,10 @@ test.describe(() => {
     await page.addInitScript(() => localStorage.setItem('zebra.player', '{"format":"zebra-player-data","sections":'));
     await page.goto('/');
     await page.getByText(/Saved data could not be read/).waitFor();
-    await openDataPage(page);
+    await openSettings(page);
     assert.equal(await page.locator('#frozen').isChecked(), false);
     // The only things stored are settings, never anything about the player.
     assert.match(await page.locator('#data').textContent(), /Nothing is sent anywhere/);
-    await closeSettings(page);
-    await openSettings(page);
     assert.equal(await page.locator('#sound-toggle').isChecked(), true);
     await closeSettings(page);
   });
@@ -344,10 +430,10 @@ test('the new-puzzle form starts from the values used last', async ({ page }) =>
   assert.equal(await page.locator('#f-loss').isChecked(), true);
 });
 
-test('importing a backup with another language updates the Data page live without reloading', async ({ page }) => {
-  await openData(page);
+test('importing a backup with another language updates the Settings page live without reloading', async ({ page }) => {
+  await openFreshSettings(page);
   assert.equal(await page.evaluate(() => document.documentElement.lang), 'en');
-  assert.equal(await page.locator('#data h2').textContent(), 'Your data');
+  assert.equal(await page.locator('#data h3').textContent(), 'Your data');
   assert.match(await page.locator('label[for="ts-shapes"]').textContent(), /Colored shapes/);
   assert.match(await page.locator('label[for="ts-music"]').textContent(), /Music/);
 
@@ -360,7 +446,7 @@ test('importing a backup with another language updates the Data page live withou
 
   await page.waitForFunction(() => document.documentElement.lang === 'es');
   assert.equal(await page.locator('#import-feedback').textContent(), 'Tus datos fueron reemplazados.');
-  assert.equal(await page.locator('#data h2').textContent(), 'Tus datos');
+  assert.equal(await page.locator('#data h3').textContent(), 'Tus datos');
   assert.equal(await page.locator('#screen-back').textContent(), 'Volver al rompecabezas');
   assert.match(await page.locator('label[for="ts-shapes"]').textContent(), /Formas de colores/);
   assert.match(await page.locator('label[for="ts-music"]').textContent(), /Música/);
@@ -368,8 +454,8 @@ test('importing a backup with another language updates the Data page live withou
   // Erasing also restores the browser default language immediately without reloading.
   await page.locator('#erase').click();
   await page.waitForFunction(() => document.documentElement.lang === 'en');
-  assert.match(await page.locator('#import-feedback').textContent(), /Your data was erased from this device\./);
-  assert.equal(await page.locator('#data h2').textContent(), 'Your data');
+  assert.match(await page.locator('#data-feedback').textContent(), /Your data was erased from this device\./);
+  assert.equal(await page.locator('#data h3').textContent(), 'Your data');
   assert.match(await page.locator('label[for="ts-shapes"]').textContent(), /Colored shapes/);
 });
 
@@ -390,7 +476,7 @@ test('erasing data clears Feedback notes and unmounts the hidden puzzle in memor
     'notes that should vanish on erase',
   );
 
-  await openDataPage(page);
+  await openSettings(page);
   await page.locator('#erase').click();
   await page.getByText('Your data was erased from this device.').waitFor();
 
@@ -407,7 +493,7 @@ test('erasing data clears Feedback notes and unmounts the hidden puzzle in memor
   await page.keyboard.press('Escape');
   await page.locator('[role=dialog]').waitFor({ state: 'detached' });
 
-  // Returning from Data shows a clean New puzzle form rather than the erased hidden board.
+  // Returning from Settings shows a clean New puzzle form rather than the erased hidden board.
   await closeSettings(page);
   await page.getByRole('heading', { name: 'New puzzle' }).waitFor();
   assert.equal(await page.locator('[role=grid]').count(), 0);

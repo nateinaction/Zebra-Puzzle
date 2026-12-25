@@ -16,6 +16,19 @@ use crate::teach_view::HelpButton;
 use crate::ui::{bool_attr, boxed_ev, boxed_fn, say_text};
 use zebra_text::Arg;
 
+/// A small drawing of a board of this size: a row for each category and a
+/// square for each position. Decorative: the button's text gives the size.
+fn size_glyph(size: SizePreset) -> impl IntoView {
+    let view_box = format!("0 0 {} {}", size.positions * 6 - 1, size.categories * 6 - 1);
+    let squares = (0..size.categories)
+        .flat_map(|y| (0..size.positions).map(move |x| (x * 6, y * 6)))
+        .map(
+            |(x, y)| view! { <rect x=x.to_string() y=y.to_string() width="5" height="5" rx="1" /> },
+        )
+        .collect_view();
+    view! { <svg class="size-glyph" viewBox=view_box aria-hidden="true">{squares}</svg> }
+}
+
 /// The setup screen: board size, given positions and the failure setting.
 #[component]
 #[allow(
@@ -88,6 +101,11 @@ pub fn SetupScreen(
             open_touched.set(true);
             open.set(value.to_string());
         }
+    };
+    let preset_chosen = move |index: usize| {
+        let (c, p) = numbers();
+        let typed = open.get().trim().parse::<u8>().ok();
+        typed.is_some() && typed.as_ref() == presets(c, p).get(index)
     };
     let apply_size_preset = move |chosen: SizePreset| {
         categories.set(chosen.categories.to_string());
@@ -194,7 +212,9 @@ pub fn SetupScreen(
     .into_iter()
     .map(|(index, msg)| {
         view! {
-            <button type="button" on:click=boxed_ev(Box::new(move |_| preset(index)))>{say_text(i18n, msg)}</button>
+            <button type="button"
+                aria-pressed=boxed_fn(Box::new(move || bool_attr(preset_chosen(index))))
+                on:click=boxed_ev(Box::new(move |_| preset(index)))>{say_text(i18n, msg)}</button>
         }
     })
     .collect_view();
@@ -240,9 +260,11 @@ pub fn SetupScreen(
     .collect_view();
 
     view! {
-        <main>
-            <h2>{say_text(i18n, "setup-heading")}</h2>
+        <main class="page setup">
+            <div class="page-head"><h2>{say_text(i18n, "setup-heading")}</h2></div>
             <form novalidate on:submit=submit>
+                <p><button type="submit" class="primary">{say_text(i18n, "setup-start")}</button></p>
+                <p role="alert" class="message warn">{boxed_fn(Box::new(move || error.get().unwrap_or_default()))}</p>
                 <fieldset>
                     <legend>{say_text(i18n, "setup-size")}</legend>
                     <div class="size-presets" role="group" aria-label=say_text(i18n, "setup-size-preset-label")>
@@ -259,6 +281,7 @@ pub fn SetupScreen(
                                         aria-pressed=boxed_fn(Box::new(move || bool_attr(selected())))
                                         on:click=boxed_ev(Box::new(move |_| apply_size_preset(item)))
                                     >
+                                        {size_glyph(item)}
                                         {boxed_fn(Box::new(move || say(
                                             item.label,
                                             &[
@@ -271,6 +294,7 @@ pub fn SetupScreen(
                             })
                             .collect_view()}
                     </div>
+                    <div class="size-fields">
                     <p>
                         <label for="categories">{say_text(i18n, "setup-categories")}</label>
                         <input type="number" id="categories" min="3" max="8" inputmode="numeric"
@@ -289,6 +313,7 @@ pub fn SetupScreen(
                                 refresh_open();
                             })) />
                     </p>
+                    </div>
                 </fieldset>
                 <fieldset>
                     <legend>{say_text(i18n, "setup-open")}<HelpButton topic=Topic::Open open=help i18n /></legend>
@@ -303,7 +328,7 @@ pub fn SetupScreen(
                             })) />
                     </p>
                     <p class="help" id="open-help">{boxed_fn(Box::new(move || say("setup-open-help", &[("max", Arg::from(cap()))])))}</p>
-                    <div role="group" aria-label=say_text(i18n, "setup-preset-label")>
+                    <div class="segments" role="group" aria-label=say_text(i18n, "setup-preset-label")>
                         {open_presets}
                     </div>
                 </fieldset>
@@ -312,8 +337,6 @@ pub fn SetupScreen(
                     {failure_options}
                     <p class="help">{say_text(i18n, "setup-failure-note")}</p>
                 </fieldset>
-                <p role="alert" class="message warn">{boxed_fn(Box::new(move || error.get().unwrap_or_default()))}</p>
-                <p><button type="submit" class="primary">{say_text(i18n, "setup-start")}</button></p>
             </form>
             <p role="status" class="notice">
                 {boxed_fn(Box::new(move || notice.get().map(|n| say(n.message(), &[]))))}

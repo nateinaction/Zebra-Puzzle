@@ -177,33 +177,21 @@ setup-error-internal = Un problème est survenu lors de la création du puzzle. 
 
 data-heading = Vos données
 data-local-only = Vos données sont stockées uniquement sur cet appareil, dans votre navigateur. Rien n'est envoyé nulle part. Effacer les données du navigateur les supprime.
-data-totals = Totaux
-data-totals-empty = Aucun puzzle terminé pour l'instant. Les puzzles abandonnés ne sont pas comptés.
-data-totals-row =
-    { $kind } : { $wins ->
-        [one] { $wins } gagné
-       *[other] { $wins } gagnés
-    }, { $losses ->
-        [one] { $losses } perdu
-       *[other] { $losses } perdus
-    }
-data-times = Temps de jeu
-data-times-empty = Aucun puzzle chronométré résolu pour l'instant.
-data-times-note = Chaque ligne commence par la taille du plateau, le nombre d'indices ouverts et l'effet d'un mauvais coup.
-data-times-row =
-    { $kind } : moyenne { $average }, { $count ->
-        [one] { $count } résolu
-       *[other] { $count } résolus
-    }, total { $total }
-data-difficulty = Difficulté de départ
 data-frozen = Garder tel quel mon nombre de départ d'indices ouverts
+data-frozen-help = Si c'est désactivé, le nombre change tout seul : il baisse après une victoire sans coup incorrect et monte après une défaite.
 data-tilesets = Jeux de tuiles
 data-tilesets-all = Tout sélectionner
 data-tilesets-none = Tout désélectionner
 tileset-shapes = Formes colorées
+tileset-help = Chaque catégorie d'un plateau vient d'un des jeux que vous activez.
+tileset-count = { $on } sur { $total } activés
+tileset-group-creatures = Animaux et créatures
+tileset-group-food = Nourriture et boissons
+tileset-group-nature = Nature et saisons
+tileset-group-things = Gens et objets
 data-export = Exporter
 data-export-download = Télécharger vos données
-data-export-note = Un fichier avec chaque section et sa version.
+data-export-note = Tout ce que contient cette page, avec vos statistiques, dans un seul fichier.
 data-import = Importer
 data-import-label = Collez ici un fichier exporté
 data-import-preview = Aperçu
@@ -230,6 +218,7 @@ data-error-malformed = Ce n'est pas un fichier de données valide : { $detail }
 data-error-format = Ce fichier n'est pas un fichier de données du Puzzle du zèbre.
 data-error-version = Ce fichier contient une version plus récente ou inconnue de la section { $section }.
 data-error-invalid = Ce fichier contient une valeur non autorisée : { $detail }
+data-erase-heading = Effacer
 data-erase = Effacer toutes mes données
 data-erased = Vos données ont été effacées de cet appareil. Les fichiers que vous avez exportés et les copies détenues par d'autres personnes ne sont pas concernés.
 data-notice-unavailable = Votre navigateur ne permet pas à cette page de stocker des données, vos réglages et vos totaux ne seront donc pas conservés.
@@ -240,6 +229,8 @@ setup-error-tiles = Activez plus de jeux de tuiles : ce plateau a besoin de { $n
 menu-label = Menu
 menu-settings = Réglages
 settings-title = Réglages
+settings-appearance = Apparence
+settings-play = Pendant que vous jouez
 theme-label = Thème
 theme-system = Comme mon appareil
 theme-light = Clair
@@ -250,8 +241,8 @@ sound-label = Son
 volume-label = Volume
 volume-percent = { $percent } %
 timer-label = Chronomètre
-timer-toggle = Chronométrer mes puzzles
-timer-help = Affiche depuis combien de temps vous jouez et garde votre moyenne pour chaque sorte de puzzle : taille du plateau, indices ouverts et effet d'un mauvais coup. Un puzzle déjà commencé n'est pas chronométré. Désactiver le chronomètre cache vos temps ; effacer vos données les supprime.
+timer-toggle = Afficher le chronomètre
+timer-help = Affiche depuis combien de temps vous jouez et, après une victoire, votre moyenne pour cette sorte de puzzle. Vos temps sont gardés pour la page de statistiques dans tous les cas.
 timer-value = Temps : { $time }
 timer-average = Moyenne pour cette sorte de puzzle : { $time }
 
@@ -297,6 +288,8 @@ teach-failure-example = Un avertissement refuse le coup et désigne l'indice qu'
 note-first-board = Astuce : touchez une tuile pour la choisir ou la masquer. Les boutons ? expliquent chaque partie.
 note-first-warning = Un avertissement signifie que ce coup enfreindrait un indice, et l'indice est marqué plus bas. Rien n'a été modifié.
 note-dismiss = Compris
+data-tips = Astuces
+data-tips-note = Réaffichez les astuces que vous avez fermées.
 data-tips-reset = Afficher de nouveau les astuces
 data-tips-reset-done = Les astuces s'afficheront de nouveau.
 data-erase-note = Cela supprime tout ce qui est stocké dans ce navigateur. Les fichiers que vous avez exportés et les copies conservées ailleurs ne sont pas touchés.
@@ -313,3 +306,23 @@ feedback-diag-copy = Copier le résumé de diagnostic
 feedback-diag-download = Télécharger le résumé
 feedback-diag-copied = Résumé de diagnostic copié.
 feedback-diag-copy-failed = Impossible de copier automatiquement. Sélectionnez le texte ci-dessus et copiez-le manuellement.
+
+stats-title = Statistiques
+stats-overall = Tous les puzzles
+stats-by-kind = Par sorte de puzzle
+stats-size = Plateau { $categories }×{ $positions }
+stats-time = Temps joué
+stats-played = Puzzles joués
+stats-wins = Victoires
+stats-losses = Défaites
+stats-win-rate = Taux de victoire
+stats-wrong = Coups incorrects
+stats-flawless = Victoires sans faute
+stats-best = Meilleur temps
+stats-average = Temps moyen
+stats-total = Temps total
+stats-none = Aucun encore
+stats-unchecked = Non vérifié
+stats-empty = Aucun puzzle terminé pour l'instant. Résolvez-en un et il apparaîtra ici.
+stats-note = Seuls les puzzles terminés comptent. Un puzzle abandonné en route n'ajoute rien.
+stats-times-note = Le meilleur temps et la moyenne concernent les puzzles résolus. Le temps joué compte aussi les puzzles perdus.

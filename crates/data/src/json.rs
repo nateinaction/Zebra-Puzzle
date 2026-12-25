@@ -7,8 +7,8 @@
 use std::collections::BTreeMap;
 
 use crate::{
-    ClueView, DataError, Difficulty, Lang, PlayerData, Settings, Tally, Theme, TileSets, TimeTally,
-    Times, Tips, Totals, FORMAT, SECTION_VERSION,
+    ClueView, DataError, Detail, Details, Difficulty, Lang, PlayerData, Settings, Tally, Theme,
+    TileSets, TimeTally, Times, Tips, Totals, FORMAT, SECTION_VERSION,
 };
 
 pub(crate) struct ParsedDocument {
@@ -19,6 +19,7 @@ pub(crate) struct ParsedDocument {
     pub(crate) totals: (u8, Totals),
     pub(crate) tips: (u8, Tips),
     pub(crate) times: Option<(u8, Times)>,
+    pub(crate) details: Option<(u8, Details)>,
 }
 
 const fn clue_view_str(view: ClueView) -> &'static str {
@@ -243,32 +244,68 @@ pub(crate) fn encode_player_data(data: &PlayerData) -> String {
 
     if data.times != Times::default() {
         push_section_head(&mut out, "times", true);
-        out.push_str("        \"enabled\": ");
-        push_bool(&mut out, data.times.enabled);
-        out.push_str(",\n        \"by_kind\": ");
-        if data.times.by_kind.is_empty() {
-            out.push_str("{}");
-        } else {
-            out.push_str("{\n");
-            for (i, (k, t)) in data.times.by_kind.iter().enumerate() {
-                if i > 0 {
-                    out.push_str(",\n");
-                }
-                out.push_str("          ");
-                push_json_str(&mut out, k);
-                out.push_str(": {\n            \"solved\": ");
-                push_u64(&mut out, u64::from(t.solved));
-                out.push_str(",\n            \"seconds\": ");
-                push_u64(&mut out, t.seconds);
-                out.push_str("\n          }");
-            }
-            out.push_str("\n        }");
-        }
+        push_times(&mut out, &data.times);
+        out.push_str("\n      }\n    }");
+    }
+
+    if data.details != Details::default() {
+        push_section_head(&mut out, "details", true);
+        push_details(&mut out, &data.details);
         out.push_str("\n      }\n    }");
     }
 
     out.push_str("\n  }\n}");
     out
+}
+
+/// The body of the times section.
+fn push_times(out: &mut String, times: &Times) {
+    out.push_str("        \"enabled\": ");
+    push_bool(out, times.enabled);
+    out.push_str(",\n        \"by_kind\": ");
+    if times.by_kind.is_empty() {
+        out.push_str("{}");
+    } else {
+        out.push_str("{\n");
+        for (i, (k, t)) in times.by_kind.iter().enumerate() {
+            if i > 0 {
+                out.push_str(",\n");
+            }
+            out.push_str("          ");
+            push_json_str(out, k);
+            out.push_str(": {\n            \"solved\": ");
+            push_u64(out, u64::from(t.solved));
+            out.push_str(",\n            \"seconds\": ");
+            push_u64(out, t.seconds);
+            out.push_str("\n          }");
+        }
+        out.push_str("\n        }");
+    }
+}
+
+/// The body of the details section, which is only written when it has entries.
+fn push_details(out: &mut String, details: &Details) {
+    out.push_str("        \"by_kind\": {\n");
+    for (i, (key, d)) in details.by_kind.iter().enumerate() {
+        if i > 0 {
+            out.push_str(",\n");
+        }
+        out.push_str("          ");
+        push_json_str(out, key);
+        out.push_str(": {\n            \"warnings\": ");
+        push_u64(out, u64::from(d.warnings));
+        out.push_str(",\n            \"unaided_wins\": ");
+        push_u64(out, u64::from(d.unaided_wins));
+        out.push_str(",\n            \"best_seconds\": ");
+        match d.best_seconds {
+            Some(seconds) => push_u64(out, u64::from(seconds)),
+            None => out.push_str("null"),
+        }
+        out.push_str(",\n            \"lost_seconds\": ");
+        push_u64(out, d.lost_seconds);
+        out.push_str("\n          }");
+    }
+    out.push_str("\n        }");
 }
 
 struct Parser<'a> {
@@ -516,6 +553,19 @@ impl<'a> Parser<'a> {
         req(version, "version")
     }
 
+    /// A whole section: its version and what `parse` makes of its data.
+    fn parse_section<T>(
+        &mut self,
+        parse: fn(&mut Self) -> Result<T, DataError>,
+    ) -> Result<(u8, T), DataError> {
+        let mut body = None;
+        let version = self.parse_section_envelope(&mut |p| {
+            body = Some(parse(p)?);
+            Ok(())
+        })?;
+        Ok((version, req(body, "data")?))
+    }
+
     fn parse_settings(&mut self) -> Result<Settings, DataError> {
         let mut clue_view = None;
         let mut theme = None;
@@ -665,6 +715,53 @@ impl<'a> Parser<'a> {
             by_kind: req(by_kind, "by_kind")?,
         })
     }
+
+    fn parse_detail(&mut self) -> Result<Detail, DataError> {
+        let mut warnings = None;
+        let mut unaided_wins = None;
+        let mut best_seconds = None;
+        let mut lost_seconds = None;
+        self.parse_object(&mut |p, key| match key.as_str() {
+            "warnings" => set_once(&mut warnings, p.parse_u32()?),
+            "unaided_wins" => set_once(&mut unaided_wins, p.parse_u32()?),
+            "best_seconds" => {
+                p.skip_ws();
+                let v = if p.consume_literal(b"null") {
+                    None
+                } else {
+                    Some(p.parse_u32()?)
+                };
+                set_once(&mut best_seconds, v)
+            }
+            "lost_seconds" => set_once(&mut lost_seconds, p.parse_u64()?),
+            _ => Err(malformed("unknown field in detail")),
+        })?;
+        Ok(Detail {
+            warnings: req(warnings, "warnings")?,
+            unaided_wins: req(unaided_wins, "unaided_wins")?,
+            best_seconds: req(best_seconds, "best_seconds")?,
+            lost_seconds: req(lost_seconds, "lost_seconds")?,
+        })
+    }
+
+    fn parse_details(&mut self) -> Result<Details, DataError> {
+        let mut by_kind = None;
+        self.parse_object(&mut |p, key| match key.as_str() {
+            "by_kind" => {
+                let mut map = BTreeMap::new();
+                p.parse_object(&mut |p, k| {
+                    let v = p.parse_detail()?;
+                    map.insert(k, v);
+                    Ok(())
+                })?;
+                set_once(&mut by_kind, map)
+            }
+            _ => Err(malformed("unknown field in details")),
+        })?;
+        Ok(Details {
+            by_kind: req(by_kind, "by_kind")?,
+        })
+    }
 }
 
 fn set_once<T>(slot: &mut Option<T>, value: T) -> Result<(), DataError> {
@@ -698,60 +795,40 @@ pub(crate) fn decode_document(text: &str) -> Result<ParsedDocument, DataError> {
             let mut totals = None;
             let mut tips = None;
             let mut times = None;
+            let mut details = None;
             p.parse_object(&mut |p, sec_key| match sec_key.as_str() {
                 "settings" => {
-                    let mut body = None;
-                    let ver = p.parse_section_envelope(&mut |p| {
-                        body = Some(p.parse_settings()?);
-                        Ok(())
-                    })?;
-                    set_once(&mut settings, (ver, req(body, "data")?))
+                    let v = p.parse_section(Parser::parse_settings)?;
+                    set_once(&mut settings, v)
                 }
                 "difficulty" => {
-                    let mut body = None;
-                    let ver = p.parse_section_envelope(&mut |p| {
-                        body = Some(p.parse_difficulty()?);
-                        Ok(())
-                    })?;
-                    set_once(&mut difficulty, (ver, req(body, "data")?))
+                    let v = p.parse_section(Parser::parse_difficulty)?;
+                    set_once(&mut difficulty, v)
                 }
                 "tile_sets" => {
-                    let mut body = None;
-                    let ver = p.parse_section_envelope(&mut |p| {
-                        body = Some(p.parse_tile_sets()?);
-                        Ok(())
-                    })?;
-                    set_once(&mut tile_sets, (ver, req(body, "data")?))
+                    let v = p.parse_section(Parser::parse_tile_sets)?;
+                    set_once(&mut tile_sets, v)
                 }
                 "totals" => {
-                    let mut body = None;
-                    let ver = p.parse_section_envelope(&mut |p| {
-                        body = Some(p.parse_totals()?);
-                        Ok(())
-                    })?;
-                    set_once(&mut totals, (ver, req(body, "data")?))
+                    let v = p.parse_section(Parser::parse_totals)?;
+                    set_once(&mut totals, v)
                 }
                 "tips" => {
-                    let mut body = None;
-                    let ver = p.parse_section_envelope(&mut |p| {
-                        body = Some(p.parse_tips()?);
-                        Ok(())
-                    })?;
-                    set_once(&mut tips, (ver, req(body, "data")?))
+                    let v = p.parse_section(Parser::parse_tips)?;
+                    set_once(&mut tips, v)
                 }
                 "times" => {
                     p.skip_ws();
                     let v = if p.consume_literal(b"null") {
                         None
                     } else {
-                        let mut body = None;
-                        let ver = p.parse_section_envelope(&mut |p| {
-                            body = Some(p.parse_times()?);
-                            Ok(())
-                        })?;
-                        Some((ver, req(body, "data")?))
+                        Some(p.parse_section(Parser::parse_times)?)
                     };
                     set_once(&mut times, v)
+                }
+                "details" => {
+                    let v = p.parse_section(Parser::parse_details)?;
+                    set_once(&mut details, v)
                 }
                 _ => Err(malformed("unknown section")),
             })?;
@@ -764,6 +841,7 @@ pub(crate) fn decode_document(text: &str) -> Result<ParsedDocument, DataError> {
                     req(totals, "totals")?,
                     req(tips, "tips")?,
                     times.flatten(),
+                    details,
                 ),
             )
         }
@@ -773,7 +851,8 @@ pub(crate) fn decode_document(text: &str) -> Result<ParsedDocument, DataError> {
     if parser.pos != parser.bytes.len() {
         return Err(malformed("trailing characters"));
     }
-    let (settings, difficulty, tile_sets, totals, tips, times) = req(sections, "sections")?;
+    let (settings, difficulty, tile_sets, totals, tips, times, details) =
+        req(sections, "sections")?;
     Ok(ParsedDocument {
         format: req(format, "format")?,
         settings,
@@ -782,6 +861,7 @@ pub(crate) fn decode_document(text: &str) -> Result<ParsedDocument, DataError> {
         totals,
         tips,
         times,
+        details,
     })
 }
 

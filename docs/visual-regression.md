@@ -4,7 +4,7 @@
 full-page screenshots, and compares them with the images committed in
 `e2e/visual/baseline/<platform>/`. It covers a phone upright and on its side, a desktop width,
 light and dark, a 6x6 board, an open tile popover, an open clue popup, a lit and a
-crossed-out clue, the hamburger menu, the settings page, the words view, and the optional
+crossed-out clue, the hamburger menu, the settings page, the stats page, the words view, and the optional
 timer.
 A run fails when dimensions change, more than 0.1% of a shot's pixels differ,
 or a baseline is missing. The design reference is the phone-layout prototype

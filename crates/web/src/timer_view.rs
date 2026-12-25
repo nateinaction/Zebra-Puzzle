@@ -40,7 +40,8 @@ fn figure(i18n: I18n, message: &'static str, seconds: u64) -> impl IntoView {
     }
 }
 
-/// The timer. Show it only while a puzzle is being timed.
+/// The timer. Show it only when the player has turned it on and the puzzle is
+/// being timed.
 #[component]
 #[allow(
     clippy::must_use_candidate,

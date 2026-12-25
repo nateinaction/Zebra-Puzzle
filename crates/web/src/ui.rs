@@ -88,20 +88,22 @@ pub fn boxed_fn<T: 'static>(
     move || f()
 }
 
-/// The "Back to puzzle" button shared by Settings, Data, and Help screens.
+/// The top of a page that covers the puzzle: a way back, then the page's name.
 #[component]
 #[allow(
     clippy::must_use_candidate,
     reason = "the component macro generates this signature"
 )]
-pub fn BackButton(
+pub fn PageHeader(
     /// The language in force.
     i18n: I18n,
     /// The screen being shown, so Back returns to the puzzle.
     screen: RwSignal<Screen>,
+    /// Message id of the page's name.
+    name: &'static str,
 ) -> impl IntoView {
     view! {
-        <p>
+        <div class="page-head">
             <button
                 type="button"
                 id=dom_ids::SCREEN_BACK
@@ -112,7 +114,8 @@ pub fn BackButton(
             >
                 {say_text(i18n, "back-to-puzzle")}
             </button>
-        </p>
+            <h2>{say_text(i18n, name)}</h2>
+        </div>
     }
 }
 

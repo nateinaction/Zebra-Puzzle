@@ -1,5 +1,5 @@
 //! The application shell: routes between setup and play screens, wires the
-//! top bar, settings, data, help, and feedback overlays, and composes a running
+//! top bar, settings, stats, help, and feedback overlays, and composes a running
 //! puzzle from [`crate::session`], [`crate::board::Board`],
 //! [`crate::announcer::LiveRegion`], and [`crate::clue_dock::ClueDock`].
 
@@ -21,7 +21,6 @@ use crate::board::Board;
 use crate::clue_dock::ClueDock;
 use crate::clues::{self, Mode};
 use crate::config::{parse_query, random_seed, seed_hex, Config};
-use crate::data_panel::DataPanel;
 use crate::dom_ids;
 use crate::feedback::FeedbackDialog;
 use crate::game::{self, Step};
@@ -32,6 +31,7 @@ use crate::settings::SettingsScreen;
 use crate::setup::{family_key, Planned};
 use crate::setup_screen::SetupScreen;
 use crate::sound::{self, Cue};
+use crate::stats_view::StatsScreen;
 use crate::storage::{self, Notice};
 use crate::teach::{Topic, NOTE_BOARD, NOTE_WARNING};
 use crate::teach_view::{Explainer, HelpPage, Note};
@@ -102,7 +102,7 @@ fn diagnostic_board(config: &Config) -> DiagnosticBoard {
     }
 }
 
-/// Which main view sits behind the settings, data, and help overlays.
+/// Which main view sits behind the settings, stats, and help overlays.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Page {
     Setup(u32),
@@ -321,8 +321,8 @@ pub fn App() -> impl IntoView {
             }
             key=|s| *s
             children=move |overlay| match overlay {
-                Screen::Settings => EitherOf3::A(view! { <SettingsScreen i18n data notice screen /> }),
-                Screen::Data => EitherOf3::B(view! { <DataPanel i18n data notice screen on_erase /> }),
+                Screen::Settings => EitherOf3::A(view! { <SettingsScreen i18n data notice screen on_erase /> }),
+                Screen::Stats => EitherOf3::B(view! { <StatsScreen i18n data screen /> }),
                 Screen::Help | Screen::Play => EitherOf3::C(view! { <HelpPage i18n screen /> }),
             }
         />
@@ -362,7 +362,7 @@ fn Game(
     let initial_play = web_session.play().clone();
     let initial_can_undo = web_session.can_undo();
     let initial_failed = web_session.last_failed_at();
-    let initial_warned = web_session.warned();
+    let initial_warnings = web_session.warnings();
     let initial_marks = restored.marks;
     let session = StoredValue::new(web_session);
     let save_steps = move || {
@@ -382,7 +382,7 @@ fn Game(
     });
     let toaster = Toaster::new();
     let announcer = Announcer::new();
-    let warned = RwSignal::new(initial_warned);
+    let warnings = RwSignal::new(initial_warnings);
     let on_screen = Memo::new(move |_| screen.get() == Screen::Play);
     let timer_active = Memo::new(move |_| {
         screen.get() == Screen::Play && open.get().is_none() && !feedback_open.get()
@@ -397,7 +397,7 @@ fn Game(
             finished_on_load,
             timer_active,
             view,
-            warned,
+            warnings,
             data,
             notice,
         },
@@ -555,7 +555,6 @@ fn Game(
             }
         }
         Outcome::Warning { broken: clue } => {
-            warned.set(true);
             broken.set(clue);
             if clue.is_some() {
                 reveal.set(clue);
@@ -582,6 +581,7 @@ fn Game(
         let Some(step) = session.try_update_value(|s| s.apply(action)) else {
             return;
         };
+        warnings.set(session.with_value(session::WebSession::warnings));
         if step.applied() {
             play.set(session.with_value(|s| s.play().clone()));
             save_steps();
@@ -771,11 +771,11 @@ fn Game(
                     </div>
                 </div>
             </Show>
-            <Show when=boxed_fn(Box::new(move || elapsed.with(Option::is_some)))>
+            <Show when=boxed_fn(Box::new(move || data.with(|d| d.times.enabled) && elapsed.with(Option::is_some)))>
                 <TimerView i18n reading status=Signal::derive(move || view.with(|v| v.status)) average />
             </Show>
             <Note id=NOTE_BOARD message="note-first-board" show=Signal::derive(|| true) data notice i18n />
-            <Note id=NOTE_WARNING message="note-first-warning" show=warned.into() data notice i18n />
+            <Note id=NOTE_WARNING message="note-first-warning" show=Signal::derive(move || warnings.get() > 0) data notice i18n />
             <Board
                 categories=usize::from(config.categories)
                 positions=usize::from(config.positions)
