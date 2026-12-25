@@ -6,12 +6,14 @@
     "test": "playwright test",
     "test:dev": "node run-dev.mjs",
     "perf": "node perf.mjs",
+    "lighthouse": "node lighthouse.mjs",
     "visual": "node visual.mjs",
     "visual:update": "UPDATE=1 node visual.mjs"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.10.2",
     "@playwright/test": "1.56.1",
+    "lighthouse": "^13.9.1",
     "pixelmatch": "^7.1.0",
     "pngjs": "^7.0.0"
   }

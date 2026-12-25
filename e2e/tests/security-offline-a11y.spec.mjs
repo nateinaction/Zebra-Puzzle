@@ -84,6 +84,26 @@ test('the shell serves manifest and favicon, applies the saved theme before wasm
   await page.emulateMedia({ colorScheme: 'light' });
   await page.goto('/');
   await page.getByRole('heading', { name: 'New puzzle' }).waitFor();
+
+  const shellMeta = await page.evaluate(() => {
+    const desc = document.querySelector('meta[name="description"]')?.getAttribute('content') ?? '';
+    const modulePreload = document.querySelector('link[rel="modulepreload"][href="zebra-web.js"]');
+    const wasmPreload = document.querySelector('link[rel="preload"][href="zebra-web_bg.wasm"][as="fetch"]');
+    const resources = performance.getEntriesByType('resource').map((r) => r.name);
+    return {
+      desc: desc.trim(),
+      hasModulePreload: Boolean(modulePreload),
+      hasWasmPreload: Boolean(wasmPreload && wasmPreload.hasAttribute('crossorigin')),
+      jsCount: resources.filter((n) => n.endsWith('/zebra-web.js')).length,
+      wasmCount: resources.filter((n) => n.endsWith('/zebra-web_bg.wasm')).length,
+    };
+  });
+  assert.ok(shellMeta.desc.length > 0, 'index.html should include a meta description');
+  assert.equal(shellMeta.hasModulePreload, true, 'index.html should modulepreload zebra-web.js');
+  assert.equal(shellMeta.hasWasmPreload, true, 'index.html should preload zebra-web_bg.wasm with crossorigin');
+  assert.equal(shellMeta.jsCount, 1, 'zebra-web.js should be fetched once (reusing modulepreload)');
+  assert.equal(shellMeta.wasmCount, 1, 'zebra-web_bg.wasm should be fetched once (reusing preload)');
+
   await openSettings(page);
   await page.selectOption('#theme', 'dark');
   await closeSettings(page);
