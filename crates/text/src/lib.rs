@@ -1048,7 +1048,7 @@ mod tests {
         let text_names = [
             "name", "nom", "gen", "dat", "ins", "g", "a", "b", "c", "b_of", "c_of", "b_dat",
             "c_dat", "b_ins", "c_ins", "b_so", "c_so", "family", "tile", "tiles", "clues", "clue",
-            "kind", "detail", "section", "topic", "what", "time", "average", "total",
+            "kind", "detail", "section", "topic", "what", "time", "total",
         ];
         let number_names = [
             "position",
@@ -1068,6 +1068,7 @@ mod tests {
             "timed",
             "current",
             "remaining",
+            "on",
         ];
         for l in Language::ALL {
             let text = Text::new(l).expect("text");
@@ -1277,36 +1278,6 @@ mod tests {
             summary(Language::Russian, 5),
             "В этом файле: 5 побед, 5 поражений, 5 запомненных размеров поля, 5 наборов фишек, 5 скрытых советов. Решено на время: 5. Применение заменит ваши текущие данные."
         );
-
-        let totals = |l: Language, wins: u64, losses: u64| {
-            Text::new(l)
-                .expect("text")
-                .format(
-                    "data-totals-row",
-                    &[
-                        ("kind", Arg::from("3x4")),
-                        ("wins", Arg::from(wins)),
-                        ("losses", Arg::from(losses)),
-                    ],
-                )
-                .expect("totals")
-        };
-        assert_eq!(totals(Language::Spanish, 1, 1), "3x4: 1 ganado, 1 perdido");
-        assert_eq!(
-            totals(Language::Spanish, 2, 0),
-            "3x4: 2 ganados, 0 perdidos"
-        );
-        assert_eq!(totals(Language::French, 1, 0), "3x4 : 1 gagné, 0 perdu");
-        assert_eq!(totals(Language::French, 2, 3), "3x4 : 2 gagnés, 3 perdus");
-        assert_eq!(
-            totals(Language::Portuguese, 1, 0),
-            "3x4: 1 ganho, 0 perdidos"
-        );
-        assert_eq!(
-            totals(Language::Russian, 1, 2),
-            "3x4: 1 победа, 2 поражения"
-        );
-        assert_eq!(totals(Language::Russian, 5, 1), "3x4: 5 побед, 1 поражение");
     }
 
     #[test]

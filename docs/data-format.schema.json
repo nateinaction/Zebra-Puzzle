@@ -125,6 +125,40 @@
               "$ref": "#/$defs/timesData"
             }
           }
+        },
+        "details": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "version",
+            "data"
+          ],
+          "properties": {
+            "version": {
+              "type": "integer",
+              "const": 1
+            },
+            "data": {
+              "$ref": "#/$defs/detailsData"
+            }
+          }
+        },
+        "stats": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "version",
+            "data"
+          ],
+          "properties": {
+            "version": {
+              "type": "integer",
+              "const": 1
+            },
+            "data": {
+              "$ref": "#/$defs/statsData"
+            }
+          }
         }
       }
     }
@@ -354,6 +388,82 @@
               "$ref": "#/$defs/timeTally"
             }
           }
+        }
+      }
+    },
+    "detail": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "warnings",
+        "unaided_wins",
+        "best_seconds",
+        "lost_seconds"
+      ],
+      "properties": {
+        "warnings": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "unaided_wins": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "best_seconds": {
+          "$ref": "#/$defs/secondsOrNull"
+        },
+        "lost_seconds": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "secondsOrNull": {
+      "description": "Whole seconds, or null when no win was timed.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 4294967295
+    },
+    "detailsData": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "by_kind"
+      ],
+      "properties": {
+        "by_kind": {
+          "type": "object",
+          "additionalProperties": false,
+          "patternProperties": {
+            "^[3-8]x[4-8]/(warning|loss|quiet)$": {
+              "$ref": "#/$defs/detail"
+            }
+          }
+        }
+      }
+    },
+    "statsData": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "results",
+        "wrong_moves"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "results": {
+          "type": "boolean"
+        },
+        "wrong_moves": {
+          "type": "boolean"
         }
       }
     }

@@ -20,7 +20,7 @@ use crate::i18n::I18n;
 use crate::storage::{commit, Notice};
 use crate::teach::{tip_visible, Topic, ALL, STRIP_POSITIONS, STRIP_ROWS};
 use crate::toolbar::Screen;
-use crate::ui::{bool_attr, boxed_ev, boxed_fn, say_text, BackButton, ModalDialog};
+use crate::ui::{bool_attr, boxed_ev, boxed_fn, say_text, ModalDialog, PageHeader};
 
 /// The animals, fruit and food families the examples draw from.
 fn example_families() -> Vec<Family> {
@@ -250,9 +250,8 @@ pub fn HelpPage(
         .map(|&topic| view! { <section class="topic">{body(topic, i18n, None)}</section> })
         .collect_view();
     view! {
-        <main>
-            <h2>{say_text(i18n, "help-page-title")}</h2>
-            <BackButton i18n screen />
+        <main class="page">
+            <PageHeader i18n screen name="help-page-title" />
             {topics}
         </main>
     }

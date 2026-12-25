@@ -16,7 +16,10 @@
 # style.css 12000 -> 14000: a layout of its own for a phone held upright (larger
 # candidate pictures, a clue dock of one fixed height, icon filters; measured
 # 12,700 B gzip, plus about 10%).
+# style.css 14000 -> 15500: the stats page, the tile set picker with its cards
+# and groups, settings rows and switches, and the new-puzzle form's cards
+# (measured about 14,000 B gzip, plus about 10%).
 
 zebra-web_bg.wasm 490000
 zebra-web.js 10000
-style.css 14000
+style.css 15500

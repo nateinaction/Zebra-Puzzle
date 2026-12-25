@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {
   allKinds,
   chooseClueView,
-  closeSettings,
+  closeScreen,
   clueAction,
   drag,
   openSettings,
@@ -182,7 +182,7 @@ phoneTest('changing a setting leaves the clues a page at a time', async ({ page 
   await openSettings(page);
   await page.locator('#sound-toggle').uncheck();
   await page.waitForTimeout(100);
-  await closeSettings(page);
+  await closeScreen(page);
   await page.locator('.clue-panel').waitFor();
   await page.waitForTimeout(100);
   assert.equal(await shown(), first);

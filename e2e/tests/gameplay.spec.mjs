@@ -2,14 +2,15 @@ import assert from 'node:assert/strict';
 import {
   active,
   choose,
-  closeSettings,
+  closeScreen,
   clueAction,
   loseAndRead,
   openClueExplanation,
-  openDataPage,
   openSettings,
+  openStats,
   settings,
   solve,
+  stat,
   test,
 } from './fixtures.mjs';
 
@@ -107,7 +108,7 @@ test('the timer is off by default, and once on it times, saves and averages solv
   await page.locator('#timer-toggle').check();
   // It stands still behind the settings.
   await page.clock.runFor(5000);
-  await closeSettings(page);
+  await closeScreen(page);
   assert.equal(await time.textContent(), 'Time: 0:00');
   await page.clock.runFor(65000);
   const shown = await time.textContent();
@@ -126,17 +127,24 @@ test('the timer is off by default, and once on it times, saves and averages solv
   await solve(page);
   await page.getByText('You solved it.').first().waitFor();
   assert.match(await page.locator('.timer').textContent(), /Average for this kind of puzzle: 1:\d\d/);
-  await openDataPage(page);
-  assert.match(await page.locator('#times').textContent(), /^3x4\/1\/warning: average 1:\d\d, solved 1, total 1:\d\d$/);
+  await openStats(page);
+  const played = await stat(page, '#stats-overall', 'time');
+  assert.match(played, /^1:\d\d$/);
+  for (const name of ['best', 'average', 'total']) {
+    assert.equal(await stat(page, '#stats-3x4-warning', name), played, name);
+  }
   // Off again: no times on show, nothing kept for the puzzle.
-  await closeSettings(page);
+  await closeScreen(page);
   await openSettings(page);
   await page.locator('#timer-toggle').uncheck();
-  await closeSettings(page);
+  await closeScreen(page);
   assert.equal(await time.count(), 0);
   assert.equal(await stored(), null);
-  await openDataPage(page);
-  assert.equal(await page.locator('#times').count(), 0);
+  await openStats(page);
+  assert.equal(await page.locator('[data-stat=stats-time], [data-stat=stats-best], [data-stat=stats-average], [data-stat=stats-total]').count(), 0);
+  // The page says where the timer is, and takes the player there.
+  await page.locator('#stats-settings').click();
+  assert.equal(await page.locator('#timer-toggle').isVisible(), true);
 });
 
 test('the timer pauses on Feedback, Help, and document visibilitychange, skips storage at 0:00, and resumes after mid-puzzle toggle', async ({ page }) => {
@@ -156,7 +164,7 @@ test('the timer pauses on Feedback, Help, and document visibilitychange, skips s
   await page.clock.runFor(5000);
   // Before move 1 and before time advances, nothing is written to localStorage.
   assert.equal(await stored(), null);
-  await closeSettings(page);
+  await closeScreen(page);
   assert.equal(await time.textContent(), 'Time: 0:00');
   assert.equal(await stored(), null);
 
@@ -212,14 +220,14 @@ test('the timer pauses on Feedback, Help, and document visibilitychange, skips s
   const beforeToggle = await readSeconds();
   await openSettings(page);
   await page.locator('#timer-toggle').uncheck();
-  await closeSettings(page);
+  await closeScreen(page);
   assert.equal(await time.count(), 0);
   assert.equal(await stored(), null);
   await page.clock.runFor(10000);
 
   await openSettings(page);
   await page.locator('#timer-toggle').check();
-  await closeSettings(page);
+  await closeScreen(page);
   const afterToggle = await readSeconds();
   assert.ok(
     afterToggle >= beforeToggle && afterToggle <= beforeToggle + 1,
@@ -311,7 +319,7 @@ test('switching failure setting on the same seed does not leak moves, marks, or 
   await page.waitForSelector('[role=grid]');
   await openSettings(page);
   await page.locator('#timer-toggle').check();
-  await closeSettings(page);
+  await closeScreen(page);
   await page.clock.runFor(15000);
   assert.match(await time.textContent(), /^Time: 0:1[4-6]$/);
   await choose(page, page.locator('[data-state=open] button.cand[data-status=candidate]').first());

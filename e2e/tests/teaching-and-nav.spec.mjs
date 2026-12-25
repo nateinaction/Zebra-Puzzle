@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import {
   chooseLanguage,
-  closeSettings,
+  closeScreen,
   clueAction,
   loseAndRead,
   openClueExplanation,
-  openData,
+  openFreshSettings,
   openSettings,
   settings,
   test,
@@ -98,7 +98,7 @@ test('first-sight tips show once, do not block play, stay dismissed, and can be 
   await page.goto(`/?${settings}&failure=warning`);
   await page.waitForSelector('[role=grid]');
   assert.equal(await page.locator('[data-note=first-board]').count(), 0);
-  await openData(page);
+  await openFreshSettings(page);
   await page.locator('#tips-reset').click();
   await page.getByText('The tips will show again.').waitFor();
   await page.goto(`/?${settings}&failure=warning`);
@@ -146,7 +146,7 @@ test('the title sits beside the menu on every page, and other pages name themsel
   await openSettings(page);
   assert.equal(await page.getByRole('heading', { level: 1 }).textContent(), 'Zebra Puzzle');
   await page.getByRole('heading', { name: 'Settings', level: 2 }).waitFor();
-  await closeSettings(page);
+  await closeScreen(page);
   await page.locator('#menu-button').click();
   await page.locator('#menu-howto').click();
   await page.getByRole('heading', { name: 'How to play', level: 2 }).waitFor();
@@ -196,7 +196,7 @@ test('a hamburger menu at the top left holds Settings and How to play, and Setti
   }
   await page.locator('#menu-button').click();
   assert.equal(await page.locator('#menu-button').getAttribute('aria-expanded'), 'true');
-  assert.deepEqual(await page.locator('#menu button').allTextContents(), ['New puzzle', 'Settings', 'Your data', 'How to play']);
+  assert.deepEqual(await page.locator('#menu button').allTextContents(), ['New puzzle', 'Stats', 'Settings', 'How to play']);
   await page.waitForFunction(() => document.activeElement?.id === 'menu-new');
   // Escape closes it and gives focus back.
   await page.keyboard.press('Escape');
@@ -214,7 +214,7 @@ test('a hamburger menu at the top left holds Settings and How to play, and Setti
     assert.equal(await page.locator(id).isVisible(), true, id);
   }
   assert.equal(await page.locator('[role=grid]').isVisible(), false);
-  await closeSettings(page);
+  await closeScreen(page);
   assert.equal(await page.locator('[role=grid]').isVisible(), true);
   assert.equal(await page.locator('.clue').first().getAttribute('data-lit'), 'true');
 });
@@ -225,11 +225,11 @@ test('hamburger menu supports ArrowDown/ArrowUp navigation and closes when Tab l
   await page.locator('#menu-button').click();
   await page.waitForFunction(() => document.activeElement?.id === 'menu-new');
   await page.keyboard.press('ArrowDown');
-  assert.equal(await page.evaluate(() => document.activeElement?.id), 'menu-settings');
+  assert.equal(await page.evaluate(() => document.activeElement?.id), 'menu-stats');
   await page.keyboard.press('ArrowDown');
-  assert.equal(await page.evaluate(() => document.activeElement?.id), 'menu-data');
-  await page.keyboard.press('ArrowUp');
   assert.equal(await page.evaluate(() => document.activeElement?.id), 'menu-settings');
+  await page.keyboard.press('ArrowUp');
+  assert.equal(await page.evaluate(() => document.activeElement?.id), 'menu-stats');
   await page.keyboard.press('ArrowUp');
   assert.equal(await page.evaluate(() => document.activeElement?.id), 'menu-new');
   await page.keyboard.press('ArrowUp');

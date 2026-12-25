@@ -7,7 +7,7 @@ use std::collections::VecDeque;
 use leptos::prelude::*;
 use zebra_core::play::{Action, Failure, Outcome, Play, Status, View};
 use zebra_core::session::{Session, StepOutcome, MAX_HISTORY};
-use zebra_data::{record, record_time, GameResult, PlayerData};
+use zebra_data::{record, record_details, record_time, GameResult, PlayerData};
 
 use crate::config::{seed_hex, Config};
 use crate::game::{self, Step};
@@ -142,13 +142,13 @@ pub const fn game_result(status: Status, warned: bool) -> Option<GameResult> {
 }
 
 /// Pure web session state: combines [`Session`] (exact board moves, forced
-/// cascades, and undo) with interleaved clue hide/show steps and whether a
-/// warning has been shown during this puzzle.
+/// cascades, and undo) with interleaved clue hide/show steps and how many
+/// warnings have been shown during this puzzle.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WebSession {
     core: Session,
     timeline: VecDeque<TimelineItem>,
-    warned: bool,
+    warnings: u32,
 }
 
 impl WebSession {
@@ -158,7 +158,7 @@ impl WebSession {
         Self {
             core: Session::new(play),
             timeline: VecDeque::new(),
-            warned: false,
+            warnings: 0,
         }
     }
 
@@ -166,15 +166,15 @@ impl WebSession {
     ///
     /// Saved text is untrusted: if it fails to decode, names a clue out of
     /// range, or contains a move the core refuses or warns on, returns `None`
-    /// so the caller starts fresh. Accepts an optional leading `!` flag for a
-    /// prior warning, player-only saves, and legacy saves that interleaved
+    /// so the caller starts fresh. Accepts an optional leading `!` and count for
+    /// prior warnings, player-only saves, and legacy saves that interleaved
     /// cascaded forced moves.
     #[must_use]
     pub fn hydrate(start: Play, clue_count: usize, encoded: &str) -> Option<Self> {
-        let (warned, step_text) = storage::decode_moves_payload(encoded);
+        let (warnings, step_text) = storage::decode_moves_payload(encoded);
         let steps = game::decode_steps(step_text)?;
         let mut session = Self::new(start);
-        session.warned = warned;
+        session.warnings = warnings;
         let mut pending_forced: VecDeque<Action> = VecDeque::new();
         for step in steps {
             match step {
@@ -202,7 +202,7 @@ impl WebSession {
         Some(session)
     }
 
-    /// Encodes the warned flag, player moves, and clue toggles using the
+    /// Encodes the warning count, player moves, and clue toggles using the
     /// `zebra.moves` wire format.
     #[must_use]
     pub fn encode(&self) -> String {
@@ -220,7 +220,7 @@ impl WebSession {
                 }
             }
         }
-        storage::encode_moves_payload(self.warned, &steps)
+        storage::encode_moves_payload(self.warnings, &steps)
     }
 
     /// The underlying [`Play`] state.
@@ -238,13 +238,19 @@ impl WebSession {
     /// Whether a warning has been shown during this puzzle.
     #[must_use]
     pub const fn warned(&self) -> bool {
-        self.warned
+        self.warnings > 0
+    }
+
+    /// How many player moves met a warning during this puzzle.
+    #[must_use]
+    pub const fn warnings(&self) -> u32 {
+        self.warnings
     }
 
     /// The result to record once finished, or `None` while still in progress.
     #[must_use]
     pub const fn result(&self) -> Option<GameResult> {
-        game_result(self.core.status(), self.warned)
+        game_result(self.core.status(), self.warned())
     }
 
     /// The semantic view of the current board.
@@ -286,7 +292,7 @@ impl WebSession {
                 .iter()
                 .any(|f| matches!(f.outcome, Outcome::Warning { .. }))
         {
-            self.warned = true;
+            self.warnings = self.warnings.saturating_add(1);
         }
         if step.applied() {
             // If core history was at capacity, drop the oldest board move marker
@@ -436,8 +442,8 @@ pub struct SessionHooks {
     pub timer_active: Memo<bool>,
     /// Current semantic view of the puzzle.
     pub view: Memo<View>,
-    /// Whether a warning has been shown during this puzzle.
-    pub warned: RwSignal<bool>,
+    /// How many warnings have been shown during this puzzle.
+    pub warnings: RwSignal<u32>,
     /// Player data signal.
     pub data: RwSignal<PlayerData>,
     /// Storage notice signal.
@@ -459,13 +465,13 @@ pub fn attach_hooks(
         finished_on_load,
         timer_active,
         view,
-        warned,
+        warnings,
         data,
         notice,
     } = hooks;
     let elapsed = timer::track(
         id,
-        Memo::new(move |_| data.with(|d| d.times.enabled)),
+        Memo::new(move |_| data.with(PlayerData::is_timing)),
         has_steps,
         Memo::new(move |_| timer_active.get() && view.with(|v| v.status == Status::InProgress)),
     );
@@ -478,7 +484,7 @@ pub fn attach_hooks(
             return;
         }
         recorded.set_value(true);
-        let Some(result) = game_result(status, warned.get_untracked()) else {
+        let Some(result) = game_result(status, warnings.get_untracked() > 0) else {
             return;
         };
         let next = match record(
@@ -517,6 +523,26 @@ pub fn attach_hooks(
                 }
             }
             _ => next,
+        };
+        let next = match record_details(
+            &next,
+            categories,
+            positions,
+            failure,
+            result,
+            warnings.get_untracked(),
+            elapsed.get_untracked(),
+        ) {
+            Ok(detailed) => detailed,
+            Err(e) => {
+                tracing::error!(
+                    categories,
+                    positions,
+                    reason = storage::reason(&e),
+                    "finished puzzle details could not be recorded"
+                );
+                next
+            }
         };
         commit(data, notice, next);
     });

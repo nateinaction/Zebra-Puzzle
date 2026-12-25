@@ -214,7 +214,7 @@ export async function openSettings(page) {
   await page.waitForFunction(() => document.activeElement?.id === 'screen-back');
 }
 
-export async function closeSettings(page) {
+export async function closeScreen(page) {
   await page.locator('#screen-back').click();
 }
 
@@ -222,14 +222,14 @@ export async function closeSettings(page) {
 export async function chooseClueView(page, view) {
   await openSettings(page);
   await page.locator(`#clue-view-${view}`).click();
-  await closeSettings(page);
+  await closeScreen(page);
 }
 
 // Chooses the interface language by its own name, then returns to the puzzle.
 export async function chooseLanguage(page, name) {
   await openSettings(page);
   await page.locator('#lang').selectOption({ label: name });
-  await closeSettings(page);
+  await closeScreen(page);
 }
 
 // Opens the popup of a clue and presses one of its buttons.
@@ -326,18 +326,22 @@ export async function playSolution(page, rows, failure) {
   }
 }
 
-// "Your data" is a page of its own, reached through the hamburger menu; Back returns.
-export async function openDataPage(page) {
+// The stats page is reached through the hamburger menu; Back returns.
+export async function openStats(page) {
   await page.locator('#menu-button').click();
-  await page.locator('#menu-data').click();
-  await page.locator('#screen-back').waitFor();
+  await page.locator('#menu-stats').click();
+  await page.locator('#stats').waitFor();
   await page.waitForFunction(() => document.activeElement?.id === 'screen-back');
 }
 
-export async function openData(page) {
+// One figure off the stats page: `stat(page, '#stats-overall', 'wins')`.
+export const stat = (page, within, name) => page.locator(`${within} [data-stat=stats-${name}] dd`).textContent();
+
+// "Your data" and the tile sets are parts of the settings page.
+export async function openFreshSettings(page) {
   await page.goto('/');
   await page.getByRole('heading', { name: 'New puzzle' }).waitFor();
-  await openDataPage(page);
+  await openSettings(page);
 }
 
 // Drags a finger over the clues with real touch input, so the browser decides

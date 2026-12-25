@@ -1088,6 +1088,31 @@ mod tests {
 
     #[test]
     #[wasm_bindgen_test::wasm_bindgen_test]
+    fn no_board_shows_two_flags_that_look_alike_and_small_boards_have_the_us_flag() {
+        let sets = builtin();
+        let flags = &sets
+            .iter()
+            .find(|s| s.id == "flags")
+            .expect("flags")
+            .families[0];
+        let at = |name: &str| {
+            flags
+                .tiles
+                .iter()
+                .position(|t| t.names.english.text == name)
+        };
+        assert!(
+            at("flag of the United States").expect("US")
+                < usize::from(crate::params::MIN_POSITIONS)
+        );
+        // Three upright bands with a white middle: Italy and Mexico beside France.
+        assert_eq!(at("flag of Italy"), None);
+        assert!(at("flag of France").expect("France") < usize::from(crate::grid::MAX_DIMENSION));
+        assert!(at("flag of Mexico").expect("Mexico") >= usize::from(crate::grid::MAX_DIMENSION));
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
     fn sets_that_share_an_emoji_are_never_on_one_board() {
         let sets = builtin();
         let all = all_ids(&sets);

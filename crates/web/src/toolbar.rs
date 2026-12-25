@@ -12,30 +12,37 @@ use crate::feedback::FeedbackButton;
 use crate::i18n::{html_lang, I18n};
 use crate::ui::{bool_attr, boxed_ev, boxed_fn, say_text};
 
-const MENU_ITEMS: [&str; 4] = [
-    dom_ids::MENU_NEW,
-    dom_ids::MENU_SETTINGS,
-    dom_ids::MENU_DATA,
-    dom_ids::MENU_HOWTO,
-];
-
-/// Next menu item id for arrow / Home / End navigation inside `#menu`.
+/// The menu items on show, in order. Stats is there only while something
+/// is being counted.
 #[must_use]
-pub fn step_menu_item(current: &str, key: &str) -> Option<&'static str> {
-    let index = MENU_ITEMS.iter().position(|&id| id == current);
+pub fn menu_items(stats: bool) -> Vec<&'static str> {
+    [
+        Some(dom_ids::MENU_NEW),
+        stats.then_some(dom_ids::MENU_STATS),
+        Some(dom_ids::MENU_SETTINGS),
+        Some(dom_ids::MENU_HOWTO),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
+/// Next of `items` for arrow / Home / End navigation inside `#menu`.
+#[must_use]
+pub fn step_menu_item(items: &[&'static str], current: &str, key: &str) -> Option<&'static str> {
+    let index = items.iter().position(|&id| id == current);
+    let last = items.len().checked_sub(1)?;
     match key {
         "ArrowDown" => {
-            let next = index.map_or(0, |i| (i + 1) % MENU_ITEMS.len());
-            MENU_ITEMS.get(next).copied()
+            let next = index.map_or(0, |i| if i == last { 0 } else { i + 1 });
+            items.get(next).copied()
         }
         "ArrowUp" => {
-            let prev = index.map_or(MENU_ITEMS.len() - 1, |i| {
-                (i + MENU_ITEMS.len() - 1) % MENU_ITEMS.len()
-            });
-            MENU_ITEMS.get(prev).copied()
+            let prev = index.map_or(last, |i| i.checked_sub(1).unwrap_or(last));
+            items.get(prev).copied()
         }
-        "Home" => MENU_ITEMS.first().copied(),
-        "End" => MENU_ITEMS.last().copied(),
+        "Home" => items.first().copied(),
+        "End" => items.last().copied(),
         _ => None,
     }
 }
@@ -46,10 +53,10 @@ pub fn step_menu_item(current: &str, key: &str) -> Option<&'static str> {
 pub enum Screen {
     /// The puzzle, or the form that starts one.
     Play,
-    /// The settings page.
+    /// The stats page.
+    Stats,
+    /// The settings page, which also holds export, import and erase.
     Settings,
-    /// "Your data": totals, tile sets, export, import and erase.
-    Data,
     /// The "How to play" page.
     Help,
 }
@@ -111,6 +118,8 @@ pub fn new_puzzle() {
 pub fn TopBar(
     /// The language in force.
     i18n: I18n,
+    /// The player's data, which says whether there is a stats page.
+    data: RwSignal<PlayerData>,
     /// The screen being shown.
     screen: RwSignal<Screen>,
     /// Whether the feedback notes dialog is open.
@@ -174,7 +183,8 @@ pub fn TopBar(
                             .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
                             .map(|e| e.id())
                             .unwrap_or_default();
-                        if let Some(target) = step_menu_item(&current, &key) {
+                        let items = menu_items(data.with_untracked(PlayerData::counts_anything));
+                        if let Some(target) = step_menu_item(&items, &current, &key) {
                             ev.prevent_default();
                             focus_id(target);
                         }
@@ -189,11 +199,14 @@ pub fn TopBar(
                         {say_text(i18n, "new-puzzle")}
                     </button>
                     {[
+                        (dom_ids::MENU_STATS, Screen::Stats, "stats-title"),
                         (dom_ids::MENU_SETTINGS, Screen::Settings, "menu-settings"),
-                        (dom_ids::MENU_DATA, Screen::Data, "data-heading"),
                         (dom_ids::MENU_HOWTO, Screen::Help, "help-open"),
                     ]
                     .into_iter()
+                    .filter(|&(id, _, _)| {
+                        id != dom_ids::MENU_STATS || data.with_untracked(PlayerData::counts_anything)
+                    })
                     .map(|(id, target, msg)| {
                         view! {
                             <button type="button" id=id on:click=boxed_ev(Box::new(move |_| go(target)))>
@@ -210,7 +223,7 @@ pub fn TopBar(
 
 #[cfg(test)]
 mod tests {
-    use super::{step_menu_item, theme_attr};
+    use super::{menu_items, step_menu_item, theme_attr};
     use crate::dom_ids;
     use zebra_data::Theme;
 
@@ -223,30 +236,39 @@ mod tests {
 
     #[test]
     fn menu_arrows_step_and_wrap_between_items() {
+        // With stats off the arrows pass from New puzzle straight to Settings.
         assert_eq!(
-            step_menu_item(dom_ids::MENU_NEW, "ArrowDown"),
+            step_menu_item(&menu_items(false), dom_ids::MENU_NEW, "ArrowDown"),
             Some(dom_ids::MENU_SETTINGS)
         );
+        assert_eq!(step_menu_item(&[], dom_ids::MENU_NEW, "ArrowDown"), None);
         assert_eq!(
-            step_menu_item(dom_ids::MENU_HOWTO, "ArrowDown"),
+            step_menu_item(&menu_items(true), dom_ids::MENU_NEW, "ArrowDown"),
+            Some(dom_ids::MENU_STATS)
+        );
+        assert_eq!(
+            step_menu_item(&menu_items(true), dom_ids::MENU_HOWTO, "ArrowDown"),
             Some(dom_ids::MENU_NEW)
         );
         assert_eq!(
-            step_menu_item(dom_ids::MENU_NEW, "ArrowUp"),
+            step_menu_item(&menu_items(true), dom_ids::MENU_NEW, "ArrowUp"),
             Some(dom_ids::MENU_HOWTO)
         );
         assert_eq!(
-            step_menu_item(dom_ids::MENU_DATA, "ArrowUp"),
-            Some(dom_ids::MENU_SETTINGS)
+            step_menu_item(&menu_items(true), dom_ids::MENU_SETTINGS, "ArrowUp"),
+            Some(dom_ids::MENU_STATS)
         );
         assert_eq!(
-            step_menu_item(dom_ids::MENU_DATA, "Home"),
+            step_menu_item(&menu_items(true), dom_ids::MENU_STATS, "Home"),
             Some(dom_ids::MENU_NEW)
         );
         assert_eq!(
-            step_menu_item(dom_ids::MENU_NEW, "End"),
+            step_menu_item(&menu_items(true), dom_ids::MENU_NEW, "End"),
             Some(dom_ids::MENU_HOWTO)
         );
-        assert_eq!(step_menu_item(dom_ids::MENU_NEW, "Enter"), None);
+        assert_eq!(
+            step_menu_item(&menu_items(true), dom_ids::MENU_NEW, "Enter"),
+            None
+        );
     }
 }

@@ -7,10 +7,10 @@ import AxeBuilder from '@axe-core/playwright';
 import {
   choose,
   chooseLanguage,
-  closeSettings,
+  closeScreen,
   openClueExplanation,
-  openDataPage,
   openSettings,
+  openStats,
   settings,
   solve,
   test,
@@ -37,7 +37,7 @@ test('the page works under its Content Security Policy and talks only to its own
   await chooseLanguage(page, 'Español');
   await openClueExplanation(page);
   await page.goto('/');
-  await openDataPage(page);
+  await openSettings(page);
   assert.deepEqual(await page.evaluate(() => window.__csp), []);
   assert.deepEqual(violations, []);
   assert.deepEqual(foreign, []);
@@ -68,7 +68,7 @@ test('after one visit the game reloads and plays offline', async ({ page, contex
   await context.setOffline(true);
   // Export works with no network at all.
   await page.goto('/');
-  await openDataPage(page);
+  await openSettings(page);
   assert.match(await page.locator('#download').getAttribute('href'), /^data:application\/json/);
   await page.goto(`/?${settings}&failure=warning`);
   await page.waitForSelector('[role=grid]');
@@ -203,7 +203,7 @@ test('the shell serves manifest and favicon, applies the saved theme before wasm
 
   await openSettings(page);
   await page.selectOption('#theme', 'dark');
-  await closeSettings(page);
+  await closeScreen(page);
   // Unregister any service worker installed during the first load so the next
   // navigation fetches zebra-web_bg.wasm through page.route() instead of SW cache.
   await page.evaluate(async () => {
@@ -255,7 +255,7 @@ for (const [theme, lang] of [
     await page.selectOption('#theme', theme);
     await page.locator('#lang').selectOption({ label: lang });
     await audit(page, `settings (${theme}, ${lang})`);
-    await closeSettings(page);
+    await closeScreen(page);
     await page.locator('#menu-button').click();
     await page.locator('#menu').waitFor();
     await audit(page, `menu open (${theme}, ${lang})`);
@@ -266,8 +266,12 @@ for (const [theme, lang] of [
     await audit(page, `feedback dialog (${theme}, ${lang})`);
     await page.keyboard.press('Escape');
     await page.locator('[role=dialog]').waitFor({ state: 'detached' });
-    await openDataPage(page);
-    await audit(page, `setup with data open (${theme}, ${lang})`);
+    await openStats(page);
+    await audit(page, `stats with nothing finished (${theme}, ${lang})`);
+    await page.locator('#stats-settings').click();
+    await page.locator('#erase').click();
+    await page.locator('[role=dialog]').waitFor();
+    await audit(page, `asking before erasing (${theme}, ${lang})`);
     await page.goto(`/?${settings}&failure=warning`);
     await page.waitForSelector('[role=grid]');
     await audit(page, `game (${theme}, ${lang})`);
@@ -295,7 +299,7 @@ test('an automated accessibility audit finds nothing on Won and Lost states in b
     await page.getByRole('heading', { name: 'New puzzle', level: 2 }).waitFor();
     await openSettings(page);
     await page.selectOption('#theme', theme);
-    await closeSettings(page);
+    await closeScreen(page);
 
     // Won state
     await page.goto(`/?${settings}&failure=warning`);
@@ -307,6 +311,8 @@ test('an automated accessibility audit finds nothing on Won and Lost states in b
       return !toast || Number(getComputedStyle(toast).opacity) === 1;
     });
     await audit(page, `won state (${theme})`);
+    await openStats(page);
+    await audit(page, `stats (${theme})`);
 
     // Lost state
     await page.evaluate(() => localStorage.removeItem('zebra.moves'));
