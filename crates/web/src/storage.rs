@@ -11,7 +11,7 @@ const KEY: &str = "zebra.player";
 /// Progress in the puzzle being played, kept under three keys as
 /// `<puzzle>|<text>`: which clues are marked as used, the moves made (with an
 /// optional leading `!` when a warning has been shown), and elapsed
-/// seconds. Only the latest puzzle is kept, so none grows.
+/// seconds while the timer is on. Only the latest puzzle is kept, so none grows.
 const MARKS: &str = "zebra.marks";
 pub(crate) const MOVES: &str = "zebra.moves";
 const TIME: &str = "zebra.time";
@@ -263,6 +263,17 @@ fn forget_if(key: &str, puzzle: &str) {
 pub fn clear_progress(puzzle: &str) {
     for key in [MOVES, MARKS, TIME] {
         forget_if(key, puzzle);
+    }
+}
+
+/// Removes the saved seconds, as when the timer is turned off. A refusal leaves
+/// one small number behind that the next timed puzzle replaces, so it is only
+/// logged.
+pub fn forget_time() {
+    if let Some(store) = storage() {
+        if let Err(e) = store.remove_item(TIME) {
+            tracing::warn!(error = ?e, "could not remove the saved time");
+        }
     }
 }
 

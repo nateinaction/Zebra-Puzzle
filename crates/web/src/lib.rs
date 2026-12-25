@@ -22,6 +22,7 @@ pub mod settings;
 pub mod setup;
 pub mod setup_screen;
 pub mod sound;
+pub mod stats_settings;
 pub mod stats_view;
 pub mod storage;
 pub mod teach;

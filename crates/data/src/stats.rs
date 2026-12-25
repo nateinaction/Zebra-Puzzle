@@ -1,6 +1,8 @@
 //! What the stats page shows: sums over finished puzzles, worked out from the
 //! stored player data each time and never stored themselves.
 
+use std::collections::BTreeSet;
+
 use zebra_core::play::Failure;
 
 use crate::{parse_size_key, parse_totals_key, totals_key, Detail, PlayerData, Tally};
@@ -12,9 +14,9 @@ pub struct Sums {
     pub wins: u32,
     /// Puzzles lost.
     pub losses: u32,
-    /// Wrong moves, or `None` where the failure setting checks no moves.
+    /// Wrong moves, or `None` where they are not checked or not known.
     pub wrong_moves: Option<u32>,
-    /// Wins without a wrong move, or `None` where no moves are checked.
+    /// Wins without a wrong move, or `None` likewise.
     pub flawless: Option<u32>,
     /// Seconds spent on timed puzzles, won or lost.
     pub seconds: u64,
@@ -65,16 +67,19 @@ struct Timed {
     ceiling: Option<u64>,
 }
 
-fn timed(data: &PlayerData, kind: (u8, u8, Failure)) -> Timed {
+/// The key totals and details use for the kind a play time belongs to.
+fn kind_of_time(key: &str) -> Option<String> {
+    let mut parts = key.split('/');
+    let (categories, positions) = parts.next().and_then(parse_size_key)?;
+    let failure = parts.nth(1).and_then(Failure::from_token)?;
+    Some(totals_key(categories, positions, failure))
+}
+
+fn timed(data: &PlayerData, kind: &str) -> Timed {
     data.times
         .by_kind
         .iter()
-        .filter(|(key, _)| {
-            let mut parts = key.split('/');
-            let size = parts.next().and_then(parse_size_key);
-            let failure = parts.nth(1).and_then(Failure::from_token);
-            size == Some((kind.0, kind.1)) && failure == Some(kind.2)
-        })
+        .filter(|(key, _)| kind_of_time(key).as_deref() == Some(kind))
         .fold(Timed::default(), |sum, (_, tally)| Timed {
             solved: sum.solved.saturating_add(u64::from(tally.solved)),
             seconds: sum.seconds.saturating_add(tally.seconds),
@@ -97,12 +102,13 @@ fn best(detail: &Detail, timed: &Timed) -> Option<u32> {
         .filter(|&b| timed.ceiling.is_none_or(|ceiling| u64::from(b) <= ceiling))
 }
 
-fn sums(tally: Tally, detail: &Detail, timed: &Timed, failure: Failure) -> Sums {
+fn sums(data: &PlayerData, tally: Tally, detail: &Detail, timed: &Timed, failure: Failure) -> Sums {
     let (wrong_moves, flawless) = match failure {
         Failure::WarningOnly => (Some(detail.warnings), Some(detail.unaided_wins)),
         // The first wrong move is the loss, so no win has one.
-        Failure::LossOnFail => (Some(tally.losses), Some(tally.wins)),
-        Failure::Quiet => (None, None),
+        // Without results being counted, neither is known.
+        Failure::LossOnFail if data.counts_results() => (Some(tally.losses), Some(tally.wins)),
+        Failure::LossOnFail | Failure::Quiet => (None, None),
     };
     Sums {
         wins: tally.wins,
@@ -115,27 +121,37 @@ fn sums(tally: Tally, detail: &Detail, timed: &Timed, failure: Failure) -> Sums 
     }
 }
 
-/// The sums for each kind of puzzle finished, smallest boards first.
+/// Whether a kind has anything to show among the counts that are on.
+fn has_something(data: &PlayerData, tally: Tally, detail: &Detail, timed: &Timed) -> bool {
+    (data.counts_results() && (tally.wins > 0 || tally.losses > 0))
+        || (data.counts_wrong_moves() && (detail.warnings > 0 || detail.unaided_wins > 0))
+        || (data.is_timing() && (timed.solved > 0 || detail.lost_seconds > 0))
+}
+
+/// The sums for each kind of puzzle finished, smallest boards first. A kind known
+/// only from counts that are off is left out.
 #[must_use]
 pub fn by_kind(data: &PlayerData) -> Vec<KindSums> {
-    data.totals
+    let kinds: BTreeSet<String> = data
+        .totals
         .by_kind
+        .keys()
+        .chain(data.details.by_kind.keys())
+        .cloned()
+        .chain(data.times.by_kind.keys().filter_map(|k| kind_of_time(k)))
+        .collect();
+    kinds
         .iter()
-        .filter(|(_, tally)| tally.wins > 0 || tally.losses > 0)
-        .filter_map(|(key, &tally)| {
+        .filter_map(|key| {
             let (categories, positions, failure) = parse_totals_key(key)?;
-            let detail = data
-                .details
-                .by_kind
-                .get(&totals_key(categories, positions, failure))
-                .copied()
-                .unwrap_or_default();
-            let timed = timed(data, (categories, positions, failure));
-            Some(KindSums {
+            let tally = data.totals.by_kind.get(key).copied().unwrap_or_default();
+            let detail = data.details.by_kind.get(key).copied().unwrap_or_default();
+            let timed = timed(data, key);
+            has_something(data, tally, &detail, &timed).then(|| KindSums {
                 categories,
                 positions,
                 failure,
-                sums: sums(tally, &detail, &timed, failure),
+                sums: sums(data, tally, &detail, &timed, failure),
             })
         })
         .collect()
@@ -165,7 +181,7 @@ mod tests {
     use zebra_core::play::Failure;
 
     use super::{by_kind, overall, Sums};
-    use crate::{record, record_details, record_time, GameResult, PlayerData, TimeTally};
+    use crate::{record, record_details, record_time, GameResult, PlayerData, Tally, TimeTally};
 
     const UNAIDED: GameResult = GameResult::Win { unaided: true };
     const AIDED: GameResult = GameResult::Win { unaided: false };
@@ -237,6 +253,15 @@ mod tests {
             (loss.seconds, loss.average, loss.best),
             (80, Some(60), Some(60))
         );
+        // Its wrong moves are its losses, so they are unknown when those are off.
+        let mut uncounted = data.clone();
+        uncounted.stats.results = false;
+        let of_loss = by_kind(&uncounted)
+            .into_iter()
+            .find(|k| k.failure == Failure::LossOnFail)
+            .expect("still timed");
+        assert_eq!(of_loss.sums.wrong_moves, None);
+        assert_eq!(of_loss.sums.flawless, None);
         let quiet = of(Failure::Quiet);
         assert_eq!((quiet.wrong_moves, quiet.flawless), (None, None));
 
@@ -265,6 +290,40 @@ mod tests {
         assert_eq!(by_kind(&slower)[0].sums.best, None);
         let faster = finish(&slower, 3, Failure::Quiet, UNAIDED, 0, 40);
         assert_eq!(by_kind(&faster)[0].sums.best, Some(40));
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn a_kind_is_listed_only_for_counts_that_are_on() {
+        // (results, wrong moves, timer) kept while playing, then the same shown.
+        for (results, wrong_moves, timer) in [
+            (true, false, false),
+            (false, true, false),
+            (false, false, true),
+        ] {
+            for (result, warnings) in [(UNAIDED, 0), (AIDED, 2), (GameResult::Loss, 1)] {
+                let mut data = PlayerData::default();
+                data.stats.results = results;
+                data.stats.wrong_moves = wrong_moves;
+                data.times.enabled = timer;
+                let played = finish(&data, 3, Failure::WarningOnly, result, warnings, 40);
+                let case = (results, wrong_moves, timer, result);
+                assert_eq!(by_kind(&played).len(), 1, "{case:?}");
+                // With that count off, there is nothing left to show of it.
+                let mut hidden = played;
+                hidden.stats.results = !results;
+                hidden.stats.wrong_moves = !wrong_moves;
+                hidden.times.enabled = !timer;
+                assert!(by_kind(&hidden).is_empty(), "{case:?}");
+            }
+        }
+        // A tally of nothing is no puzzle.
+        let mut empty = PlayerData::default();
+        empty
+            .totals
+            .by_kind
+            .insert("4x5/loss".into(), Tally::default());
+        assert!(by_kind(&empty).is_empty());
     }
 
     #[test]

@@ -285,7 +285,7 @@ pub fn App() -> impl IntoView {
     // and help pages, so coming back finds it as it was. Keying by `Page` mounts
     // a fresh screen on each transition and drops the previous one cleanly.
     Either::Right(view! {
-        <TopBar i18n screen feedback_open />
+        <TopBar i18n data screen feedback_open />
         <div hidden=boxed_fn(Box::new(move || screen.get() != Screen::Play))>
             <For
                 each=move || [page.get()]
@@ -771,7 +771,7 @@ fn Game(
                     </div>
                 </div>
             </Show>
-            <Show when=boxed_fn(Box::new(move || data.with(|d| d.times.enabled) && elapsed.with(Option::is_some)))>
+            <Show when=boxed_fn(Box::new(move || elapsed.with(Option::is_some)))>
                 <TimerView i18n reading status=Signal::derive(move || view.with(|v| v.status)) average />
             </Show>
             <Note id=NOTE_BOARD message="note-first-board" show=Signal::derive(|| true) data notice i18n />

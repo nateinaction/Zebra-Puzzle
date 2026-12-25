@@ -1,10 +1,9 @@
-//! How long the puzzle in play has been on screen.
+//! The optional timer: how long the puzzle in play has been on screen.
 //!
-//! Every puzzle is timed, so the stats page has times to sum up. Showing the
-//! count during play is an engagement feature (ADR 0003), off until the player
-//! turns it on; that is decided where the timer is drawn, not here. Seconds
-//! count only while the puzzle is open, showing, unobstructed by a modal, and
-//! unfinished.
+//! It is an engagement feature (ADR 0003), so it is off until the player turns
+//! it on, and while it is off nothing is counted, shown or saved. It counts
+//! seconds only while the puzzle is open, showing, unobstructed by a modal,
+//! and unfinished.
 
 use std::time::Duration;
 
@@ -52,12 +51,20 @@ impl Reading {
     }
 }
 
-/// The count to carry on from: what was saved for this puzzle, or zero for one
-/// not begun. A puzzle begun with nothing saved is not timed (`None`), since its
-/// time would be too short and spoil the average.
+/// The count to carry on from when the timer is on: what was saved for this
+/// puzzle, or zero for one not begun. A puzzle begun without the timer is not
+/// timed (`None`), since its time would be too short and spoil the average.
 #[must_use]
 pub fn starting(saved: Option<u32>, begun: bool) -> Option<u32> {
-    saved.or((!begun).then_some(0))
+    resume_or_start(saved, None, begun)
+}
+
+/// The count to carry on from when the timer is turned on: saved storage time
+/// first, then any elapsed seconds paused earlier in this same session before
+/// toggling off, or zero if no move has been made yet.
+#[must_use]
+pub fn resume_or_start(saved: Option<u32>, paused: Option<u32>, begun: bool) -> Option<u32> {
+    saved.or(paused).or((!begun).then_some(0))
 }
 
 /// Whether `seconds` should be written to `localStorage`: skips writing zero
@@ -81,11 +88,37 @@ fn tab_hidden() -> bool {
 /// puzzle is on screen, unobstructed by overlays/modals, and unfinished.
 pub fn track(
     puzzle: String,
+    enabled: Memo<bool>,
     begun: impl Fn() -> bool + Copy + 'static,
     in_play: Memo<bool>,
 ) -> RwSignal<Option<u32>> {
-    let elapsed = RwSignal::new(starting(storage::load_time(&puzzle), begun()));
     let puzzle = StoredValue::new(puzzle);
+    let elapsed = RwSignal::new(None::<u32>);
+    // Elapsed seconds remembered in memory only if the player toggles the timer
+    // off mid-puzzle, so toggling back on resumes rather than permanently
+    // disabling timing for the rest of this puzzle. While off, nothing is
+    // counted, shown, or kept in localStorage (ADR 0003).
+    let paused = StoredValue::new(None::<u32>);
+    Effect::new(move |_| {
+        if enabled.get() {
+            let saved = puzzle.with_value(|id| storage::load_time(id));
+            let already_begun = begun();
+            let next = resume_or_start(saved, paused.get_value(), already_begun);
+            paused.set_value(None);
+            elapsed.set(next);
+            if let Some(seconds) = next.filter(|&s| should_persist_time(s, already_begun)) {
+                if saved.is_none() {
+                    puzzle.with_value(|id| storage::save_time(id, seconds));
+                }
+            }
+        } else {
+            if let Some(current) = elapsed.get_untracked() {
+                paused.set_value(Some(current));
+            }
+            elapsed.set(None);
+            storage::forget_time();
+        }
+    });
 
     let hidden = RwSignal::new(tab_hidden());
     let visibility_listener = web_sys::window()
@@ -170,7 +203,7 @@ pub fn track(
 
 #[cfg(test)]
 mod tests {
-    use super::{clock, should_persist_time, starting, Reading};
+    use super::{clock, resume_or_start, should_persist_time, starting, Reading};
 
     #[test]
     fn seconds_read_as_a_clock() {
@@ -198,6 +231,18 @@ mod tests {
         assert_eq!(starting(None, false), Some(0));
         assert_eq!(starting(Some(40), true), Some(40));
         assert_eq!(starting(None, true), None);
+    }
+
+    #[test]
+    fn toggling_off_and_back_on_resumes_paused_elapsed_time() {
+        // Mid-puzzle toggle off -> on preserves elapsed seconds even after move 1.
+        assert_eq!(resume_or_start(None, Some(27), true), Some(27));
+        // Before move 1, toggling off -> on preserves elapsed seconds instead of resetting to 0.
+        assert_eq!(resume_or_start(None, Some(12), false), Some(12));
+        // Saved storage takes precedence over paused memory if both exist.
+        assert_eq!(resume_or_start(Some(50), Some(12), true), Some(50));
+        // A puzzle started without the timer and already begun still stays untimed.
+        assert_eq!(resume_or_start(None, None, true), None);
     }
 
     #[test]

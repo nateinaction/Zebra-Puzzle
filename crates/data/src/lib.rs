@@ -218,12 +218,12 @@ impl TimeTally {
 }
 
 /// Play times section, keyed `"4x5/3/warning"`: board size, open clues and
-/// failure setting. Every solved puzzle is timed, for the stats page. The section
-/// is left out of the document until there is something in it.
+/// failure setting. The section is left out of the document until the player
+/// has turned the timer on.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Times {
-    /// Whether the timer is on show during play. Off until the player turns it on.
+    /// Whether puzzles are timed. Off until the player turns it on.
     pub enabled: bool,
     /// Times by kind of puzzle.
     pub by_kind: BTreeMap<String, TimeTally>,
@@ -255,6 +255,30 @@ pub struct Details {
     pub by_kind: BTreeMap<String, Detail>,
 }
 
+/// What the player lets the game count. The timer has its own switch in
+/// [`Times`]. The section is left out of the document while all are on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Stats {
+    /// Whether anything is counted, and the stats page shown. While this is off
+    /// the others, and the timer, count for nothing.
+    pub enabled: bool,
+    /// Whether wins and losses are counted.
+    pub results: bool,
+    /// Whether wrong moves, and wins without one, are counted.
+    pub wrong_moves: bool,
+}
+
+impl Default for Stats {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            results: true,
+            wrong_moves: true,
+        }
+    }
+}
+
 /// One engagement feature: its name, and whether some data has it turned on.
 pub type EngagementFeature = (&'static str, fn(&PlayerData) -> bool);
 
@@ -279,6 +303,28 @@ pub struct PlayerData {
     pub times: Times,
     /// Warnings, best times and time spent on losses.
     pub details: Details,
+    /// What is counted.
+    pub stats: Stats,
+}
+
+impl PlayerData {
+    /// Whether wins and losses are being counted.
+    #[must_use]
+    pub const fn counts_results(&self) -> bool {
+        self.stats.enabled && self.stats.results
+    }
+
+    /// Whether wrong moves are being counted.
+    #[must_use]
+    pub const fn counts_wrong_moves(&self) -> bool {
+        self.stats.enabled && self.stats.wrong_moves
+    }
+
+    /// Whether puzzles are being timed.
+    #[must_use]
+    pub const fn is_timing(&self) -> bool {
+        self.stats.enabled && self.times.enabled
+    }
 }
 
 impl Default for PlayerData {
@@ -302,6 +348,7 @@ impl Default for PlayerData {
             tips: Tips::default(),
             times: Times::default(),
             details: Details::default(),
+            stats: Stats::default(),
         }
     }
 }
@@ -412,22 +459,12 @@ fn parse_totals_key(key: &str) -> Option<(u8, u8, Failure)> {
 /// Details must agree with the totals of the same kind of puzzle: nothing can
 /// be said of wins or losses that never happened.
 fn validate_details(data: &PlayerData) -> Result<(), DataError> {
-    for (key, detail) in &data.details.by_kind {
-        if !totals_key_ok(key) {
-            return Err(DataError::Invalid(format!("details key \"{key}\"")));
-        }
-        let tally = data.totals.by_kind.get(key).copied().unwrap_or_default();
-        if detail.unaided_wins > tally.wins
-            || (detail.best_seconds.is_some() && tally.wins == 0)
-            || (detail.lost_seconds > 0 && tally.losses == 0)
-        {
-            return Err(DataError::Invalid(format!(
-                "details \"{key}\" do not fit its {} wins and {} losses",
-                tally.wins, tally.losses
-            )));
-        }
+    // Each kind of count can be off while another is on, so the details need not
+    // agree with the totals.
+    match data.details.by_kind.keys().find(|key| !totals_key_ok(key)) {
+        Some(key) => Err(DataError::Invalid(format!("details key \"{key}\""))),
+        None => Ok(()),
     }
-    Ok(())
 }
 
 fn validate(data: &PlayerData) -> Result<(), DataError> {
@@ -515,6 +552,13 @@ pub fn from_json(text: &str) -> Result<PlayerData, DataError> {
         }
         None => Details::default(),
     };
+    let stats = match doc.stats {
+        Some((version, data)) => {
+            version_ok("stats", version)?;
+            data
+        }
+        None => Stats::default(),
+    };
     validate_tile_sets_raw(&doc.tile_sets.1.enabled)?;
     let data = PlayerData {
         settings: doc.settings.1,
@@ -526,6 +570,7 @@ pub fn from_json(text: &str) -> Result<PlayerData, DataError> {
         tips: doc.tips.1,
         times,
         details,
+        stats,
     };
     validate(&data)?;
     Ok(data)
@@ -599,8 +644,8 @@ pub enum GameResult {
     Loss,
 }
 
-/// Records a finished puzzle: updates the totals and, unless frozen, steps the
-/// default. Only an unaided Win lowers the default (a harder next puzzle);
+/// Records a finished puzzle: updates the totals, if they are being kept, and,
+/// unless frozen, steps the default. Only an unaided Win lowers the default (a harder next puzzle);
 /// a Loss raises it by one, up to the cap. An aided Win changes nothing.
 /// Abandoning a puzzle is simply never recorded.
 ///
@@ -620,14 +665,16 @@ pub fn record(
         )));
     }
     let mut next = data.clone();
-    let tally = next
-        .totals
-        .by_kind
-        .entry(totals_key(categories, positions, failure))
-        .or_default();
-    match result {
-        GameResult::Win { .. } => tally.wins = tally.wins.saturating_add(1),
-        GameResult::Loss => tally.losses = tally.losses.saturating_add(1),
+    if data.counts_results() {
+        let tally = next
+            .totals
+            .by_kind
+            .entry(totals_key(categories, positions, failure))
+            .or_default();
+        match result {
+            GameResult::Win { .. } => tally.wins = tally.wins.saturating_add(1),
+            GameResult::Loss => tally.losses = tally.losses.saturating_add(1),
+        }
     }
     if !data.difficulty.frozen {
         let current = default_open(data, categories, positions);
@@ -652,7 +699,7 @@ pub fn totals_key(categories: u8, positions: u8, failure: Failure) -> String {
     format!("{}/{}", size_key(categories, positions), failure.token())
 }
 
-/// Adds a finished puzzle's warnings and, if it was timed, its time to the
+/// Adds a finished puzzle's warnings and time, whichever are being kept, to the
 /// details of its kind. Call it after [`record`], which counts the result.
 ///
 /// # Errors
@@ -674,13 +721,13 @@ pub fn record_details(
     let mut next = data.clone();
     let key = totals_key(categories, positions, failure);
     let mut detail = next.details.by_kind.get(&key).copied().unwrap_or_default();
-    if failure == Failure::WarningOnly {
+    if data.counts_wrong_moves() && failure == Failure::WarningOnly {
         detail.warnings = detail.warnings.saturating_add(warnings);
         if result == (GameResult::Win { unaided: true }) {
             detail.unaided_wins = detail.unaided_wins.saturating_add(1);
         }
     }
-    if let Some(seconds) = seconds {
+    if let Some(seconds) = seconds.filter(|_| data.is_timing()) {
         match result {
             GameResult::Win { .. } => {
                 let best = detail.best_seconds.map_or(seconds, |b| b.min(seconds));
@@ -707,7 +754,8 @@ pub fn time_key(categories: u8, positions: u8, open: u8, failure: Failure) -> St
     )
 }
 
-/// Adds a solved puzzle's time to its kind, whether or not the timer is on show.
+/// Adds a solved puzzle's time to its kind. With the timer off nothing is
+/// recorded.
 ///
 /// # Errors
 /// Returns [`DataError::Invalid`] if the board size is out of range or `open`
@@ -731,10 +779,12 @@ pub fn record_time(
         )));
     }
     let mut next = data.clone();
-    let key = time_key(categories, positions, open, failure);
-    let tally = next.times.by_kind.entry(key).or_default();
-    tally.solved = tally.solved.saturating_add(1);
-    tally.seconds = tally.seconds.saturating_add(u64::from(seconds));
+    if data.is_timing() {
+        let key = time_key(categories, positions, open, failure);
+        let tally = next.times.by_kind.entry(key).or_default();
+        tally.solved = tally.solved.saturating_add(1);
+        tally.seconds = tally.seconds.saturating_add(u64::from(seconds));
+    }
     Ok(next)
 }
 
@@ -742,7 +792,7 @@ pub fn record_time(
 mod tests {
     use super::{
         default_open, from_json, preview, record, record_details, record_time, time_key, to_json,
-        DataError, Detail, GameResult, PlayerData, Tally, TimeTally, ENGAGEMENT, FORMAT,
+        DataError, Detail, GameResult, PlayerData, Stats, Tally, TimeTally, ENGAGEMENT, FORMAT,
     };
     use zebra_core::play::Failure;
 
@@ -904,47 +954,38 @@ mod tests {
         for (name, on) in ENGAGEMENT {
             assert!(!on(&fresh), "{name} is on by default");
         }
-        assert!(!json().contains("times"));
-        // Finishing a puzzle keeps its time for the stats page, and turns nothing on.
+        // Off means not computed: nothing is recorded and nothing is written out.
         let played = record_time(&fresh, 4, 5, 3, Failure::WarningOnly, 90).expect("valid");
-        assert_eq!(played.times.by_kind["4x5/3/warning"].seconds, 90);
-        for (name, on) in ENGAGEMENT {
-            assert!(!on(&played), "{name} was turned on by playing");
-        }
-        assert_eq!(from_json(&to_json(&played).expect("json")), Ok(played));
+        assert_eq!(played, fresh);
+        assert!(!json().contains("times"));
+    }
+
+    /// Finishes a timed 4x5 puzzle under the warning setting.
+    fn finish(data: &PlayerData, result: GameResult, warnings: u32, seconds: u32) -> PlayerData {
+        let failure = Failure::WarningOnly;
+        let next = record(data, 4, 5, failure, result).expect("valid");
+        let next = record_time(&next, 4, 5, 3, failure, seconds).expect("valid");
+        record_details(&next, 4, 5, failure, result, warnings, Some(seconds)).expect("valid")
     }
 
     #[test]
     #[wasm_bindgen_test::wasm_bindgen_test]
-    fn details_keep_warnings_and_times_whether_or_not_the_timer_shows() {
+    fn details_keep_warnings_always_and_times_only_with_the_timer_on() {
         let win = GameResult::Win { unaided: false };
-        let finish = |data: &PlayerData, result, warnings, seconds| {
-            let counted = record(data, 4, 5, Failure::WarningOnly, result).expect("valid");
-            record_details(
-                &counted,
-                4,
-                5,
-                Failure::WarningOnly,
-                result,
-                warnings,
-                seconds,
-            )
-            .expect("valid")
-        };
-        let untimed = finish(&PlayerData::default(), win, 3, None);
+        let mut data = finish(&PlayerData::default(), win, 3, 90);
         assert_eq!(
-            untimed.details.by_kind["4x5/warning"],
+            data.details.by_kind["4x5/warning"],
             Detail {
                 warnings: 3,
                 ..Detail::default()
             }
         );
-        assert!(!untimed.times.enabled);
-        let timed = finish(&untimed, GameResult::Win { unaided: true }, 0, Some(80));
-        let timed = finish(&timed, win, 1, Some(200));
-        let timed = finish(&timed, GameResult::Loss, 0, Some(15));
+        data.times.enabled = true;
+        let data = finish(&data, GameResult::Win { unaided: true }, 0, 80);
+        let data = finish(&data, win, 1, 200);
+        let data = finish(&data, GameResult::Loss, 0, 15);
         assert_eq!(
-            timed.details.by_kind["4x5/warning"],
+            data.details.by_kind["4x5/warning"],
             Detail {
                 warnings: 4,
                 unaided_wins: 1,
@@ -952,7 +993,37 @@ mod tests {
                 lost_seconds: 15,
             }
         );
-        assert_eq!(from_json(&to_json(&timed).expect("json")), Ok(timed));
+        assert_eq!(from_json(&to_json(&data).expect("json")), Ok(data));
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn each_count_is_kept_only_while_it_and_the_stats_are_on() {
+        let unaided = GameResult::Win { unaided: true };
+        for bits in 0..16_u8 {
+            let mut data = PlayerData {
+                stats: Stats {
+                    enabled: bits & 1 != 0,
+                    results: bits & 2 != 0,
+                    wrong_moves: bits & 4 != 0,
+                },
+                ..PlayerData::default()
+            };
+            data.times.enabled = bits & 8 != 0;
+            let on = |bit: u8| bits & 1 != 0 && bits & bit != 0;
+            let after = finish(&data, unaided, 0, 70);
+            assert_eq!(!after.totals.by_kind.is_empty(), on(2), "results {bits}");
+            assert_eq!(!after.times.by_kind.is_empty(), on(8), "times {bits}");
+            let detail = after.details.by_kind.get("4x5/warning").copied();
+            let detail = detail.unwrap_or_default();
+            assert_eq!(detail.unaided_wins, u32::from(on(4)), "wrong moves {bits}");
+            assert_eq!(detail.best_seconds, on(8).then_some(70), "best {bits}");
+            // The next puzzle's difficulty is not a stat, so it moves regardless.
+            assert_eq!(default_open(&after, 4, 5), 2, "difficulty {bits}");
+            // Counts that are off cannot make the rest unreadable.
+            assert_eq!(from_json(&to_json(&after).expect("json")), Ok(after));
+        }
+        assert!(!json().contains("stats"));
     }
 
     #[test]
@@ -968,42 +1039,14 @@ mod tests {
 
     #[test]
     #[wasm_bindgen_test::wasm_bindgen_test]
-    fn import_refuses_details_that_contradict_the_totals() {
-        let detail = Detail::default();
-        for (key, bad) in [
-            ("4x5/3/warning", detail),
-            ("04x5/warning", detail),
-            (
-                "4x5/warning",
-                Detail {
-                    unaided_wins: 2,
-                    ..detail
-                },
-            ),
-            (
-                "4x5/warning",
-                Detail {
-                    lost_seconds: 5,
-                    ..detail
-                },
-            ),
-            (
-                "3x4/warning",
-                Detail {
-                    best_seconds: Some(5),
-                    ..detail
-                },
-            ),
-        ] {
+    fn import_refuses_details_for_no_real_kind_of_puzzle() {
+        for key in ["4x5/3/warning", "04x5/warning", "4x5/nope", "9x9/quiet"] {
             let mut data = PlayerData::default();
-            data.totals
-                .by_kind
-                .insert("4x5/warning".into(), Tally { wins: 1, losses: 0 });
-            data.details.by_kind.insert(key.into(), bad);
+            data.details.by_kind.insert(key.into(), Detail::default());
             let text = to_json(&data).expect("json");
             assert!(
                 matches!(from_json(&text), Err(DataError::Invalid(_))),
-                "{key} {bad:?}"
+                "{key}"
             );
         }
     }
@@ -1169,7 +1212,7 @@ mod tests {
             );
         }
 
-        // Open count above categories * positions is refused, timer on show or not.
+        // Open count above categories * positions is refused even when timer is off.
         let off = PlayerData::default();
         assert!(matches!(
             record_time(&off, 3, 4, 13, Failure::WarningOnly, 10),

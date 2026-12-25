@@ -94,23 +94,25 @@ test('the page respects reduced motion and does not animate', async ({ page }) =
   assert.equal(animated, 0);
 });
 
-test('puzzles are timed for the stats with the timer off, and turning it on only shows the time', async ({ page }) => {
+test('the timer is off by default, and once on it times, saves and averages solved puzzles', async ({ page }) => {
   await page.clock.install();
   const time = page.getByRole('timer');
   const stored = () => page.evaluate(() => localStorage.getItem('zebra.time'));
   await page.goto(`/?${settings}&failure=warning`);
   await page.waitForSelector('[role=grid]');
-  await page.clock.runFor(65000);
-  assert.equal(await time.count(), 0, 'no time on show by default');
-  assert.match(await stored(), /\|6[4-7]$/);
+  await page.clock.runFor(3000);
+  assert.equal(await time.count(), 0);
+  assert.equal(await stored(), null);
   await openSettings(page);
   assert.equal(await page.locator('#timer-toggle').isChecked(), false);
   await page.locator('#timer-toggle').check();
   // It stands still behind the settings.
   await page.clock.runFor(5000);
   await closeSettings(page);
+  assert.equal(await time.textContent(), 'Time: 0:00');
+  await page.clock.runFor(65000);
   const shown = await time.textContent();
-  assert.match(shown, /^Time: 1:0[4-7]$/);
+  assert.match(shown, /^Time: 1:0[4-6]$/);
   // The dial shows the seconds past the minute.
   const seconds = Number(shown.split(':').at(-1));
   assert.equal(await page.locator('.timer-arc').getAttribute('stroke-dasharray'), `${seconds} 60`);
@@ -118,33 +120,34 @@ test('puzzles are timed for the stats with the timer off, and turning it on only
   await page.reload();
   await page.waitForSelector('[role=grid]');
   await page.clock.runFor(10);
-  assert.match(await time.textContent(), /^Time: 1:0[4-8]$/);
+  assert.match(await time.textContent(), /^Time: 1:0[4-7]$/);
   assert.equal(await page.locator('.timer').textContent().then((t) => t.includes('Average')), false);
-  // Off again for the solve itself.
-  await openSettings(page);
-  await page.locator('#timer-toggle').uncheck();
-  await closeSettings(page);
-  assert.equal(await time.count(), 0);
   // The steps of a solve wait on timers, so the clock runs on by itself here.
   await page.clock.resume();
   await solve(page);
   await page.getByText('You solved it.').first().waitFor();
-  assert.equal(await time.count(), 0);
+  assert.match(await page.locator('.timer').textContent(), /Average for this kind of puzzle: 1:\d\d/);
   await openStats(page);
   const played = await stat(page, '#stats-overall', 'time');
   assert.match(played, /^1:\d\d$/);
   for (const name of ['best', 'average', 'total']) {
     assert.equal(await stat(page, '#stats-3x4-warning', name), played, name);
   }
-  // Shown after the win, the timer brings the average with it.
+  // Off again: no times on show, nothing kept for the puzzle.
   await closeSettings(page);
   await openSettings(page);
-  await page.locator('#timer-toggle').check();
+  await page.locator('#timer-toggle').uncheck();
   await closeSettings(page);
-  assert.match(await page.locator('.timer').textContent(), /Average for this kind of puzzle: 1:\d\d/);
+  assert.equal(await time.count(), 0);
+  assert.equal(await stored(), null);
+  await openStats(page);
+  assert.equal(await page.locator('[data-stat=stats-time], [data-stat=stats-best], [data-stat=stats-average], [data-stat=stats-total]').count(), 0);
+  // The page says where the timer is, and takes the player there.
+  await page.locator('#stats-settings').click();
+  assert.equal(await page.locator('#timer-toggle').isVisible(), true);
 });
 
-test('the timer pauses on Feedback, Help, and document visibilitychange, stands still behind the settings, and runs on while it is not shown', async ({ page }) => {
+test('the timer pauses on Feedback, Help, and document visibilitychange, skips storage at 0:00, and resumes after mid-puzzle toggle', async ({ page }) => {
   await page.clock.install();
   const time = page.getByRole('timer');
   const stored = () => page.evaluate(() => localStorage.getItem('zebra.time'));
@@ -159,12 +162,14 @@ test('the timer pauses on Feedback, Help, and document visibilitychange, stands 
   await openSettings(page);
   await page.locator('#timer-toggle').check();
   await page.clock.runFor(5000);
+  // Before move 1 and before time advances, nothing is written to localStorage.
+  assert.equal(await stored(), null);
   await closeSettings(page);
-  const atFirst = await readSeconds();
-  assert.ok(atFirst <= 2, `timer ticked behind the settings: ${atFirst}`);
+  assert.equal(await time.textContent(), 'Time: 0:00');
+  assert.equal(await stored(), null);
 
   await page.clock.runFor(10000);
-  const afterTen = (await readSeconds()) - atFirst;
+  const afterTen = await readSeconds();
   assert.ok(afterTen >= 9 && afterTen <= 11, `expected ~10s, got ${afterTen}s`);
   assert.ok(await stored(), 'elapsed time persisted once timer advanced');
 
@@ -211,12 +216,13 @@ test('the timer pauses on Feedback, Help, and document visibilitychange, stands 
     `timer did not resume cleanly after visibilitychange: ${afterHidden} -> ${afterVisible}`,
   );
 
-  // Toggling the timer off mid-puzzle hides it; the count runs on and is there when it is shown again.
+  // Toggling the timer off mid-puzzle hides it and clears storage, then toggling back on resumes cleanly.
   const beforeToggle = await readSeconds();
   await openSettings(page);
   await page.locator('#timer-toggle').uncheck();
   await closeSettings(page);
   assert.equal(await time.count(), 0);
+  assert.equal(await stored(), null);
   await page.clock.runFor(10000);
 
   await openSettings(page);
@@ -224,14 +230,14 @@ test('the timer pauses on Feedback, Help, and document visibilitychange, stands 
   await closeSettings(page);
   const afterToggle = await readSeconds();
   assert.ok(
-    afterToggle >= beforeToggle + 9 && afterToggle <= beforeToggle + 12,
-    `the count did not run on while hidden: ${beforeToggle} -> ${afterToggle}`,
+    afterToggle >= beforeToggle && afterToggle <= beforeToggle + 1,
+    `mid-puzzle toggle did not preserve elapsed time: ${beforeToggle} -> ${afterToggle}`,
   );
   await page.clock.runFor(5000);
   const afterResumeTick = await readSeconds();
   assert.ok(
     afterResumeTick - afterToggle >= 4 && afterResumeTick - afterToggle <= 6,
-    `timer did not keep ticking once shown again: ${afterToggle} -> ${afterResumeTick}`,
+    `timer did not keep ticking after mid-puzzle resume: ${afterToggle} -> ${afterResumeTick}`,
   );
 });
 
@@ -302,8 +308,7 @@ test.describe(() => {
     assert.equal(await page.locator('.cand[data-status=hidden]').count(), 0);
     assert.equal(await page.locator('.clue[data-used=true]').count(), 0);
     assert.equal(await page.evaluate(() => localStorage.getItem('zebra.moves')), null);
-    // The count starts over, so by now it may have reached a second or two.
-    assert.match(await page.evaluate(() => localStorage.getItem('zebra.time') ?? '|0'), /\|\d$/);
+    assert.equal(await page.evaluate(() => localStorage.getItem('zebra.time')), null);
   });
 });
 
@@ -330,7 +335,7 @@ test('switching failure setting on the same seed does not leak moves, marks, or 
     assert.equal(await page.locator('[data-state=answered]').count(), 0);
     assert.equal(await page.locator('.cand[data-status=hidden]').count(), 0);
     assert.equal(await page.locator('.clue[data-used=true]').count(), 0);
-    assert.match(await time.textContent(), /^Time: 0:0[0-2]$/);
+    assert.equal(await time.textContent(), 'Time: 0:00');
   }
 });
 

@@ -672,6 +672,8 @@ input[role="switch"]:checked::before { left: auto; right: 4px; background: var(-
 .stat-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(19rem, 100%), 1fr)); gap: 12px; margin-bottom: 16px; }
 .stat-cards .card { margin: 0; }
 .card.stat-card h4 { font-size: 1.15rem; }
+.stat-choose { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.stat-choose p { flex: 1 1 16rem; margin: 0; }
 .stat-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 8px; margin: 0; }
 .stat-grid dd { font-size: 0.95rem; }
 .stat-grid .stat { display: flex; flex-direction: column; justify-content: space-between; }

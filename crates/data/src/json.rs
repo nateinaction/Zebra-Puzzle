@@ -7,8 +7,8 @@
 use std::collections::BTreeMap;
 
 use crate::{
-    ClueView, DataError, Detail, Details, Difficulty, Lang, PlayerData, Settings, Tally, Theme,
-    TileSets, TimeTally, Times, Tips, Totals, FORMAT, SECTION_VERSION,
+    ClueView, DataError, Detail, Details, Difficulty, Lang, PlayerData, Settings, Stats, Tally,
+    Theme, TileSets, TimeTally, Times, Tips, Totals, FORMAT, SECTION_VERSION,
 };
 
 pub(crate) struct ParsedDocument {
@@ -20,6 +20,7 @@ pub(crate) struct ParsedDocument {
     pub(crate) tips: (u8, Tips),
     pub(crate) times: Option<(u8, Times)>,
     pub(crate) details: Option<(u8, Details)>,
+    pub(crate) stats: Option<(u8, Stats)>,
 }
 
 const fn clue_view_str(view: ClueView) -> &'static str {
@@ -251,6 +252,17 @@ pub(crate) fn encode_player_data(data: &PlayerData) -> String {
     if data.details != Details::default() {
         push_section_head(&mut out, "details", true);
         push_details(&mut out, &data.details);
+        out.push_str("\n      }\n    }");
+    }
+
+    if data.stats != Stats::default() {
+        push_section_head(&mut out, "stats", true);
+        out.push_str("        \"enabled\": ");
+        push_bool(&mut out, data.stats.enabled);
+        out.push_str(",\n        \"results\": ");
+        push_bool(&mut out, data.stats.results);
+        out.push_str(",\n        \"wrong_moves\": ");
+        push_bool(&mut out, data.stats.wrong_moves);
         out.push_str("\n      }\n    }");
     }
 
@@ -762,6 +774,23 @@ impl<'a> Parser<'a> {
             by_kind: req(by_kind, "by_kind")?,
         })
     }
+
+    fn parse_stats(&mut self) -> Result<Stats, DataError> {
+        let mut enabled = None;
+        let mut results = None;
+        let mut wrong_moves = None;
+        self.parse_object(&mut |p, key| match key.as_str() {
+            "enabled" => set_once(&mut enabled, p.parse_bool()?),
+            "results" => set_once(&mut results, p.parse_bool()?),
+            "wrong_moves" => set_once(&mut wrong_moves, p.parse_bool()?),
+            _ => Err(malformed("unknown field in stats")),
+        })?;
+        Ok(Stats {
+            enabled: req(enabled, "enabled")?,
+            results: req(results, "results")?,
+            wrong_moves: req(wrong_moves, "wrong_moves")?,
+        })
+    }
 }
 
 fn set_once<T>(slot: &mut Option<T>, value: T) -> Result<(), DataError> {
@@ -796,6 +825,7 @@ pub(crate) fn decode_document(text: &str) -> Result<ParsedDocument, DataError> {
             let mut tips = None;
             let mut times = None;
             let mut details = None;
+            let mut stats = None;
             p.parse_object(&mut |p, sec_key| match sec_key.as_str() {
                 "settings" => {
                     let v = p.parse_section(Parser::parse_settings)?;
@@ -830,6 +860,10 @@ pub(crate) fn decode_document(text: &str) -> Result<ParsedDocument, DataError> {
                     let v = p.parse_section(Parser::parse_details)?;
                     set_once(&mut details, v)
                 }
+                "stats" => {
+                    let v = p.parse_section(Parser::parse_stats)?;
+                    set_once(&mut stats, v)
+                }
                 _ => Err(malformed("unknown section")),
             })?;
             set_once(
@@ -842,6 +876,7 @@ pub(crate) fn decode_document(text: &str) -> Result<ParsedDocument, DataError> {
                     req(tips, "tips")?,
                     times.flatten(),
                     details,
+                    stats,
                 ),
             )
         }
@@ -851,7 +886,7 @@ pub(crate) fn decode_document(text: &str) -> Result<ParsedDocument, DataError> {
     if parser.pos != parser.bytes.len() {
         return Err(malformed("trailing characters"));
     }
-    let (settings, difficulty, tile_sets, totals, tips, times, details) =
+    let (settings, difficulty, tile_sets, totals, tips, times, details, stats) =
         req(sections, "sections")?;
     Ok(ParsedDocument {
         format: req(format, "format")?,
@@ -862,6 +897,7 @@ pub(crate) fn decode_document(text: &str) -> Result<ParsedDocument, DataError> {
         tips,
         times,
         details,
+        stats,
     })
 }
 

@@ -339,6 +339,7 @@ mod schema_validation {
             Some(123),
         )
         .expect("details");
+        populated.stats.results = false;
 
         let populated_json = to_json(&populated).expect("populated export");
         let populated_val: Value = serde_json::from_str(&populated_json).expect("valid JSON");
@@ -367,6 +368,7 @@ mod schema_validation {
             "tips",
             "times",
             "details",
+            "stats",
         ] {
             let ptr = format!("/properties/sections/properties/{section}/properties/version/const");
             assert_eq!(

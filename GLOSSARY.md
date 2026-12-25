@@ -91,7 +91,7 @@ The failure setting that checks nothing during play, so wrong tiles can be fixed
 _Avoid_: Silent, no-feedback mode
 
 **Timer**:
-The optional display of how long a puzzle has been in play. It is off until the player turns it on. Play times are kept for the stats either way.
+An optional count of the time a puzzle has been in play. It is off until the player turns it on.
 _Avoid_: Clock, stopwatch
 
 **Play time**:
@@ -106,7 +106,7 @@ A win without a wrong move. It is not known under "quiet", which checks none.
 _Avoid_: Perfect
 
 **Stats**:
-Sums over finished puzzles, for all of them and for each board size and failure setting. A puzzle left part-way counts for nothing.
+Sums over finished puzzles, for all of them and for each board size and failure setting. A puzzle left part-way counts for nothing. The player can turn off all stats, or only the wins and losses, the wrong moves or the timer.
 
 **Zen mode**:
-The default way of playing: no timer on show and no score, only a win or a loss, with running totals of each.
+The default way of playing: no timer and no score, only a win or a loss, with running totals of each.

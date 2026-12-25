@@ -1,5 +1,5 @@
-//! The settings page: language, theme, how clues are shown, sound, the timer, the
-//! starting difficulty, tile sets and, last, the player's data.
+//! The settings page: language, theme, how clues are shown, sound, the starting
+//! difficulty, what is counted, tile sets and, last, the player's data.
 
 use leptos::prelude::*;
 use zebra_core::language::Language;
@@ -10,6 +10,7 @@ use crate::data_panel::DataPanel;
 use crate::dom_ids;
 use crate::i18n::{lang_setting, I18n};
 use crate::sound::{self, Cue};
+use crate::stats_settings::StatsSettings;
 use crate::storage::{commit, Notice};
 use crate::tile_picker::TilePicker;
 use crate::toolbar::{theme_attr, Screen};
@@ -86,11 +87,6 @@ pub fn SettingsScreen(
             "volume-percent",
             &[("percent", Arg::from(volume_display.get()))],
         )
-    };
-    let toggle_timer = move |ev| {
-        let mut next = data.get_untracked();
-        next.times.enabled = event_target_checked(&ev);
-        commit(data, notice, next);
     };
     let toggle_frozen = move |ev| {
         let mut next = data.get_untracked();
@@ -186,15 +182,6 @@ pub fn SettingsScreen(
                 </div>
                 <div class="set-row">
                     <div>
-                        <label for="timer-toggle">{say_text(i18n, "timer-toggle")}</label>
-                        <p class="help" id="timer-help">{say_text(i18n, "timer-help")}</p>
-                    </div>
-                    <input type="checkbox" id="timer-toggle" role="switch" aria-describedby="timer-help"
-                        prop:checked=boxed_fn(Box::new(move || data.with(|d| d.times.enabled)))
-                        on:change=boxed_ev(Box::new(toggle_timer)) />
-                </div>
-                <div class="set-row">
-                    <div>
                         <label for="frozen">{say_text(i18n, "data-frozen")}</label>
                         <p class="help" id="frozen-help">{say_text(i18n, "data-frozen-help")}</p>
                     </div>
@@ -203,6 +190,7 @@ pub fn SettingsScreen(
                         on:change=boxed_ev(Box::new(toggle_frozen)) />
                 </div>
             </section>
+            <StatsSettings i18n data notice />
             <section class="card" aria-labelledby="settings-tilesets">
                 <h3 id="settings-tilesets">{say_text(i18n, "data-tilesets")}</h3>
                 <TilePicker i18n data notice />

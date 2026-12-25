@@ -142,6 +142,23 @@
               "$ref": "#/$defs/detailsData"
             }
           }
+        },
+        "stats": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "version",
+            "data"
+          ],
+          "properties": {
+            "version": {
+              "type": "integer",
+              "const": 1
+            },
+            "data": {
+              "$ref": "#/$defs/statsData"
+            }
+          }
         }
       }
     }
@@ -427,6 +444,26 @@
               "$ref": "#/$defs/detail"
             }
           }
+        }
+      }
+    },
+    "statsData": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "results",
+        "wrong_moves"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "results": {
+          "type": "boolean"
+        },
+        "wrong_moves": {
+          "type": "boolean"
         }
       }
     }

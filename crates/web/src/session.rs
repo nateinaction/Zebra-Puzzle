@@ -450,7 +450,7 @@ pub struct SessionHooks {
     pub notice: RwSignal<Option<Notice>>,
 }
 
-/// Sets up the time count and finished-puzzle stat/play-time recording hooks.
+/// Sets up the timer and finished-puzzle stat/play-time recording hooks.
 /// Returns the elapsed-seconds signal.
 pub fn attach_hooks(
     hooks: SessionHooks,
@@ -471,6 +471,7 @@ pub fn attach_hooks(
     } = hooks;
     let elapsed = timer::track(
         id,
+        Memo::new(move |_| data.with(PlayerData::is_timing)),
         has_steps,
         Memo::new(move |_| timer_active.get() && view.with(|v| v.status == Status::InProgress)),
     );

@@ -262,11 +262,43 @@ test('the stats page sums finished puzzles and counts wrong moves, over a reload
   assert.deepEqual(await of('#stats-overall'), ['2', '1', '1', '50%', '0', '3']);
 });
 
+test('the statistics settings leave out single counts, or all of them and the page', async ({ page }) => {
+  const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('zebra.player')).sections);
+  await loseAndRead(page);
+  await openSettings(page);
+  await page.locator('#results-toggle').uncheck();
+  await closeSettings(page);
+  await openStats(page);
+  // The loss is still stored, but nothing of it shows.
+  assert.equal(await page.locator('[data-stat=stats-wins]').count(), 0);
+  assert.deepEqual((await stored()).totals.data.by_kind['3x4/loss'], { wins: 0, losses: 1 });
+  await closeSettings(page);
+  // Another loss, from a fresh start, is not counted.
+  await page.evaluate(() => localStorage.removeItem('zebra.moves'));
+  await loseAndRead(page);
+  assert.deepEqual((await stored()).totals.data.by_kind['3x4/loss'], { wins: 0, losses: 1 });
+  await openSettings(page);
+  await page.locator('#timer-toggle').check();
+  await page.locator('#stats-toggle').uncheck();
+  assert.equal(await page.locator('#results-toggle, #wrong-toggle, #timer-toggle').count(), 0);
+  await closeSettings(page);
+  // With all stats off there is no page to open and no timer, and the arrows skip the gap.
+  assert.equal(await page.getByRole('timer').count(), 0);
+  await page.locator('#menu-button').click();
+  await page.waitForFunction(() => document.activeElement?.id === 'menu-new');
+  assert.equal(await page.locator('#menu-stats').count(), 0);
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await page.evaluate(() => document.activeElement?.id), 'menu-settings');
+  await page.keyboard.press('Enter');
+  await page.locator('#stats-toggle').check();
+  await page.locator('#results-toggle').check();
+  await closeSettings(page);
+  await openStats(page);
+  assert.equal(await stat(page, '#stats-overall', 'losses'), '1');
+});
+
 test('every setting and the stats survive export, erase and import', async ({ page }) => {
   await loseAndRead(page);
-  await openStats(page);
-  const before = await page.locator('#stats-overall').textContent();
-  await closeSettings(page);
   await openSettings(page);
   await page.locator('#lang').selectOption('en');
   await page.locator('#theme').selectOption('dark');
@@ -274,11 +306,18 @@ test('every setting and the stats survive export, erase and import', async ({ pa
   await page.locator('#sound-toggle').uncheck();
   await page.locator('#volume').fill('25');
   await page.locator('#frozen').check();
+  await page.locator('#wrong-toggle').uncheck();
+  await page.locator('#timer-toggle').check();
   await page.locator('#ts-music').uncheck();
   const read = () => page.evaluate(() => [...document.querySelectorAll('.settings input, .settings select, .settings [aria-pressed]')]
     .map((el) => `${el.id}=${el.getAttribute('aria-pressed') ?? (el.type === 'checkbox' ? el.checked : el.value)}`));
   const chosen = await read();
   const href = await page.locator('#download').getAttribute('href');
+  await closeSettings(page);
+  await openStats(page);
+  const before = await page.locator('#stats-overall').textContent();
+  await closeSettings(page);
+  await openSettings(page);
   await page.locator('#erase').click();
   await page.getByText('Your data was erased from this device.').waitFor();
   assert.notDeepEqual(await read(), chosen);
