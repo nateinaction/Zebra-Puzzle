@@ -244,14 +244,16 @@ test('the stats page sums finished puzzles and counts wrong moves, over a reload
   const rows = await loseAndRead(page);
   // Two wrong moves with a reload between them, then the solution.
   await page.goto(`/?${settings}&failure=warning`);
+  await page.waitForSelector('[role=grid]');
   for (let i = 0; i < 2; i += 1) {
-    await page.waitForSelector('[role=grid]');
     const cell = page.locator('[data-state=open]').first();
     const [, r, c] = (await cell.getAttribute('id')).split('-').map(Number);
     await cell.locator(`button[aria-label^="${rows[r].find((_, at) => at !== c)},"]`).click();
     await page.locator('#pop-primary').click();
     await page.locator('.toast.warn').waitFor();
     await page.reload();
+    // Leaving while the game still loads would log an aborted download.
+    await page.waitForSelector('[role=grid]');
   }
   await playSolution(page, rows, 'warning');
   await page.getByText('You solved it.').first().waitFor();
