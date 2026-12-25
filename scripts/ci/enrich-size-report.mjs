@@ -44,12 +44,23 @@ const enriched = enrichSizeReport(sizeReport, baselineReport, {
   sha: commitSha || null,
 });
 
+function findFallbackWasm(dir) {
+  const direct = path.join(dir, 'zebra-web_bg.wasm');
+  if (fs.existsSync(direct)) return direct;
+  const assetsDir = path.join(dir, 'assets');
+  if (fs.existsSync(assetsDir)) {
+    const match = fs.readdirSync(assetsDir).find((name) => /^zebra-web_bg\..+\.wasm$/.test(name));
+    if (match) return path.join(assetsDir, match);
+  }
+  return direct;
+}
+
 const wasmEntry = enriched.files.find((f) => f.file === 'zebra-web_bg.wasm');
-const fallbackWasmPath = path.join(siteDir, 'zebra-web_bg.wasm');
+const fallbackWasmPath = findFallbackWasm(siteDir);
 const useExplicit = Boolean(explicitWasmPath && fs.existsSync(explicitWasmPath));
 const wasmPath = useExplicit ? explicitWasmPath : fallbackWasmPath;
 const source = process.env.TWIGGY_SOURCE
-  || (path.basename(wasmPath) === 'zebra-web_bg.wasm' ? 'stripped' : 'pre-opt');
+  || (/^zebra-web_bg(\..+)?\.wasm$/.test(path.basename(wasmPath)) ? 'stripped' : 'pre-opt');
 
 const twiggy = runTwiggyAttribution({
   wasmPath,
