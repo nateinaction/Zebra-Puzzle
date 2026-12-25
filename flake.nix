@@ -260,12 +260,38 @@
           '';
           installPhase = ''
             runHook preInstall
-            mkdir -p $out
-            cp site/index.html site/start.js site/manifest.webmanifest site/favicon.svg site/_headers $out/
-            cp crates/web/style.css $out/style.css
-            cp out/zebra-web.js out/zebra-web_bg.wasm $out/
-            version=$(cat $out/index.html $out/start.js $out/manifest.webmanifest $out/favicon.svg $out/style.css $out/zebra-web.js $out/zebra-web_bg.wasm | sha256sum | cut -c1-16)
-            sed "s/__VERSION__/$version/" site/sw.js > $out/sw.js
+            mkdir -p $out/assets
+            cp site/manifest.webmanifest site/favicon.svg site/_headers $out/
+            style_hash=$(sha256sum crates/web/style.css | cut -c1-12)
+            js_hash=$(sha256sum out/zebra-web.js | cut -c1-12)
+            wasm_hash=$(sha256sum out/zebra-web_bg.wasm | cut -c1-12)
+            style_name="style.''${style_hash}.css"
+            js_name="zebra-web.''${js_hash}.js"
+            wasm_name="zebra-web_bg.''${wasm_hash}.wasm"
+            cp crates/web/style.css "$out/assets/$style_name"
+            cp out/zebra-web.js "$out/assets/$js_name"
+            cp out/zebra-web_bg.wasm "$out/assets/$wasm_name"
+            sed \
+              -e "s|__ZEBRA_WEB_JS__|assets/$js_name|g" \
+              -e "s|__ZEBRA_WEB_WASM__|assets/$wasm_name|g" \
+              site/start.js > out/start.js
+            start_hash=$(sha256sum out/start.js | cut -c1-12)
+            start_name="start.''${start_hash}.js"
+            cp out/start.js "$out/assets/$start_name"
+            sed \
+              -e "s|__STYLE_CSS__|assets/$style_name|g" \
+              -e "s|__START_JS__|assets/$start_name|g" \
+              -e "s|__ZEBRA_WEB_JS__|assets/$js_name|g" \
+              -e "s|__ZEBRA_WEB_WASM__|assets/$wasm_name|g" \
+              site/index.html > $out/index.html
+            version=$(cat "$out/index.html" "$out/manifest.webmanifest" "$out/favicon.svg" "$out/assets/$style_name" "$out/assets/$start_name" "$out/assets/$js_name" "$out/assets/$wasm_name" | sha256sum | cut -c1-16)
+            sed \
+              -e "s|__VERSION__|$version|g" \
+              -e "s|__STYLE_CSS__|assets/$style_name|g" \
+              -e "s|__START_JS__|assets/$start_name|g" \
+              -e "s|__ZEBRA_WEB_JS__|assets/$js_name|g" \
+              -e "s|__ZEBRA_WEB_WASM__|assets/$wasm_name|g" \
+              site/sw.js > $out/sw.js
             mkdir -p $profile
             cp target/wasm32-unknown-unknown/release/zebra-web.wasm $profile/zebra-web.wasm
             runHook postInstall

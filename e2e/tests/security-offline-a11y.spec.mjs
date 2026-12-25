@@ -1,4 +1,8 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import AxeBuilder from '@axe-core/playwright';
 import {
   choose,
@@ -44,12 +48,20 @@ test('after one visit the game reloads and plays offline', async ({ page, contex
   if (!probe.ok()) return; // the development build has no service worker
   await page.goto('/');
   await page.getByRole('heading', { name: 'New puzzle' }).waitFor();
-  // Wait for the worker to take over and fill its cache.
+  // Wait for the worker to take over and fill its versioned shell + asset caches.
   await page.waitForFunction(async () => {
     const reg = await navigator.serviceWorker.ready;
     const keys = await caches.keys();
-    const files = keys.length ? await (await caches.open(keys[0])).keys() : [];
-    return Boolean(reg.active) && files.length >= 8;
+    let total = 0;
+    for (const key of keys) {
+      if (key.startsWith('zebra-')) {
+        total += (await (await caches.open(key)).keys()).length;
+      }
+    }
+    return Boolean(reg.active)
+      && keys.some((k) => k.startsWith('zebra-shell-'))
+      && keys.includes('zebra-assets')
+      && total >= 8;
   });
   await page.reload();
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
@@ -68,8 +80,93 @@ test('after one visit the game reloads and plays offline', async ({ page, contex
   await context.setOffline(false);
 });
 
+test('repeat reloads fetch only the navigation network-first and serve hashed assets from cache', async ({ page }) => {
+  const probe = await page.request.get('/sw.js');
+  if (!probe.ok()) return; // the development build has no service worker
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const builtDir = path.resolve(here, process.env.SITE_DIR ?? '../../result');
+  if (!fs.existsSync(path.join(builtDir, 'index.html'))) return;
+
+  const mime = {
+    '.html': 'text/html; charset=utf-8',
+    '.js': 'text/javascript; charset=utf-8',
+    '.css': 'text/css; charset=utf-8',
+    '.wasm': 'application/wasm',
+    '.svg': 'image/svg+xml',
+    '.webmanifest': 'application/manifest+json',
+  };
+  const hits = [];
+  let deployMarker = null;
+  const server = http.createServer((req, res) => {
+    const pathname = new URL(req.url ?? '/', 'http://127.0.0.1').pathname;
+    hits.push(pathname);
+    const file = path.resolve(builtDir, `.${pathname === '/' ? '/index.html' : pathname}`);
+    if (file !== builtDir && !file.startsWith(builtDir + path.sep)) {
+      res.writeHead(403);
+      res.end();
+      return;
+    }
+    fs.readFile(file, (err, data) => {
+      if (err) {
+        res.writeHead(404);
+        res.end();
+        return;
+      }
+      const ext = path.extname(file);
+      let body = data;
+      if (ext === '.html' && deployMarker) {
+        body = Buffer.from(
+          data.toString('utf8').replace('</head>', `  <meta name="x-deploy-test" content="${deployMarker}" />\n  </head>`),
+        );
+      }
+      res.writeHead(200, { 'content-type': mime[ext] ?? 'application/octet-stream' });
+      res.end(body);
+    });
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  try {
+    await page.goto(`${origin}/`);
+    await page.getByRole('heading', { name: 'New puzzle' }).waitFor();
+    await page.waitForFunction(async () => {
+      const reg = await navigator.serviceWorker.ready;
+      const keys = await caches.keys();
+      return Boolean(reg.active) && keys.includes('zebra-assets');
+    });
+    // First reload attaches the newly active worker as controller.
+    await page.reload();
+    await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+    await page.getByRole('heading', { name: 'New puzzle' }).waitFor();
+
+    // Controlled online reload: navigation checks network, hashed assets hit cache.
+    hits.length = 0;
+    await page.reload();
+    await page.getByRole('heading', { name: 'New puzzle' }).waitFor();
+    assert.ok(hits.includes('/'), `expected navigation request on reload, got: ${JSON.stringify(hits)}`);
+    const assetHits = hits.filter((p) => p.startsWith('/assets/'));
+    assert.deepEqual(assetHits, [], `hashed assets should serve from SW cache, got: ${JSON.stringify(assetHits)}`);
+
+    // Simulated new deploy: the very next reload receives the updated index.html immediately.
+    deployMarker = 'v2';
+    hits.length = 0;
+    await page.reload();
+    await page.getByRole('heading', { name: 'New puzzle' }).waitFor();
+    const marker = await page.evaluate(
+      () => document.querySelector('meta[name="x-deploy-test"]')?.getAttribute('content') ?? null,
+    );
+    assert.equal(marker, 'v2', 'reload should receive the latest index.html immediately');
+    assert.deepEqual(
+      hits.filter((p) => p.startsWith('/assets/')),
+      [],
+      'unchanged hashed assets stay cached across an HTML-only deploy',
+    );
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
 test('the shell serves manifest and favicon, applies the saved theme before wasm boots, and clears the loading indicator', async ({ page }) => {
-  const probe = await page.request.get('/start.js');
+  const probe = await page.request.get('/sw.js');
   if (!probe.ok()) return; // the development build has no static shell
   const manifestRes = await page.request.get('/manifest.webmanifest');
   assert.equal(manifestRes.status(), 200);
@@ -87,20 +184,20 @@ test('the shell serves manifest and favicon, applies the saved theme before wasm
 
   const shellMeta = await page.evaluate(() => {
     const desc = document.querySelector('meta[name="description"]')?.getAttribute('content') ?? '';
-    const modulePreload = document.querySelector('link[rel="modulepreload"][href="zebra-web.js"]');
-    const wasmPreload = document.querySelector('link[rel="preload"][href="zebra-web_bg.wasm"][as="fetch"]');
+    const modulePreload = document.querySelector('link[rel="modulepreload"][href^="assets/zebra-web."][href$=".js"]');
+    const wasmPreload = document.querySelector('link[rel="preload"][href^="assets/zebra-web_bg."][href$=".wasm"][as="fetch"]');
     const resources = performance.getEntriesByType('resource').map((r) => r.name);
     return {
       desc: desc.trim(),
       hasModulePreload: Boolean(modulePreload),
       hasWasmPreload: Boolean(wasmPreload && wasmPreload.hasAttribute('crossorigin')),
-      jsCount: resources.filter((n) => n.endsWith('/zebra-web.js')).length,
-      wasmCount: resources.filter((n) => n.endsWith('/zebra-web_bg.wasm')).length,
+      jsCount: resources.filter((n) => /\/assets\/zebra-web\.[0-9a-f]{12}\.js$/.test(n)).length,
+      wasmCount: resources.filter((n) => /\/assets\/zebra-web_bg\.[0-9a-f]{12}\.wasm$/.test(n)).length,
     };
   });
   assert.ok(shellMeta.desc.length > 0, 'index.html should include a meta description');
-  assert.equal(shellMeta.hasModulePreload, true, 'index.html should modulepreload zebra-web.js');
-  assert.equal(shellMeta.hasWasmPreload, true, 'index.html should preload zebra-web_bg.wasm with crossorigin');
+  assert.equal(shellMeta.hasModulePreload, true, 'index.html should modulepreload hashed zebra-web.js');
+  assert.equal(shellMeta.hasWasmPreload, true, 'index.html should preload hashed zebra-web_bg.wasm with crossorigin');
   assert.equal(shellMeta.jsCount, 1, 'zebra-web.js should be fetched once (reusing modulepreload)');
   assert.equal(shellMeta.wasmCount, 1, 'zebra-web_bg.wasm should be fetched once (reusing preload)');
 
@@ -120,7 +217,7 @@ test('the shell serves manifest and favicon, applies the saved theme before wasm
   const wasmHeld = new Promise((resolve) => {
     releaseWasm = resolve;
   });
-  await page.route('**/zebra-web_bg.wasm', async (route) => {
+  await page.route('**/zebra-web_bg*.wasm', async (route) => {
     await wasmHeld;
     await route.continue();
   });
@@ -130,7 +227,7 @@ test('the shell serves manifest and favicon, applies the saved theme before wasm
   releaseWasm();
   await page.getByRole('heading', { name: 'New puzzle' }).waitFor();
   assert.equal(await page.locator('#boot-loading').count(), 0);
-  await page.unroute('**/zebra-web_bg.wasm');
+  await page.unroute('**/zebra-web_bg*.wasm');
 });
 
 // An automated audit of the built page against WCAG 2.2 A and AA. It finds

@@ -30,10 +30,29 @@ status=0
 json_items=""
 md_rows=""
 
+resolve_asset() {
+  target_file="$1"
+  if [ -f "${site}/${target_file}" ]; then
+    printf '%s' "${site}/${target_file}"
+    return 0
+  fi
+  stem="${target_file%.*}"
+  ext="${target_file##*.}"
+  for candidate in "${site}/assets/${stem}."*".${ext}"; do
+    if [ -f "${candidate}" ]; then
+      printf '%s' "${candidate}"
+      return 0
+    fi
+  done
+  printf 'Error: missing built asset %s in %s\n' "${target_file}" "${site}" >&2
+  return 1
+}
+
 printf '%-22s %10s %10s %10s\n' file raw gzip budget
 for file in zebra-web_bg.wasm zebra-web.js style.css; do
-  raw=$(wc -c < "${site}/${file}" | tr -d ' ')
-  gz=$(gzip -9 -c "${site}/${file}" | wc -c | tr -d ' ')
+  asset_path=$(resolve_asset "${file}")
+  raw=$(wc -c < "${asset_path}" | tr -d ' ')
+  gz=$(gzip -9 -c "${asset_path}" | wc -c | tr -d ' ')
   limit=$(grep -v '^#' "${budget_file}" | awk -v f="${file}" '$1 == f { print $2 }')
   limit="${limit:-0}"
   mark=""
