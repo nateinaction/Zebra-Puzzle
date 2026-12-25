@@ -180,8 +180,8 @@ fn check(name: &str, theme: &BTreeMap<String, Rgb>) {
     }
 
     // Banded cells and candidates mix the base surface with `--acc`.
-    let band_cell = mix_srgb(get(theme, "cellbg"), 0.72, get(theme, "acc"));
-    let band_cand = mix_srgb(get(theme, "box"), 0.80, get(theme, "acc"));
+    let band_cell = mix_srgb(get(theme, "cellbg"), 0.82, get(theme, "acc"));
+    let band_cand = mix_srgb(get(theme, "box"), 0.90, get(theme, "acc"));
     for (surface_name, surface) in [("band-cell", band_cell), ("band-cand", band_cand)] {
         let lit_ratio = ratio(get(theme, "lit"), surface);
         assert!(
@@ -225,7 +225,7 @@ fn check_shapes(name: &str, theme: &BTreeMap<String, Rgb>) {
     let answer_bg = get(theme, "answer");
     let box_bg = get(theme, "box");
     let cell_bg = get(theme, "cellbg");
-    let band_cand = mix_srgb(box_bg, 0.80, get(theme, "acc"));
+    let band_cand = mix_srgb(box_bg, 0.90, get(theme, "acc"));
     let ok_bg = get(theme, "ok");
 
     for color in SHAPE_COLORS {

@@ -85,6 +85,8 @@ pub const CONFIRM_CANCEL: &str = "confirm-cancel";
 pub const CONFIRM_CLOSE: &str = "confirm-close";
 /// Selector matching any open dialog element.
 pub const SEL_DIALOG: &str = "[role=dialog]";
+/// One cell of the board.
+pub const SEL_CELL: &str = ".cell";
 /// Selector matching the board cell popover.
 pub const SEL_CELL_POPOVER: &str = ".cell .popover";
 /// Selector matching a clue card popover.

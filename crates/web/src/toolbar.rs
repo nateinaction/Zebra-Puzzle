@@ -109,6 +109,20 @@ pub fn new_puzzle() {
     }
 }
 
+/// The line drawing beside a menu item. The item's text names it.
+fn menu_icon(id: &str) -> impl IntoView {
+    let path = match id {
+        dom_ids::MENU_NEW => "M10 4v12M4 10h12",
+        dom_ids::MENU_STATS => "M4 16v-5M10 16V4M16 16V8",
+        dom_ids::MENU_SETTINGS => {
+            "M3 6h6M13 6h4M3 14h4M11 14h6M13 6a2 2 0 1 1-4 0a2 2 0 1 1 4 0M11 14a2 2 0 1 1-4 0a2 2 0 1 1 4 0"
+        }
+        dom_ids::MENU_HOWTO => "M7 7.5a3 3 0 1 1 4.5 2.6Q10 11 10 12.5M10 16v.01",
+        _ => "",
+    };
+    view! { <svg class="menu-icon" viewBox="0 0 20 20" aria-hidden="true"><path d=path /></svg> }
+}
+
 /// The top bar with the hamburger menu, game title, and feedback button.
 #[component]
 #[allow(
@@ -196,6 +210,7 @@ pub fn TopBar(
                     }))
                 >
                     <button type="button" id=dom_ids::MENU_NEW on:click=boxed_ev(Box::new(move |_| new_puzzle()))>
+                        {menu_icon(dom_ids::MENU_NEW)}
                         {say_text(i18n, "new-puzzle")}
                     </button>
                     {[
@@ -210,6 +225,7 @@ pub fn TopBar(
                     .map(|(id, target, msg)| {
                         view! {
                             <button type="button" id=id on:click=boxed_ev(Box::new(move |_| go(target)))>
+                                {menu_icon(id)}
                                 {say_text(i18n, msg)}
                             </button>
                         }

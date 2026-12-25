@@ -175,6 +175,18 @@ pub fn Board(
         }
     });
     on_cleanup(move || on_doc_click.remove());
+    // A popover that closes under the pointer takes `mouseleave` with it, so
+    // the lanes also go when the pointer turns up anywhere outside a cell.
+    let on_elsewhere = window_event_listener(ev::mouseover, move |ev| {
+        let over_cell = ev
+            .target()
+            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+            .is_some_and(|e| e.closest(dom_ids::SEL_CELL).ok().flatten().is_some());
+        if !over_cell && hover.try_get_untracked().flatten().is_some() {
+            let _ = hover.try_set(None);
+        }
+    });
+    on_cleanup(move || on_elsewhere.remove());
     // Keep only one popup open at a time, and close the board popover when
     // requested externally (e.g. on Undo).
     Effect::new(move |_| {
@@ -417,7 +429,8 @@ pub fn Board(
         });
         let answer = Memo::new(move |_| summary.get().answer());
         let hover_line = Memo::new(move |_| {
-            let h = hover.get();
+            // An open popover holds the lanes on its own cell, on touch too.
+            let h = popover.get().map(|p| (p.r, p.c)).or_else(|| hover.get());
             (reach_attr(game::reach(h, r, c)), game::band(h, r, c))
         });
         let brief = move || match summary.get() {
@@ -480,6 +493,7 @@ pub fn Board(
                         tabindex="-1"
                         data-status=boxed_fn(Box::new(move || status.get().attr()))
                         data-lit=boxed_fn(Box::new(move || bool_attr(tile_lit.is_some_and(|m| m.get()))))
+                        data-open=boxed_fn(Box::new(move || bool_attr(popover.get() == Some(Pop { r, c, t: Some(t) }))))
                         data-failed=boxed_fn(Box::new(move || bool_attr(failed.get() == Some((r, c, Some(t))))))
                         data-undone=boxed_fn(Box::new(move || bool_attr(undone.with(|u| game::undone_at(u, r, c, Some(t))))))
                         aria-label=boxed_fn(Box::new(label))

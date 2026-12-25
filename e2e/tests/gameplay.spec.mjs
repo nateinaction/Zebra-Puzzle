@@ -732,3 +732,19 @@ test('bottom-row desktop popovers flip above their cell without clipping and pos
   const wrap = await page.locator('.board-wrap').boundingBox();
   assert.ok(pop.y >= wrap.y - 1 && pop.y + pop.height <= wrap.y + wrap.height + 1, 'popover stays vertically inside board-wrap');
 });
+
+test('the row and column marks follow the pointer and the open tile, then go', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/?c=3&p=4&o=1&seed=11');
+  const marked = page.locator('.cell:not([data-glow="0"])');
+  await page.locator('#cand-0-0-0').click();
+  // The mouse goes to the sheet, but the marks stay on the tile it acts on.
+  await page.locator('.cell .popover [data-act=hide]').hover();
+  assert.equal(await page.locator('.cand[data-open=true]').getAttribute('id'), 'cand-0-0-0');
+  assert.equal(await page.locator('.cell[data-band=both]').getAttribute('id'), 'cell-0-0');
+  assert.equal(await marked.count(), 6, 'the cell, two more in its column and three in its row');
+  // The sheet closes under the mouse, which is then over no cell.
+  await page.locator('.cell .popover [data-act=hide]').click();
+  await page.mouse.move(0, 0);
+  await page.waitForFunction(() => !document.querySelector('.cell:not([data-glow="0"]), .cand[data-open=true]'));
+});

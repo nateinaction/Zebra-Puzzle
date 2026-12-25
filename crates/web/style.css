@@ -72,17 +72,25 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
 /* ---------------------------------------------------------------------------
    Top bar, hamburger menu, and feedback button.
    --------------------------------------------------------------------------- */
-.topbar { position: relative; display: flex; align-items: center; gap: 12px; margin: -16px -16px 16px; padding: 8px 16px; background: var(--cell); border-bottom: 1px solid var(--edge); }
-.topbar h1 { flex: 1 1 auto; min-width: 0; margin: 0; font-size: 1.25rem; overflow-wrap: break-word; }
-#menu-button { position: relative; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 3rem; height: 3rem; min-width: 3rem; padding: 0; font-size: 0; line-height: 0; background: none; color: var(--fg); border: 1px solid transparent; border-radius: 8px; cursor: pointer; }
+.topbar { position: relative; display: flex; align-items: center; gap: 8px; margin: -16px -16px 16px; padding: 8px 16px 8px 10px; background: var(--cell); border-bottom: 1px solid var(--edge); box-shadow: var(--shadow); }
+.topbar h1 { flex: 1 1 auto; display: flex; align-items: center; gap: 10px; min-width: 0; margin: 0; font-size: 1.2rem; font-weight: 750; letter-spacing: -0.02em; overflow-wrap: break-word; }
+/* The site icon itself, so the header and the browser tab always match. */
+.topbar h1::before { content: ""; flex: none; width: 1.75rem; height: 1.75rem; background: url("../favicon.svg") center / contain no-repeat; }
+@media (max-width: 359px) { .topbar h1::before { display: none; } }
+#menu-button { position: relative; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 3rem; height: 3rem; min-width: 3rem; padding: 0; font-size: 0; line-height: 0; background: none; color: var(--fg); border: 1px solid transparent; border-radius: 10px; cursor: pointer; }
 /* Three drawn bars, not a text glyph: a glyph sits wherever its font puts it, and bars centre exactly. */
-#menu-button::before { content: ""; display: block; width: 1.5rem; height: 1.125rem; background: linear-gradient(currentColor 0 0) top / 100% 2px no-repeat, linear-gradient(currentColor 0 0) center / 100% 2px no-repeat, linear-gradient(currentColor 0 0) bottom / 100% 2px no-repeat; }
-#menu-button[aria-expanded="true"] { background: var(--cellbg); border-color: var(--acc); }
-#feedback-button { flex: 0 0 auto; font: inherit; font-size: 0.9rem; min-height: 2.75rem; padding: 4px 16px; background: var(--cell); color: var(--fg); border: 1px solid var(--line); border-radius: 999px; cursor: pointer; white-space: nowrap; }
+#menu-button::before { content: ""; display: block; width: 1.375rem; height: 1rem; background: linear-gradient(currentColor 0 0) top / 100% 2px no-repeat, linear-gradient(currentColor 0 0) center / 100% 2px no-repeat, linear-gradient(currentColor 0 0) bottom / 100% 2px no-repeat; }
+#menu-button[aria-expanded="true"] { background: var(--answer); color: var(--acc); border-color: var(--acc); }
+#feedback-button { flex: 0 0 auto; font: inherit; font-size: 0.875rem; font-weight: 600; min-height: 2.75rem; padding: 4px 16px; background: var(--panel); color: var(--fg); border: 1px solid var(--edge); border-radius: 999px; cursor: pointer; white-space: nowrap; }
 .menu-scrim { position: fixed; inset: 0; z-index: 90; }
-.menu { position: absolute; top: 100%; left: 8px; z-index: 91; display: flex; flex-direction: column; min-width: 12rem; margin-top: 4px; background: var(--cell); border: 1px solid var(--edge); border-radius: 12px; box-shadow: var(--float); overflow: hidden; }
-.menu button { font: inherit; text-align: left; min-height: 3rem; padding: 8px 16px; background: var(--cell); color: var(--fg); border: 0; border-radius: 0; cursor: pointer; }
-.menu button + button { border-top: 1px solid var(--edge); }
+.menu { position: absolute; top: 100%; left: 8px; z-index: 91; display: flex; flex-direction: column; gap: 2px; min-width: 14rem; margin-top: 6px; padding: 6px; background: var(--cell); border: 1px solid var(--edge); border-radius: 14px; box-shadow: var(--float); }
+.menu button { display: flex; align-items: center; gap: 12px; font: inherit; font-weight: 500; text-align: left; min-height: 2.75rem; padding: 6px 14px 6px 10px; background: none; color: var(--fg); border: 0; border-radius: 9px; cursor: pointer; }
+.menu-icon { flex: none; width: 1.25rem; height: 1.25rem; fill: none; stroke: var(--muted); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+/* Starting over stands apart from the pages below it. */
+#menu-new { position: relative; font-weight: 700; }
+#menu-new .menu-icon { stroke: var(--acc); stroke-width: 2.2; }
+#menu-new::after { content: ""; position: absolute; left: 0; right: 0; bottom: -6px; border-top: 1px solid var(--edge); }
+#menu-new + button { margin-top: 9px; }
 
 /* ---------------------------------------------------------------------------
    Board, cells, candidates, shapes, highlights, and states.
@@ -95,7 +103,7 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
 .board-scroll::after { right: 0; background: linear-gradient(to left, var(--bg), transparent); }
 .board-scroll[data-scroll-left="true"]::before, .board-scroll[data-scroll-right="true"]::after { display: block; }
 .board-wrap { position: relative; max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; }
-.board-stage { display: flex; width: 100%; margin: 8px 0; --row-min: calc(var(--bcols, 3) * var(--cand, 2.25rem) + (var(--bcols, 3) - 1) * 2px + 4px); }
+.board-stage { display: flex; width: 100%; margin: 8px 0; --row-min: calc(var(--bcols, 3) * var(--cand, 2.25rem) + (var(--bcols, 3) - 1) * 1.5px + 4px); }
 .board-indices { display: flex; color: var(--muted); font-size: 0.75rem; font-weight: 600; font-variant-numeric: tabular-nums; user-select: none; }
 .pos-index { display: flex; align-items: center; justify-content: center; }
 .board { display: flex; width: 100%; margin: 0; }
@@ -109,14 +117,16 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
 .board-stage[data-cats="3"] { --bcats: 3; } .board-stage[data-cats="4"] { --bcats: 4; } .board-stage[data-cats="5"] { --bcats: 5; } .board-stage[data-cats="6"] { --bcats: 6; } .board-stage[data-cats="7"] { --bcats: 7; } .board-stage[data-cats="8"] { --bcats: 8; }
 
 .row { display: flex; align-items: stretch; gap: 0; }
-.row:has(.cell:hover, .cell:focus-within) .cell:not(:focus) { outline: 2px solid var(--acc); outline-offset: -2px; }
-.cell { position: relative; display: grid; margin: 0; padding: 2px; border: 0; border-radius: 0; background: var(--cellbg); aspect-ratio: var(--bcols, 3) / var(--brows, 2); min-height: 0; }
-.cell[data-state="answered"], .cell[data-state="given"] { background: var(--ok); }
-.cell[data-state="given"]::after { content: "\1F512" / ""; position: absolute; top: 3px; right: 5px; font-size: 0.9rem; line-height: 1; }
+/* Each cell is a small card: hairlines (over 1px, so rounding never drops one) part its tiles, and a gap of page parts it
+   from the next cell. The gap is the cell's own clear border, and the outline
+   sits inside it, so a ring round a cell never touches or moves its neighbour. */
+.cell { position: relative; display: grid; margin: 0; padding: 0; border: 2px solid transparent; border-radius: 6px; background: var(--cellbg) padding-box; outline: 1px solid var(--cellbg); outline-offset: -2px; aspect-ratio: var(--bcols, 3) / var(--brows, 2); min-height: 0; }
+.cell[data-state="answered"], .cell[data-state="given"] { background-color: var(--ok); }
+.cell[data-state="given"]::after { content: "\1F512" / ""; position: absolute; top: 4px; right: 5px; font-size: 0.75rem; line-height: 1; opacity: 0.7; }
 /* Bands: cells of one category alternate between a plain and a tinted background.
    The first child of a row is its hidden header, so the first cell is even. */
-.row .cell:nth-child(even):not([data-state="answered"], [data-state="given"]) { background: color-mix(in srgb, var(--cellbg) 72%, var(--acc)); }
-.row .cell:nth-child(even):not([data-state="answered"], [data-state="given"]) .cand { background: color-mix(in srgb, var(--box) 80%, var(--acc)); }
+.row .cell:nth-child(even):not([data-state="answered"], [data-state="given"]) { background-color: color-mix(in srgb, var(--cellbg) 82%, var(--acc)); outline-color: color-mix(in srgb, var(--cellbg) 82%, var(--acc)); }
+.row .cell:nth-child(even):not([data-state="answered"], [data-state="given"]) .cand { background: color-mix(in srgb, var(--box) 90%, var(--acc)); }
 /* A tile a clue lights keeps the same highlight on the tinted bands. */
 .row .cell:nth-child(even):not([data-state="answered"], [data-state="given"]) .cand[data-lit="true"]:not([data-status="ruled-out"]) { background: var(--hi); }
 
@@ -124,15 +134,17 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
 .answer .emoji { font-size: clamp(1.2rem, 50cqi, 3.2rem); line-height: 1; }
 
 /* Candidate columns by count (no inline styles, so a strict CSP can forbid them). */
-.candidates { display: grid; grid-template-columns: repeat(var(--cols, 3), 1fr); grid-auto-rows: 1fr; gap: 2px; width: 100%; height: 100%; }
+.candidates { display: grid; grid-template-columns: repeat(var(--cols, 3), 1fr); grid-auto-rows: 1fr; gap: 1.5px; width: 100%; height: 100%; border-radius: 4px; overflow: hidden; }
 .candidates[data-cols="1"] { --cols: 1; } .candidates[data-cols="2"] { --cols: 2; } .candidates[data-cols="3"] { --cols: 3; }
 
-.cand { container-type: inline-size; font: inherit; width: 100%; height: auto; min-width: 0; min-height: 0; aspect-ratio: 1; display: flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: 0; background: var(--box); color: var(--fg); cursor: pointer; }
+.cand { position: relative; container-type: inline-size; font: inherit; width: 100%; height: auto; min-width: 0; min-height: 0; aspect-ratio: 1; display: flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: 0; background: var(--box); color: var(--fg); cursor: pointer; }
 .cand .emoji { font-size: clamp(0.75rem, 56cqi, 2.2rem); line-height: 1; }
 .cand[data-lit="true"] { background: var(--hi); box-shadow: inset 0 0 0 3px var(--lit); color: var(--fg); }
 .cand[data-status="ruled-out"][data-lit="true"] { background: var(--box); box-shadow: none; }
-/* Out of play means crossed out and grey: hidden or ruled-out candidates get a diagonal strike. */
-.cand[data-status="hidden"], .cand[data-status="ruled-out"] { position: relative; opacity: 0.22; filter: grayscale(1); }
+/* Out of play means crossed out and grey: hidden or ruled-out candidates get a diagonal strike.
+   Only the picture and the strike fade, so the tile keeps the colour of its cell. */
+.cand:is([data-status="hidden"], [data-status="ruled-out"]) > * { opacity: 0.25; filter: grayscale(1); }
+.cand:is([data-status="hidden"], [data-status="ruled-out"])::after { opacity: 0.3; }
 .cand[data-status="ruled-out"] { cursor: not-allowed; }
 .cand[data-status="hidden"]::after, .cand[data-status="ruled-out"]::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(to top right, transparent calc(50% - 1.5px), var(--fg) calc(50% - 1.5px), var(--fg) calc(50% + 1.5px), transparent calc(50% + 1.5px)); }
 
@@ -141,11 +153,12 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
 .shape.orange { fill: var(--shape-orange); } .shape.purple { fill: var(--shape-purple); } .shape.yellow { fill: var(--shape-yellow); }
 
 /* Lost-move and latest-undo markers: never rely on colour alone. */
-.cell[data-failed="true"] { outline: 4px dashed var(--bad); outline-offset: -4px; position: relative; z-index: 1; }
+.board .cell[data-failed="true"] { outline: 4px dashed var(--bad); outline-offset: -4px; z-index: 1; }
 .cell[data-failed="true"]::after { content: "\2716"; position: absolute; top: 2px; right: 6px; color: var(--bad); font-weight: 700; font-size: 1.5rem; line-height: 1; }
-.cand[data-failed="true"] { outline: 3px solid var(--bad); outline-offset: -3px; opacity: 1; filter: none; }
+.cand[data-failed="true"] { outline: 3px solid var(--bad); outline-offset: -3px; }
+.cand[data-failed="true"] > *, .cand[data-failed="true"]::after { opacity: 1; filter: none; }
 
-.cand[data-undone="true"] { position: relative; outline: 3px dashed var(--undone); outline-offset: -3px; }
+.cand[data-undone="true"] { outline: 3px dashed var(--undone); outline-offset: -3px; }
 .board .row .cell[data-undone="true"]:not(:focus) { outline: 4px dashed var(--undone); outline-offset: -4px; }
 .clue[data-undone="true"] { outline: 3px dashed var(--undone); outline-offset: -1px; }
 .cand[data-undone="true"]::before, .cell[data-undone="true"]::after, .clue[data-undone="true"]::before { content: "\21B6" / ""; position: absolute; top: 0; left: 0; z-index: 2; padding: 0 2px; background: var(--undone); color: var(--bg); font-size: 1rem; font-weight: 700; line-height: 1.1; pointer-events: none; }
@@ -273,25 +286,27 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
 .clue-panel .popover button { flex: 1 0 auto; min-height: 2.75rem; border-radius: 8px; touch-action: none; }
 .clue-panel .popover .explain { flex: 0 0 auto; min-width: 2.75rem; color: var(--acc); font-weight: 700; }
 
-.clue { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 5px; border: 1px solid color-mix(in srgb, var(--tint, var(--cell)) 80%, var(--fg)); border-radius: 0; background: var(--tint, var(--cell)); box-shadow: 0 1px 3px #1b1f2e26; }
+.clue { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 5px; border: 1px solid color-mix(in srgb, var(--tint, var(--cell)) 85%, var(--fg)); border-radius: 6px; background: var(--tint, var(--cell)); box-shadow: 0 1px 2px #1b1f2e1f; }
 [data-kind="near"] { --tint: var(--tint-near); }
 [data-kind="directional"] { --tint: var(--tint-directional); }
 [data-kind="vertical"] { --tint: var(--tint-vertical); }
 [data-kind="between"] { --tint: var(--tint-between); }
 [data-kind="open"] { --tint: var(--tint-open); }
 .clue .clue-btn { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 0; min-width: 0; min-height: 0; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
-.clue .clue-btn[aria-expanded="true"] { outline: 2px solid var(--acc); outline-offset: 2px; }
+.clue:has(> [aria-expanded="true"]) { border-color: var(--acc); box-shadow: 0 0 0 2px var(--acc); }
 .clue .picture-wrap { position: relative; display: flex; flex-direction: column; align-items: center; }
 .clue .picture, .example .picture { display: inline-flex; align-items: center; gap: 4px; }
 .clue .picture.stack, .example .picture.stack { flex-direction: column; }
-.clue .tile, .example .tile { display: inline-flex; align-items: center; justify-content: center; width: 2.9rem; height: 2.9rem; border: 0; border-radius: 0; background: var(--tilebg); font-size: 1.9rem; line-height: 1; }
+.clue .tile, .example .tile { display: inline-flex; align-items: center; justify-content: center; width: 2.9rem; height: 2.9rem; border: 0; border-radius: 3px; background: var(--tilebg); font-size: 1.9rem; line-height: 1; }
 .clue .arrow, .example .arrow { width: 2.25rem; height: 1.4rem; stroke: var(--fg); fill: var(--fg); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 .clue .words { font-size: 0.9rem; padding: 2px 4px; max-width: 18rem; }
 .clue .tag { contain: inline-size; align-self: stretch; text-align: center; font-size: 0.65rem; color: var(--muted); overflow-wrap: anywhere; }
 .clue .picture .tag { contain: none; align-self: auto; }
 .clue .picture.stack .tag { font-size: 1.5rem; contain: none; align-self: center; }
 .clue .flag { font-size: 0.65rem; font-weight: 700; color: var(--bad); contain: inline-size; align-self: stretch; text-align: center; }
+/* A highlighted clue wears the ring and the fill its tiles have on the board. */
 .clue[data-lit="true"] { border-color: var(--lit); box-shadow: 0 0 0 2px var(--lit); }
+.clue[data-lit="true"] .tile { background: var(--hi); }
 .clue[data-used="true"] .words { text-decoration: line-through; }
 .clue[data-used="true"] .clue-btn { opacity: 0.55; filter: grayscale(1); }
 .clue[data-used="true"] .picture-wrap::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(to top right, transparent calc(50% - 1.5px), var(--fg) calc(50% - 1.5px), var(--fg) calc(50% + 1.5px), transparent calc(50% + 1.5px)); }
@@ -365,8 +380,6 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
   .cand .emoji { font-size: clamp(0.75rem, 76cqi, 3rem); }
   .cand .shape { width: 78%; height: 78%; }
   .answer .emoji { font-size: clamp(1.2rem, 60cqi, 4.5rem); }
-  /* A quieter band, so the pictures stand out from it. */
-  .row .cell:nth-child(even):not([data-state="answered"], [data-state="given"]) .cand { background: color-mix(in srgb, var(--box) 90%, var(--acc)); }
 
   .clue-dock { --clue-tile: 2.5rem; --band: 8.25rem; display: grid; grid-template-columns: 2.75rem minmax(0, 1fr) 2.75rem; }
   .clue-area, .dock-meta { display: contents; }
@@ -490,38 +503,49 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
 }
 
 /* ---------------------------------------------------------------------------
-   Hover effects (mouse only; slow fade-out, disabled under reduced motion).
+   Pointing at things: crisp rings, no blur. A mouse shows them on hover. A finger
+   has no hover, so touch shows them on what is pressed or has its popup open.
    --------------------------------------------------------------------------- */
-.cand, .cell, .clue, .popover button { transition: box-shadow 0.9s ease-out; }
+.cand, .clue, .popover button { transition: box-shadow 0.18s ease-out; }
+/* The tile being acted on. The ring is drawn inside it, so nothing clips it. */
+.cand:active, .cand[data-open="true"] { box-shadow: inset 0 0 0 3px var(--acc), inset 0 0 0 99px rgb(var(--glow) / 0.16); }
+.clue:active:not(:has(.popover)) { border-color: var(--acc); box-shadow: 0 0 0 1px var(--acc); }
+
+/* The row and the column of the cell pointed at are lanes: a faint wash between
+   two rails that fades with distance. The lane covers the gaps, so it is unbroken. */
+.cell::before { content: ""; position: absolute; inset: -2px; pointer-events: none; z-index: 1; opacity: 0; transition: opacity 0.18s ease-out; border: 0 solid var(--acc); background: rgb(var(--glow) / 0.09); --d: to right; mask-image: linear-gradient(var(--d), rgb(0 0 0 / var(--n)), rgb(0 0 0 / var(--f))); }
+.cell[data-glow="4"] { --n: 1; --f: 0.6; }
+.cell[data-glow="3"] { --n: 0.6; --f: 0.4; }
+.cell[data-glow="2"] { --n: 0.4; --f: 0.25; }
+.cell[data-glow="1"] { --n: 0.25; --f: 0.12; }
+.cell[data-band^="row"]::before { border-width: 2px 0; }
+.cell[data-band^="col"]::before { border-width: 0 2px; }
+.cell[data-band="row-rev"]::before { --d: to left; }
+.cell[data-band="col"]::before { --d: to bottom; }
+.cell[data-band="col-rev"]::before { --d: to top; }
+.cell[data-band="both"]::before { border-width: 2px; background: none; mask-image: none; }
+/* The lanes meet the ring at its square corners, and run out to nothing at the board's edge. */
+.cell[data-band="row"]:last-child, .rowhead + .cell[data-band="row-rev"], .row:last-child .cell[data-band="col"], .row:first-child .cell[data-band="col-rev"] { --f: 0; }
+@media (orientation: portrait) {
+  .cell[data-band^="row"]::before { border-width: 0 2px; }
+  .cell[data-band^="col"]::before { border-width: 2px 0; }
+  .cell[data-band="row"]::before { --d: to bottom; }
+  .cell[data-band="row-rev"]::before { --d: to top; }
+  .cell[data-band="col"]::before { --d: to right; }
+  .cell[data-band="col-rev"]::before { --d: to left; }
+}
+.board:has(.popover) .cell:not([data-glow="0"])::before { opacity: 1; }
+/* With the keyboard inside a cell, the cell is ringed round the focused tile. */
+.board .cell:focus-within:not(:focus, [data-failed="true"], [data-undone="true"]) { outline: 2px solid var(--acc); }
+
 @media (hover: hover) {
-  .cand:hover, .clue:hover, .popover button:hover { transition-duration: 0.05s; position: relative; z-index: 2; box-shadow: 0 0 12px 4px rgb(var(--glow) / 0.95), inset 0 0 0 999px rgb(var(--glow) / 0.3); }
-  .cell:hover { transition-duration: 0.05s; box-shadow: inset 0 0 16px 3px rgb(var(--glow) / 0.8), inset 0 0 0 999px rgb(var(--glow) / 0.18); }
-  .cell::before { content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 1; opacity: 0; transition: opacity 0.45s ease-out; --c: rgb(var(--glow)); mask-image: linear-gradient(var(--d), rgb(0 0 0 / var(--n)), rgb(0 0 0 / var(--f))); }
-  .cell { --d: to right; }
   .cell:not([data-glow="0"])::before { opacity: 1; }
-  .cell[data-glow="4"] { --n: 0.78; --f: 0.43; }
-  .cell[data-glow="3"] { --n: 0.43; --f: 0.22; }
-  .cell[data-glow="2"] { --n: 0.22; --f: 0.1; }
-  .cell[data-glow="1"] { --n: 0.1; --f: 0.03; }
-  .cell[data-glow="4"]::before { transition-delay: 0.12s; }
-  .cell[data-glow="3"]::before { transition-delay: 0.24s; }
-  .cell[data-glow="2"]::before { transition-delay: 0.36s; }
-  .cell[data-glow="1"]::before { transition-delay: 0.48s; }
-  .cell[data-band="row-rev"] { --d: to left; }
-  .cell[data-band="col"] { --d: to bottom; }
-  .cell[data-band="col-rev"] { --d: to top; }
-  .cell[data-band^="row"]::before { box-shadow: inset 0 10px 8px -8px var(--c), inset 0 -10px 8px -8px var(--c); }
-  .cell[data-band^="col"]::before { box-shadow: inset 10px 0 8px -8px var(--c), inset -10px 0 8px -8px var(--c); }
-  .cell[data-band="both"]::before { box-shadow: inset 0 0 10px 2px var(--c); mask-image: none; }
-  @media (orientation: portrait) {
-    .cell[data-band^="row"]::before { box-shadow: inset 10px 0 8px -8px var(--c), inset -10px 0 8px -8px var(--c); }
-    .cell[data-band^="col"]::before { box-shadow: inset 0 10px 8px -8px var(--c), inset 0 -10px 8px -8px var(--c); }
-    .cell[data-band="row"] { --d: to bottom; }
-    .cell[data-band="row-rev"] { --d: to top; }
-    .cell[data-band="col"] { --d: to right; }
-    .cell[data-band="col-rev"] { --d: to left; }
-  }
-  .page button:not(:disabled, [aria-pressed="true"]):hover, .page .button:hover, .ts-card:hover, .note button:hover, .menu button:hover, .dock-bar button:hover:not(:disabled), .dock-turn:hover, #menu-button:hover, #feedback-button:hover, .status-actions button:hover { box-shadow: inset 0 0 0 99px color-mix(in srgb, var(--fg) 8%, transparent); }
+  .cand:not([data-status="ruled-out"], [data-open="true"]):hover { box-shadow: inset 0 0 0 2px var(--acc), inset 0 0 0 99px rgb(var(--glow) / 0.16); }
+  /* A lit tile or clue keeps its own ring; the pointer's goes beside it. */
+  .cand[data-lit="true"]:not([data-status="ruled-out"], [data-open="true"]):hover { box-shadow: inset 0 0 0 3px var(--lit), inset 0 0 0 5px var(--acc); }
+  .clue:not(:has(.popover)):hover { border-color: var(--acc); box-shadow: 0 0 0 1px var(--acc), 0 4px 12px rgb(var(--glow) / 0.3); }
+  .clue[data-lit="true"]:not(:has(.popover)):hover { border-color: var(--lit); box-shadow: 0 0 0 2px var(--lit), 0 0 0 4px var(--acc); }
+  .page button:not(:disabled, [aria-pressed="true"]):hover, .page .button:hover, .popover button:hover, .ts-card:hover, .note button:hover, .menu button:hover, .dock-bar button:hover:not(:disabled), .dock-turn:hover, #menu-button:hover, #feedback-button:hover, .status-actions button:hover { box-shadow: inset 0 0 0 99px color-mix(in srgb, var(--fg) 8%, transparent); }
 }
 
 /* ---------------------------------------------------------------------------
