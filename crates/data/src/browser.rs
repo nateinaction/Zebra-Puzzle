@@ -4,6 +4,7 @@
 //! Kept free of browser APIs so they can be unit-tested on every target and
 //! fuzzed directly without `wasm32` bindings.
 
+use zebra_core::grid::{MAX_CATEGORIES, MAX_POSITIONS};
 use zebra_core::params::GENERATOR_VERSION;
 use zebra_core::play::{Action, CellId, Failure};
 
@@ -134,11 +135,28 @@ pub fn seed_hex(seed: &[u8; 32]) -> String {
         .collect()
 }
 
-/// A move as four characters: its kind, then category, position and tile in
-/// base 36. A clear has no tile, written as 0.
+/// The digits of a saved move: base 36 as it has always been written, then the
+/// capitals for the numbers after it.
+const DIGITS: &[u8; 62] = b"0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+
+const _: () = {
+    assert!(MAX_CATEGORIES as usize <= DIGITS.len());
+    assert!(MAX_POSITIONS as usize <= DIGITS.len());
+};
+
+fn digit(n: u8) -> char {
+    DIGITS.get(usize::from(n)).map_or('0', |&d| char::from(d))
+}
+
+fn undigit(c: char) -> Option<u8> {
+    let at = DIGITS.iter().position(|&d| char::from(d) == c)?;
+    u8::try_from(at).ok()
+}
+
+/// A move as four characters: its kind, then category, position and tile as
+/// one digit each (0-9, a-z, A-Z). A clear has no tile, written as 0.
 #[must_use]
 pub fn encode_move(action: Action) -> String {
-    let digit = |n: u8| char::from_digit(u32::from(n), 36).unwrap_or('0');
     let (kind, cell, tile) = match action {
         Action::Choose { cell, tile } => ('C', cell, tile),
         Action::Hide { cell, tile } => ('H', cell, tile),
@@ -163,7 +181,7 @@ pub enum Step {
     /// The clue with this index was hidden (`true`) or shown again.
     Clue {
         /// Index in the puzzle's clue list.
-        index: u8,
+        index: u16,
         /// Whether the step hid it.
         hidden: bool,
     },
@@ -190,12 +208,11 @@ fn decode_step(word: [char; 4]) -> Option<Step> {
             hidden: kind == 'K',
         });
     }
-    let digit = |c: char| c.to_digit(36).and_then(|d| u8::try_from(d).ok());
     let cell = CellId {
-        category: digit(a)?,
-        position: digit(b)?,
+        category: undigit(a)?,
+        position: undigit(b)?,
     };
-    let tile = digit(c)?;
+    let tile = undigit(c)?;
     match kind {
         'C' => Some(Step::Move(Action::Choose { cell, tile })),
         'H' => Some(Step::Move(Action::Hide { cell, tile })),
@@ -261,6 +278,7 @@ mod tests {
         decode_steps, encode_step, parse_query, parse_setup, seed_hex, Config, ConfigError,
         SavedSetup, Step,
     };
+    use zebra_core::grid::MAX_CATEGORIES;
     use zebra_core::params::GENERATOR_VERSION;
     use zebra_core::play::{Action, CellId, Failure};
 
@@ -394,8 +412,29 @@ mod tests {
     }
 
     #[test]
+    fn steps_on_the_largest_board_survive_a_round_trip() {
+        let steps = [
+            Step::Move(Action::Hide {
+                cell: cell(35, 8),
+                tile: 8,
+            }),
+            Step::Move(Action::Hide {
+                cell: cell(MAX_CATEGORIES - 1, 8),
+                tile: 0,
+            }),
+            Step::Clue {
+                index: 300,
+                hidden: true,
+            },
+        ];
+        let text: String = steps.iter().map(|&s| encode_step(s)).collect();
+        assert_eq!(text, "Hz88HE80K300");
+        assert_eq!(decode_steps(&text), Some(steps.to_vec()));
+    }
+
+    #[test]
     fn damaged_steps_are_refused() {
-        for bad in ["C01", "Z012", "C0!2", "C012H0", "K0a1", "K999"] {
+        for bad in ["C01", "Z012", "C0!2", "C012H0", "K0a1"] {
             assert_eq!(decode_steps(bad), None, "{bad}");
         }
     }

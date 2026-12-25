@@ -28,7 +28,7 @@ use crate::i18n::{initial_language, I18n, Texts};
 use crate::log::DiagnosticBoard;
 use crate::session::{self, lost_at, step_cue, UndoneStep};
 use crate::settings::SettingsScreen;
-use crate::setup::{family_key, Planned};
+use crate::setup::{family_key, Planned, SetupError};
 use crate::setup_screen::SetupScreen;
 use crate::sound::{self, Cue};
 use crate::stats_view::StatsScreen;
@@ -49,7 +49,7 @@ struct Setup {
     families: Vec<Family>,
 }
 
-fn setup(enabled: &[String]) -> Result<Setup, String> {
+fn setup(i18n: I18n, enabled: &[String]) -> Result<Setup, String> {
     let query = web_sys::window()
         .ok_or("no window")?
         .location()
@@ -81,7 +81,10 @@ fn setup(enabled: &[String]) -> Result<Setup, String> {
     let sets = builtin_sets();
     let ids: Vec<&str> = enabled.iter().map(String::as_str).collect();
     let families = draw_families(sets, &ids, config.categories, key)
-        .map_err(|e| format!("{e:?}"))?
+        .map_err(|e| {
+            let (id, args) = SetupError::Tiles(e).message(config.categories, config.positions);
+            i18n.say(id, &args)
+        })?
         .into_iter()
         .map(|f| f.family.clone())
         .collect();
@@ -167,7 +170,7 @@ pub fn App() -> impl IntoView {
     {
         (Page::Setup(1), None)
     } else {
-        match setup(&enabled) {
+        match setup(i18n, &enabled) {
             Ok(s) => (Page::Game(1), Some(Ok(s))),
             Err(e) => (Page::Error(1), Some(Err(e))),
         }
@@ -185,6 +188,11 @@ pub fn App() -> impl IntoView {
         next_gen.set_value(n);
         n
     };
+    let categories = RwSignal::new(String::new());
+    let on_settings = Callback::new(move |()| {
+        screen.set(Screen::Settings);
+        crate::dom::focus_soon(dom_ids::TILE_SETS_ALL.to_string());
+    });
     let on_start = Callback::new(move |planned: Planned| {
         active_board.set(Some(diagnostic_board(&planned.config)));
         let setup = Setup {
@@ -257,7 +265,7 @@ pub fn App() -> impl IntoView {
                 screen.set(if help { Screen::Help } else { Screen::Play });
             } else {
                 let enabled = data.with_untracked(|d| d.tile_sets.enabled.clone());
-                match setup(&enabled) {
+                match setup(i18n, &enabled) {
                     Ok(s) => {
                         active_board.set(Some(diagnostic_board(&s.config)));
                         pending.set_value(Some(Ok(s)));
@@ -292,7 +300,7 @@ pub fn App() -> impl IntoView {
                 key=|p| *p
                 children=move |current| match current {
                     Page::Setup(_) => {
-                        EitherOf3::A(view! { <SetupScreen i18n data notice help=open on_start /> })
+                        EitherOf3::A(view! { <SetupScreen i18n data notice help=open categories on_settings on_start /> })
                     }
                     Page::Game(_) => match pending.try_update_value(Option::take).flatten() {
                         Some(Ok(setup)) => EitherOf3::B(view! {
@@ -300,7 +308,7 @@ pub fn App() -> impl IntoView {
                         }),
                         Some(Err(e)) => EitherOf3::C(view! { <p role="alert">{e}</p> }),
                         None => {
-                            EitherOf3::A(view! { <SetupScreen i18n data notice help=open on_start /> })
+                            EitherOf3::A(view! { <SetupScreen i18n data notice help=open categories on_settings on_start /> })
                         }
                     },
                     Page::Error(_) => {
@@ -321,7 +329,7 @@ pub fn App() -> impl IntoView {
             }
             key=|s| *s
             children=move |overlay| match overlay {
-                Screen::Settings => EitherOf3::A(view! { <SettingsScreen i18n data notice screen on_erase /> }),
+                Screen::Settings => EitherOf3::A(view! { <SettingsScreen i18n data notice screen categories on_erase /> }),
                 Screen::Stats => EitherOf3::B(view! { <StatsScreen i18n data screen /> }),
                 Screen::Help | Screen::Play => EitherOf3::C(view! { <HelpPage i18n screen /> }),
             }
@@ -512,7 +520,7 @@ fn Game(
         });
     };
     let toggle_clue = move |index: usize| {
-        let Ok(step_index) = u8::try_from(index) else {
+        let Ok(step_index) = u16::try_from(index) else {
             tracing::error!(index, "more clues than a step can name");
             return;
         };

@@ -5,10 +5,12 @@
 //! branch as soon as a clue whose tiles are all placed fails.
 
 use crate::clue::Clue;
-use crate::grid::{Board, Tile, MAX_DIMENSION};
+use crate::grid::{Board, Tile, MAX_CATEGORIES, MAX_POSITIONS};
 
-const MAX_DIM: usize = MAX_DIMENSION as usize;
-const MAX_SLOTS: usize = MAX_DIM * MAX_DIM;
+/// The largest board, as array lengths.
+const MAX_CATS: usize = MAX_CATEGORIES as usize;
+const MAX_POS: usize = MAX_POSITIONS as usize;
+const MAX_SLOTS: usize = MAX_CATS * MAX_POS;
 const INLINE_CLUES: usize = 64;
 
 /// Why the solver refused to run.
@@ -18,10 +20,10 @@ pub enum SolveError {
     IllFormedClue(usize),
 }
 
-/// Linear slot index (`category * MAX_DIM + index`) of a tile.
+/// Linear slot index (`category * MAX_POS + index`) of a tile.
 #[inline]
 fn tile_slot(tile: Tile) -> usize {
-    usize::from(tile.category) * MAX_DIM + usize::from(tile.index)
+    usize::from(tile.category) * MAX_POS + usize::from(tile.index)
 }
 
 /// The latest tile slot mentioned by `clue`, i.e. the exact step at which
@@ -125,7 +127,7 @@ pub fn count_solutions(board: Board, clues: &[Clue], limit: u64) -> Result<u64, 
     // Initializing each row to `0..positions` and swapping in place visits
     // every permutation of `0..positions` (a bijection with cell permutations)
     // with zero heap allocation and O(1) tile position lookup.
-    let mut pos_of = [[0u8; MAX_DIM]; MAX_DIM];
+    let mut pos_of = [[0u8; MAX_POS]; MAX_CATS];
     for row in pos_of.iter_mut().take(search.cats) {
         for (i, slot) in row.iter_mut().take(search.pos).enumerate() {
             *slot = u8::try_from(i).unwrap_or(0);
@@ -136,7 +138,7 @@ pub fn count_solutions(board: Board, clues: &[Clue], limit: u64) -> Result<u64, 
 
 fn extend(
     search: &Search,
-    pos_of: &mut [[u8; MAX_DIM]; MAX_DIM],
+    pos_of: &mut [[u8; MAX_POS]; MAX_CATS],
     cat: usize,
     tile_idx: usize,
     limit: u64,
@@ -152,7 +154,7 @@ fn extend(
     } else {
         (cat, tile_idx + 1)
     };
-    let slot = cat * MAX_DIM + tile_idx;
+    let slot = cat * MAX_POS + tile_idx;
     let slot_clues = search.clues_at(slot);
     let mut found = 0u64;
     for j in tile_idx..search.pos {

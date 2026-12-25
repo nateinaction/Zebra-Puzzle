@@ -203,7 +203,7 @@ mod tests {
             Err(ParamsError::TooManyOpenClues)
         );
         assert_eq!(
-            Params::new(9, 4, 0, seed()),
+            Params::new(42, 4, 0, seed()),
             Err(ParamsError::Board(BoardError::TooManyCategories))
         );
         assert!(Params::new(3, 4, 12, seed()).is_ok());
@@ -224,6 +224,7 @@ mod tests {
 #[cfg(kani)]
 mod proofs {
     use super::{recommended_open_cap, Params, ENCODED_LEN};
+    use crate::grid::{MAX_CATEGORIES, MAX_POSITIONS};
 
     /// Any bytes that decode re-encode to exactly the same bytes, so each set
     /// of parameters has one encoding, and decoding never panics.
@@ -241,7 +242,7 @@ mod proofs {
     fn the_open_cap_fits_the_board() {
         let categories: u8 = kani::any();
         let positions: u8 = kani::any();
-        kani::assume(categories <= 8 && positions <= 8);
+        kani::assume(categories <= MAX_CATEGORIES && positions <= MAX_POSITIONS);
         let cap = recommended_open_cap(categories, positions);
         assert!(u16::from(cap) <= u16::from(categories) * u16::from(positions));
     }

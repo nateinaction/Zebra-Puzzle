@@ -3,7 +3,7 @@
 
 use zebra_core::generate::{generate, GenerateError};
 use zebra_core::grid::BoardError;
-use zebra_core::grid::MAX_DIMENSION;
+use zebra_core::grid::{MAX_CATEGORIES, MAX_POSITIONS};
 use zebra_core::params::{
     recommended_open_cap, Params, ParamsError, GENERATOR_VERSION, MIN_CATEGORIES, MIN_POSITIONS,
 };
@@ -25,6 +25,20 @@ pub enum SetupError {
     Generate(GenerateError),
     /// Too few tile families are enabled for this many rows.
     Tiles(DrawError),
+}
+
+/// The number in a size field one step up or down, kept within `min..=max`.
+/// Anything that is not a number steps from `min`.
+#[must_use]
+pub fn stepped(text: &str, up: bool, min: u8, max: u8) -> u8 {
+    text.trim().parse::<u8>().map_or(min, |n| {
+        let next = if up {
+            n.saturating_add(1)
+        } else {
+            n.saturating_sub(1)
+        };
+        next.clamp(min, max)
+    })
 }
 
 /// The most given positions offered for a board. See
@@ -91,7 +105,10 @@ impl SetupError {
             ) => ("setup-error-too-few-positions", min(MIN_POSITIONS)),
             Self::Params(ParamsError::Board(_)) => (
                 "setup-error-too-large",
-                vec![("max", Arg::from(MAX_DIMENSION))],
+                vec![
+                    ("categories", Arg::from(MAX_CATEGORIES)),
+                    ("positions", Arg::from(MAX_POSITIONS)),
+                ],
             ),
             Self::Params(ParamsError::TooManyOpenClues) => (
                 "setup-error-too-many-open",
@@ -233,6 +250,23 @@ mod tests {
     }
 
     #[test]
+    fn stepping_a_size_stays_in_range() {
+        assert_eq!(super::stepped("4", true, 3, 16), 5);
+        assert_eq!(super::stepped(" 4 ", false, 3, 16), 3);
+        assert_eq!(super::stepped("3", false, 3, 16), 3);
+        assert_eq!(super::stepped("16", true, 3, 16), 16);
+        assert_eq!(super::stepped("200", false, 3, 16), 16);
+        assert_eq!(super::stepped("", true, 3, 16), 3);
+        assert_eq!(super::stepped("x", false, 3, 16), 3);
+    }
+
+    #[test]
+    fn a_board_can_have_sixteen_categories_and_nine_positions() {
+        let planned = super::build("16", "9", "0", Failure::Quiet, &both(), [3; 32]);
+        assert_eq!(planned.expect("a puzzle").families.len(), 16);
+    }
+
+    #[test]
     fn presets_are_many_some_none() {
         assert_eq!(presets(4, 5), [7, 3, 0]);
     }
@@ -282,7 +316,7 @@ mod tests {
         assert_eq!(too_many.message(3, 4).1, vec![("max", Arg::from(4_u8))]);
         let none = plan("3", "4", "12", Failure::Quiet, &both(), [1; 32]).expect_err("no puzzle");
         assert_eq!(none.message(3, 4).0, "setup-error-no-puzzle");
-        let large = plan("9", "4", "0", Failure::Quiet, &both(), [1; 32]).expect_err("large");
-        assert_eq!(large.message(9, 4).0, "setup-error-too-large");
+        let large = plan("42", "4", "0", Failure::Quiet, &both(), [1; 32]).expect_err("large");
+        assert_eq!(large.message(42, 4).0, "setup-error-too-large");
     }
 }

@@ -13,60 +13,40 @@
 //! There is no guessing and no look-ahead.
 
 use crate::clue::Clue;
-use crate::grid::{Board, Grid, Tile, MAX_DIMENSION};
+use crate::grid::{Board, Grid, Tile, MAX_CATEGORIES, MAX_POSITIONS};
+use crate::tile_mask::TileMask;
 
-// Position masks are one bit per position in a `u8`.
-const MAX_DIM: usize = 8;
+/// The largest board, as array lengths.
+const MAX_CATS: usize = MAX_CATEGORIES as usize;
+const MAX_POS: usize = MAX_POSITIONS as usize;
+// Position masks are one bit per position in a `u16`.
 const _: () = {
-    assert!(MAX_DIMENSION <= 8);
+    assert!(MAX_POSITIONS <= 16);
 };
 
 /// Upper bound on sweeps: every sweep that changes anything clears at least
 /// one of at most `categories * positions * positions` candidate bits.
-const MAX_SWEEPS: usize = 8 * 8 * 8 + 1;
+const MAX_SWEEPS: usize = MAX_CATS * MAX_POS * MAX_POS + 1;
 
 /// Bitmask for a single position, or `0` if out of range.
 #[inline]
-fn pos_bit(position: u8) -> u8 {
-    1u8.checked_shl(u32::from(position)).unwrap_or(0)
-}
-
-/// Bitmask for a single tile in a 64-bit board-wide dirty mask, or `0` if out
-/// of the `8x8` representation.
-#[inline]
-fn tile_bit(tile: Tile) -> u64 {
-    if tile.category < MAX_DIMENSION && tile.index < MAX_DIMENSION {
-        1u64 << (u32::from(tile.category) * 8 + u32::from(tile.index))
-    } else {
-        0
-    }
-}
-
-/// Bitmask of all tiles referenced by `clue` in a 64-bit dirty mask.
-#[inline]
-fn clue_tile_mask(clue: Clue) -> u64 {
-    match clue {
-        Clue::Open { tile, .. } => tile_bit(tile),
-        Clue::Vertical(a, b) | Clue::Near(a, b) | Clue::Directional { left: a, right: b } => {
-            tile_bit(a) | tile_bit(b)
-        }
-        Clue::Between { middle, a, b } => tile_bit(middle) | tile_bit(a) | tile_bit(b),
-    }
+fn pos_bit(position: u8) -> u16 {
+    1u16.checked_shl(u32::from(position)).unwrap_or(0)
 }
 
 /// For every tile, the set of positions it could still take.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Candidates {
     board: Board,
-    masks: [[u8; MAX_DIM]; MAX_DIM],
+    masks: [[u16; MAX_POS]; MAX_CATS],
 }
 
 impl Candidates {
     /// Every tile may take every position.
     #[must_use]
     pub fn new(board: Board) -> Self {
-        let all = u8::MAX >> (MAX_DIMENSION - board.positions());
-        let mut masks = [[0u8; MAX_DIM]; MAX_DIM];
+        let all = board.all_positions();
+        let mut masks = [[0u16; MAX_POS]; MAX_CATS];
         let cats = usize::from(board.categories());
         let pos = usize::from(board.positions());
         for row in masks.iter_mut().take(cats) {
@@ -81,7 +61,7 @@ impl Candidates {
     /// position). A tile not on the board has none.
     #[must_use]
     #[inline]
-    pub fn mask(&self, tile: Tile) -> u8 {
+    pub fn mask(&self, tile: Tile) -> u16 {
         self.masks
             .get(usize::from(tile.category))
             .and_then(|row| row.get(usize::from(tile.index)))
@@ -107,9 +87,9 @@ impl Candidates {
     pub fn is_solved(&self) -> bool {
         let cats = usize::from(self.board.categories());
         let pos = usize::from(self.board.positions());
-        let all = u8::MAX >> (MAX_DIMENSION - self.board.positions());
+        let all = self.board.all_positions();
         self.masks.iter().take(cats).all(|row| {
-            let mut seen = 0u8;
+            let mut seen = 0u16;
             for &m in row.iter().take(pos) {
                 if !m.is_power_of_two() {
                     return false;
@@ -133,7 +113,7 @@ impl Candidates {
                 let active = row.get(..pos)?;
                 (0..self.board.positions())
                     .map(|p| {
-                        let at = active.iter().position(|&m| m == 1u8 << p)?;
+                        let at = active.iter().position(|&m| m == 1u16 << p)?;
                         u8::try_from(at).ok()
                     })
                     .collect::<Option<Vec<u8>>>()
@@ -143,9 +123,9 @@ impl Candidates {
     }
 
     /// Bit mask for `position`, or `0` when `position` is not on the board.
-    fn position_bit(&self, position: u8) -> u8 {
+    fn position_bit(&self, position: u8) -> u16 {
         if position < self.board.positions() {
-            1u8.checked_shl(u32::from(position)).unwrap_or(0)
+            1u16.checked_shl(u32::from(position)).unwrap_or(0)
         } else {
             0
         }
@@ -179,7 +159,7 @@ impl Candidates {
 
     /// Removes positions outside `keep` from a tile. True if anything changed.
     #[inline]
-    fn restrict(&mut self, tile: Tile, keep: u8) -> bool {
+    fn restrict(&mut self, tile: Tile, keep: u16) -> bool {
         let slot = self
             .masks
             .get_mut(usize::from(tile.category))
@@ -193,14 +173,14 @@ impl Candidates {
         }
     }
 
-    /// Removes positions outside `keep` from a tile, returning its 64-bit tile
-    /// bit when any candidate bit was cleared.
+    /// Removes positions outside `keep` from a tile, returning the tile
+    /// when any candidate bit was cleared.
     #[inline]
-    fn restrict_dirty(&mut self, tile: Tile, keep: u8) -> u64 {
+    fn restrict_dirty(&mut self, tile: Tile, keep: u16) -> TileMask {
         if self.restrict(tile, keep) {
-            tile_bit(tile)
+            TileMask::of_tile(tile)
         } else {
-            0
+            TileMask::EMPTY
         }
     }
 }
@@ -360,7 +340,7 @@ pub fn deduce_with_stats(board: Board, clues: &[Clue]) -> (Candidates, DeduceSta
 /// Applies the rules to `state` until nothing changes.
 #[must_use]
 pub fn narrow(state: Candidates, clues: &[Clue]) -> Candidates {
-    narrow_with_sink(state, clues, &mut NoStats)
+    narrow_with_sink(&state, clues, &mut NoStats)
 }
 
 /// Applies the rules to `state` until nothing changes, returning both the
@@ -368,7 +348,7 @@ pub fn narrow(state: Candidates, clues: &[Clue]) -> Candidates {
 #[must_use]
 pub fn narrow_with_stats(state: Candidates, clues: &[Clue]) -> (Candidates, DeduceStats) {
     let mut metrics = DeduceStats::default();
-    let out = narrow_with_sink(state, clues, &mut metrics);
+    let out = narrow_with_sink(&state, clues, &mut metrics);
     (out, metrics)
 }
 
@@ -378,16 +358,16 @@ pub(crate) fn deduce_with_sink<S: DeduceSink>(
     clues: &[Clue],
     sink: &mut S,
 ) -> Candidates {
-    narrow_with_sink(Candidates::new(board), clues, sink)
+    narrow_with_sink(&Candidates::new(board), clues, sink)
 }
 
 /// Applies the rules to `state` with an internal diagnostic `sink`.
 pub(crate) fn narrow_with_sink<S: DeduceSink>(
-    state: Candidates,
+    state: &Candidates,
     clues: &[Clue],
     sink: &mut S,
 ) -> Candidates {
-    narrow_dirty_with_sink(state, clues, u64::MAX, true, sink)
+    narrow_dirty_with_sink(*state, clues, TileMask::FULL, true, sink)
 }
 
 /// Applies the rules to `state`, seeding propagation with the `initial_dirty`
@@ -400,7 +380,7 @@ pub(crate) fn narrow_with_sink<S: DeduceSink>(
 pub(crate) fn narrow_dirty_with_sink<S: DeduceSink>(
     mut state: Candidates,
     clues: &[Clue],
-    initial_dirty: u64,
+    initial_dirty: TileMask,
     check_opens: bool,
     sink: &mut S,
 ) -> Candidates {
@@ -411,14 +391,14 @@ pub(crate) fn narrow_dirty_with_sink<S: DeduceSink>(
         + 1)
     .min(MAX_SWEEPS);
     if S::TRACK_DETAILS {
-        let mut dirty_singles = u64::MAX;
+        let mut dirty_singles = TileMask::FULL;
         for _ in 0..max_sweeps {
             sink.on_sweep();
-            let mut clue_dirty = 0u64;
+            let mut clue_dirty = TileMask::EMPTY;
             let mut relational_changed = false;
             for &clue in clues {
                 let bits = filter_clue_dirty(&mut state, clue);
-                let narrowed = bits != 0;
+                let narrowed = !bits.is_empty();
                 sink.on_clue_application(narrowed);
                 if narrowed {
                     clue_dirty |= bits;
@@ -432,7 +412,7 @@ pub(crate) fn narrow_dirty_with_sink<S: DeduceSink>(
                 sink.on_relational_sweep();
             }
             dirty_singles = singles_dirty;
-            if clue_dirty == 0 && singles_dirty == 0 {
+            if clue_dirty.is_empty() && singles_dirty.is_empty() {
                 break;
             }
         }
@@ -444,26 +424,26 @@ pub(crate) fn narrow_dirty_with_sink<S: DeduceSink>(
     let mut run_opens = check_opens;
     for _ in 0..max_sweeps {
         sink.on_sweep();
-        let mut sweep_dirty = 0u64;
+        let mut sweep_dirty = TileMask::EMPTY;
         let mut active_dirty = prev_dirty;
         for &clue in clues {
             if !run_opens && matches!(clue, Clue::Open { .. }) {
                 continue;
             }
-            if active_dirty != u64::MAX && (clue_tile_mask(clue) & active_dirty) == 0 {
+            if active_dirty != TileMask::FULL && !TileMask::of_clue(clue).intersects(active_dirty) {
                 continue;
             }
             let bits = filter_clue_dirty(&mut state, clue);
-            if bits != 0 {
+            if !bits.is_empty() {
                 sweep_dirty |= bits;
                 active_dirty |= bits;
             }
         }
         run_opens = false;
         let singles_dirty = apply_singles_fixed_point(&mut state, singles_seed | sweep_dirty);
-        singles_seed = 0;
+        singles_seed = TileMask::EMPTY;
         prev_dirty = sweep_dirty | singles_dirty;
-        if prev_dirty == 0 {
+        if prev_dirty.is_empty() {
             break;
         }
     }
@@ -481,12 +461,11 @@ pub fn solves(board: Board, clues: &[Clue]) -> Option<Grid> {
 /// bit was cleared.
 #[inline]
 pub(crate) fn filter_clue(state: &mut Candidates, clue: Clue) -> bool {
-    filter_clue_dirty(state, clue) != 0
+    !filter_clue_dirty(state, clue).is_empty()
 }
 
-/// Restricts each tile named by `clue` and returns the 64-bit tile bitmask of
-/// tiles whose candidate mask narrowed.
-pub(crate) fn filter_clue_dirty(state: &mut Candidates, clue: Clue) -> u64 {
+/// Restricts each tile named by `clue` and returns the tiles whose candidate mask narrowed.
+pub(crate) fn filter_clue_dirty(state: &mut Candidates, clue: Clue) -> TileMask {
     match clue {
         Clue::Open { tile, position } => state.restrict_dirty(tile, pos_bit(position)),
         Clue::Vertical(a, b) => {
@@ -516,9 +495,9 @@ pub(crate) fn filter_clue_dirty(state: &mut Candidates, clue: Clue) -> u64 {
             if ml == 0 || mr == 0 || left == right {
                 return state.restrict_dirty(left, 0) | state.restrict_dirty(right, 0);
             }
-            let max_r = 7 - mr.leading_zeros();
-            let keep_l = (1u8 << max_r) - 1;
-            let keep_r = u8::MAX.checked_shl(ml.trailing_zeros() + 1).unwrap_or(0);
+            let max_r = u16::BITS - 1 - mr.leading_zeros();
+            let keep_l = (1u16 << max_r) - 1;
+            let keep_r = u16::MAX.checked_shl(ml.trailing_zeros() + 1).unwrap_or(0);
             state.restrict_dirty(left, keep_l) | state.restrict_dirty(right, keep_r)
         }
         Clue::Between { middle, a, b } => {
@@ -544,27 +523,26 @@ pub(crate) fn filter_clue_dirty(state: &mut Candidates, clue: Clue) -> u64 {
 /// reporting exact per-single counters to `sink`.
 fn apply_singles_pass<S: DeduceSink>(
     state: &mut Candidates,
-    dirty_tiles: u64,
+    dirty_tiles: TileMask,
     sink: &mut S,
-) -> u64 {
+) -> TileMask {
     let board = state.board;
     let masks = &mut state.masks;
     let cats = usize::from(board.categories());
     let positions = board.positions();
     let pos = usize::from(positions);
-    let dirty_bytes = dirty_tiles.to_le_bytes();
-    let mut changed_tiles = 0u64;
+    let mut changed_tiles = TileMask::EMPTY;
     for c in 0..cats {
-        if dirty_bytes.get(c).copied().unwrap_or(0) == 0 {
+        if !dirty_tiles.has_category(c) {
             continue;
         }
         let Some(row) = masks.get_mut(c) else {
             break;
         };
-        let mut single_once = 0u8;
-        let mut single_twice = 0u8;
-        let mut seen_once = 0u8;
-        let mut seen_twice = 0u8;
+        let mut single_once = 0u16;
+        let mut single_twice = 0u16;
+        let mut seen_once = 0u16;
+        let mut seen_twice = 0u16;
         for &m in row.iter().take(pos) {
             seen_twice |= seen_once & m;
             seen_once |= m;
@@ -573,12 +551,12 @@ fn apply_singles_pass<S: DeduceSink>(
                 single_once |= m;
             }
         }
-        let mut row_changed = 0u8;
+        let mut row_changed = 0u16;
         if single_once & seen_twice != 0 {
-            let mut cleared_union = 0u8;
+            let mut cleared_union = 0u16;
             seen_once = 0;
             seen_twice = 0;
-            let mut after_singles = 0u8;
+            let mut after_singles = 0u16;
             for (i, mask) in row.iter_mut().take(pos).enumerate() {
                 let m = *mask;
                 let clear = if m.is_power_of_two() && (m & single_twice == 0) {
@@ -590,7 +568,7 @@ fn apply_singles_pass<S: DeduceSink>(
                 if removed != 0 {
                     *mask = m & !clear;
                     cleared_union |= removed;
-                    row_changed |= 1u8 << i;
+                    row_changed |= 1u16 << i;
                 }
                 let cur = *mask;
                 seen_twice |= seen_once & cur;
@@ -607,7 +585,7 @@ fn apply_singles_pass<S: DeduceSink>(
         let hidden = (seen_once & !seen_twice) & !single_once;
         if hidden != 0 {
             for p in 0..positions {
-                let bit = 1u8 << p;
+                let bit = 1u16 << p;
                 let mut only: Option<usize> = None;
                 let mut multiple = false;
                 for (i, &m) in row.iter().take(pos).enumerate() {
@@ -625,44 +603,43 @@ fn apply_singles_pass<S: DeduceSink>(
                             if *mask != bit {
                                 *mask = bit;
                                 sink.on_hidden_single();
-                                row_changed |= 1u8 << i;
+                                row_changed |= 1u16 << i;
                             }
                         }
                     }
                 }
             }
         }
-        changed_tiles |= u64::from(row_changed) << (c * 8);
+        changed_tiles |= TileMask::of_category(c, row_changed);
     }
     changed_tiles
 }
 
 /// Runs naked and hidden singles to a per-category fixed point for every
-/// category with at least one bit set in `dirty_tiles`, returning the 64-bit
-/// mask of all tiles whose candidate mask narrowed.
-fn apply_singles_fixed_point(state: &mut Candidates, dirty_tiles: u64) -> u64 {
-    if dirty_tiles == 0 {
-        return 0;
+/// category with at least one bit set in `dirty_tiles`, returning all
+/// tiles whose candidate mask narrowed.
+fn apply_singles_fixed_point(state: &mut Candidates, dirty_tiles: TileMask) -> TileMask {
+    if dirty_tiles.is_empty() {
+        return TileMask::EMPTY;
     }
     let board = state.board;
     let masks = &mut state.masks;
     let cats = usize::from(board.categories());
     let pos = usize::from(board.positions());
-    let dirty_bytes = dirty_tiles.to_le_bytes();
-    let mut changed_tiles = 0u64;
+    let mut changed_tiles = TileMask::EMPTY;
     for c in 0..cats {
-        if dirty_bytes.get(c).copied().unwrap_or(0) == 0 {
+        if !dirty_tiles.has_category(c) {
             continue;
         }
         let Some(row) = masks.get_mut(c) else {
             break;
         };
-        let mut cat_changed = 0u8;
+        let mut cat_changed = 0u16;
         for _ in 0..=pos {
-            let mut single_once = 0u8;
-            let mut single_twice = 0u8;
-            let mut seen_once = 0u8;
-            let mut seen_twice = 0u8;
+            let mut single_once = 0u16;
+            let mut single_twice = 0u16;
+            let mut seen_once = 0u16;
+            let mut seen_twice = 0u16;
             for &m in row.iter().take(pos) {
                 seen_twice |= seen_once & m;
                 seen_once |= m;
@@ -671,11 +648,11 @@ fn apply_singles_fixed_point(state: &mut Candidates, dirty_tiles: u64) -> u64 {
                     single_once |= m;
                 }
             }
-            let mut step_changed = 0u8;
+            let mut step_changed = 0u16;
             if single_once & seen_twice != 0 {
                 seen_once = 0;
                 seen_twice = 0;
-                let mut after_singles = 0u8;
+                let mut after_singles = 0u16;
                 for (i, mask) in row.iter_mut().take(pos).enumerate() {
                     let m = *mask;
                     let clear = if m.is_power_of_two() && (m & single_twice == 0) {
@@ -685,7 +662,7 @@ fn apply_singles_fixed_point(state: &mut Candidates, dirty_tiles: u64) -> u64 {
                     };
                     if m & clear != 0 {
                         *mask = m & !clear;
-                        step_changed |= 1u8 << i;
+                        step_changed |= 1u16 << i;
                     }
                     let cur = *mask;
                     seen_twice |= seen_once & cur;
@@ -698,13 +675,13 @@ fn apply_singles_fixed_point(state: &mut Candidates, dirty_tiles: u64) -> u64 {
             }
             let mut hidden = (seen_once & !seen_twice) & !single_once;
             while hidden != 0 {
-                let bit = 1u8 << hidden.trailing_zeros();
+                let bit = 1u16 << hidden.trailing_zeros();
                 hidden &= hidden - 1;
                 for (i, mask) in row.iter_mut().take(pos).enumerate() {
                     if *mask & bit != 0 {
                         if *mask != bit {
                             *mask = bit;
-                            step_changed |= 1u8 << i;
+                            step_changed |= 1u16 << i;
                         }
                         break;
                     }
@@ -715,7 +692,7 @@ fn apply_singles_fixed_point(state: &mut Candidates, dirty_tiles: u64) -> u64 {
                 break;
             }
         }
-        changed_tiles |= u64::from(cat_changed) << (c * 8);
+        changed_tiles |= TileMask::of_category(c, cat_changed);
     }
     changed_tiles
 }
@@ -726,7 +703,7 @@ mod tests {
     use crate::clue::Clue;
     use crate::testing::{board, tile};
 
-    fn mask(c: &Candidates, category: u8, index: u8) -> u8 {
+    fn mask(c: &Candidates, category: u8, index: u8) -> u16 {
         c.mask(tile(category, index))
     }
 
@@ -996,17 +973,8 @@ mod tests {
         assert_eq!((c2, stats2), (c, stats));
     }
 
-    #[test]
-    #[wasm_bindgen_test::wasm_bindgen_test]
-    fn a_tile_off_the_largest_board_has_no_dirty_bit() {
-        assert_eq!(super::tile_bit(tile(7, 7)), 1 << 63);
-        // One past the end would otherwise alias another category's tile.
-        assert_eq!(super::tile_bit(tile(0, 8)), 0);
-        assert_eq!(super::tile_bit(tile(8, 0)), 0);
-    }
-
     /// A 3x`N` board where only `category` is narrowed, to `masks`.
-    fn with_row<const N: usize>(category: u8, masks: [u8; N]) -> Candidates {
+    fn with_row<const N: usize>(category: u8, masks: [u16; N]) -> Candidates {
         let positions = u8::try_from(N).expect("a small board");
         let mut state = Candidates::new(board(3, positions));
         for (index, keep) in (0..positions).zip(masks) {
@@ -1017,9 +985,9 @@ mod tests {
 
     /// Runs only the singles rules, checking that the counting path settles on
     /// the same candidates as the path used in play.
-    fn singles(start: Candidates) -> (Candidates, DeduceStats) {
-        let (settled, stats) = narrow_with_stats(start, &[]);
-        assert_eq!(settled, narrow(start, &[]));
+    fn singles(start: &Candidates) -> (Candidates, DeduceStats) {
+        let (settled, stats) = narrow_with_stats(*start, &[]);
+        assert_eq!(settled, narrow(*start, &[]));
         (settled, stats)
     }
 
@@ -1029,7 +997,7 @@ mod tests {
         for category in 0..3 {
             let start = with_row(category, [0b0001, 0b0011, 0b1110, 0b1110]);
             let settled = with_row(category, [0b0001, 0b0010, 0b1100, 0b1100]);
-            assert_eq!(singles(start).0, settled, "category {category}");
+            assert_eq!(singles(&start).0, settled, "category {category}");
         }
     }
 
@@ -1040,14 +1008,14 @@ mod tests {
         for category in 0..3 {
             let start = with_row(category, [0b0110, 0b0111, 0b1001, 0b0110]);
             let settled = with_row(category, [0b0110, 0b0001, 0b1000, 0b0110]);
-            assert_eq!(singles(start).0, settled, "category {category}");
+            assert_eq!(singles(&start).0, settled, "category {category}");
         }
     }
 
     #[test]
     #[wasm_bindgen_test::wasm_bindgen_test]
     fn a_hidden_single_exposed_by_a_naked_one_is_found_in_the_same_sweep() {
-        let (c, stats) = singles(with_row(1, [0b0001, 0b0111, 0b1101, 0b1101]));
+        let (c, stats) = singles(&with_row(1, [0b0001, 0b0111, 0b1101, 0b1101]));
         assert_eq!(c, with_row(1, [0b0001, 0b0010, 0b1100, 0b1100]));
         assert_eq!((stats.naked_singles, stats.hidden_singles), (1, 1));
         assert_eq!(stats.sweeps, 2);
@@ -1056,7 +1024,7 @@ mod tests {
     #[test]
     #[wasm_bindgen_test::wasm_bindgen_test]
     fn the_last_tile_of_a_pair_counts_as_a_naked_single() {
-        let (c, stats) = singles(with_row(0, [0b01, 0b11]));
+        let (c, stats) = singles(&with_row(0, [0b01, 0b11]));
         assert_eq!(c, with_row(0, [0b01, 0b10]));
         assert_eq!((stats.naked_singles, stats.hidden_singles), (1, 0));
     }
@@ -1142,7 +1110,7 @@ mod tests {
             .iter()
             .map(|&t| {
                 let m = state.mask(t);
-                (0..crate::grid::MAX_DIMENSION)
+                (0..crate::grid::MAX_POSITIONS)
                     .filter(|p| (m >> p) & 1 == 1)
                     .collect()
             })
@@ -1158,7 +1126,7 @@ mod tests {
                 })
                 .collect()
         });
-        let mut support = vec![0u8; tiles.len()];
+        let mut support = vec![0u16; tiles.len()];
         for combo in combos {
             let distinct = tiles.iter().zip(&combo).enumerate().all(|(i, (a, pa))| {
                 tiles
@@ -1176,7 +1144,7 @@ mod tests {
             };
             if clue.eval(place) == Some(true) {
                 for (s, &p) in support.iter_mut().zip(&combo) {
-                    *s |= 1u8 << p;
+                    *s |= 1u16 << p;
                 }
             }
         }
@@ -1191,7 +1159,7 @@ mod tests {
     #[wasm_bindgen_test::wasm_bindgen_test]
     fn bitmask_filter_matches_reference_exhaustively_on_small_board() {
         let b = board(3, 4);
-        let sample_masks = [0u8, 0b0001, 0b0010, 0b0100, 0b1000, 0b0101, 0b1010, 0b1111];
+        let sample_masks = [0u16, 0b0001, 0b0010, 0b0100, 0b1000, 0b0101, 0b1010, 0b1111];
         let t0 = tile(0, 0);
         let t1 = tile(1, 0);
         let t2 = tile(2, 0);
@@ -1278,7 +1246,7 @@ mod properties {
     use super::tests::ref_filter_clue;
     use super::{deduce, deduce_with_stats, filter_clue, Candidates};
     use crate::clue::Clue;
-    use crate::grid::{Board, Tile, MAX_DIMENSION};
+    use crate::grid::{Board, Tile, MAX_CATEGORIES, MAX_POSITIONS};
     use crate::testing::{all_clues, all_tiles};
     use proptest::prelude::*;
     use proptest::sample::Index;
@@ -1308,35 +1276,35 @@ mod properties {
             let fast = deduce(board, &clues);
             prop_assert_eq!(fast, deduce_with_stats(board, &clues).0);
             for tile in all_tiles(board) {
-                let bit = 1u8 << place(tile).unwrap();
+                let bit = 1u16 << place(tile).unwrap();
                 prop_assert!(fast.mask(tile) & bit != 0, "{:?} lost its place", tile);
             }
         }
 
         #[test]
         fn bitmask_filter_matches_reference_for_all_boards_and_masks(
-            cats in 2u8..=MAX_DIMENSION,
-            pos in 2u8..=MAX_DIMENSION,
-            m0 in any::<u8>(),
-            m1 in any::<u8>(),
-            m2 in any::<u8>(),
-            c0 in 0u8..MAX_DIMENSION,
-            c1 in 0u8..MAX_DIMENSION,
-            c2 in 0u8..MAX_DIMENSION,
-            i0 in 0u8..MAX_DIMENSION,
-            i1 in 0u8..MAX_DIMENSION,
-            i2 in 0u8..MAX_DIMENSION,
+            cats in 2u8..=MAX_CATEGORIES,
+            pos in 2u8..=MAX_POSITIONS,
+            m0 in any::<u16>(),
+            m1 in any::<u16>(),
+            m2 in any::<u16>(),
+            c0 in 0u8..MAX_CATEGORIES,
+            c1 in 0u8..MAX_CATEGORIES,
+            c2 in 0u8..MAX_CATEGORIES,
+            i0 in 0u8..MAX_POSITIONS,
+            i1 in 0u8..MAX_POSITIONS,
+            i2 in 0u8..MAX_POSITIONS,
             open_pos in 0u8..12,
         ) {
             let board = Board::new(cats, pos).unwrap();
             let t0 = Tile { category: c0 % cats, index: i0 % pos };
             let t1 = Tile { category: c1 % cats, index: i1 % pos };
             let t2 = Tile { category: c2 % cats, index: i2 % pos };
-            let all = u8::MAX >> (MAX_DIMENSION - pos);
+            let all = board.all_positions();
             let mut state = Candidates::new(board);
             for (t, m) in [(t0, m0 & all), (t1, m1 & all), (t2, m2 & all)] {
                 for p in 0..pos {
-                    if m & (1u8 << p) == 0 {
+                    if m & (1u16 << p) == 0 {
                         state = state.without_tile_at(t, p);
                     }
                 }
@@ -1446,7 +1414,7 @@ mod proofs {
         let without = base.without_tile_at(tile, position);
 
         if tile.category < categories && tile.index < positions && position < positions {
-            let bit = 1u8 << position;
+            let bit = 1u16 << position;
             assert_eq!(with.mask(tile), bit);
             assert_eq!(without.mask(tile) & bit, 0);
         }
@@ -1468,7 +1436,7 @@ mod proofs {
         let mut state = Candidates::new(board);
 
         let mut pick_pos = |tile: Tile| -> u8 {
-            let keep = kani::any::<u8>() & 0b111;
+            let keep = kani::any::<u16>() & 0b111;
             state.restrict(tile, keep);
             let pos: u8 = kani::any();
             kani::assume(pos < board.positions());

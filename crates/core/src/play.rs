@@ -6,7 +6,7 @@
 
 use crate::clue::Clue;
 use crate::deduce::{filter_clue, narrow, Candidates};
-use crate::grid::{Board, Tile, MAX_DIMENSION};
+use crate::grid::{Board, Tile, MAX_CATEGORIES, MAX_POSITIONS};
 use crate::puzzle::Puzzle;
 
 /// How the game answers a wrong move. Fixed when the puzzle starts.
@@ -130,11 +130,13 @@ pub enum Outcome {
     },
 }
 
-const MAX_DIM: usize = MAX_DIMENSION as usize;
+/// The largest board, as array lengths.
+const MAX_CATS: usize = MAX_CATEGORIES as usize;
+const MAX_POS: usize = MAX_POSITIONS as usize;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 struct CellState {
-    hidden: u8,
+    hidden: u16,
     answer: Option<u8>,
     given: bool,
 }
@@ -144,15 +146,15 @@ struct CellState {
 pub struct Play {
     puzzle: Puzzle,
     failure: Failure,
-    cells: [[CellState; MAX_DIM]; MAX_DIM],
+    cells: [[CellState; MAX_POS]; MAX_CATS],
     status: Status,
 }
 
 /// Bitmask of tiles already answered (or given) in a category row.
-fn row_answered_mask(row: &[CellState]) -> u8 {
+fn row_answered_mask(row: &[CellState]) -> u16 {
     row.iter()
         .filter_map(|cell| cell.answer)
-        .fold(0u8, |mask, tile| mask | (1u8 << tile))
+        .fold(0u16, |mask, tile| mask | (1u16 << tile))
 }
 
 fn apply_action_to_candidates(state: &mut Candidates, action: Action) {
@@ -178,7 +180,7 @@ fn apply_action_to_candidates(state: &mut Candidates, action: Action) {
 /// Finds a non-Open clue that contradicts `base`, checking single clues first
 /// to pinpoint an immediate violation before falling back to incremental
 /// multi-clue narrowing.
-fn find_relational_conflict(base: Candidates, clues: &[Clue]) -> Option<usize> {
+fn find_relational_conflict(base: &Candidates, clues: &[Clue]) -> Option<usize> {
     if base.is_contradiction() {
         return None;
     }
@@ -186,7 +188,7 @@ fn find_relational_conflict(base: Candidates, clues: &[Clue]) -> Option<usize> {
         if matches!(clue, Clue::Open { .. }) {
             continue;
         }
-        let mut trial = base;
+        let mut trial = *base;
         if filter_clue(&mut trial, clue)
             && (trial.is_contradiction() || narrow(trial, &[clue]).is_contradiction())
         {
@@ -194,7 +196,7 @@ fn find_relational_conflict(base: Candidates, clues: &[Clue]) -> Option<usize> {
         }
     }
     let mut prefix = Vec::with_capacity(clues.len());
-    let mut state = base;
+    let mut state = *base;
     for (index, &clue) in clues.iter().enumerate() {
         if matches!(clue, Clue::Open { .. }) {
             continue;
@@ -216,11 +218,11 @@ fn find_relational_conflict(base: Candidates, clues: &[Clue]) -> Option<usize> {
 
 /// Incremental prefix narrowing over every clue (including `Open`), used only
 /// when `Open` clues alone contradict the move and no relational clue does.
-fn find_any_conflict(base: Candidates, clues: &[Clue]) -> Option<usize> {
+fn find_any_conflict(base: &Candidates, clues: &[Clue]) -> Option<usize> {
     if base.is_contradiction() {
         return None;
     }
-    let mut state = base;
+    let mut state = *base;
     for (index, &clue) in clues.iter().enumerate() {
         if !filter_clue(&mut state, clue) {
             continue;
@@ -244,7 +246,7 @@ impl Play {
     #[must_use]
     pub fn new(puzzle: Puzzle, failure: Failure) -> Self {
         let board = puzzle.board();
-        let mut cells = [[CellState::default(); MAX_DIM]; MAX_DIM];
+        let mut cells = [[CellState::default(); MAX_POS]; MAX_CATS];
         let mut given_count = 0usize;
         for clue in puzzle.clues() {
             if let Clue::Open { tile, position } = *clue {
@@ -323,7 +325,7 @@ impl Play {
         let board = self.puzzle.board();
         let cats = usize::from(board.categories());
         let pos = usize::from(board.positions());
-        let all = u8::MAX >> (MAX_DIMENSION - board.positions());
+        let all = board.all_positions();
         for (c, full_row) in self.cells.iter().take(cats).enumerate() {
             let Some(row) = full_row.get(..pos) else {
                 continue;
@@ -350,7 +352,7 @@ impl Play {
 
     /// A tile that every other cell of its category has hidden or lost to an
     /// answer, so the one cell still holding it must take it.
-    fn only_place(&self, all: u8) -> Option<Action> {
+    fn only_place(&self, all: u16) -> Option<Action> {
         let board = self.puzzle.board();
         let cats = usize::from(board.categories());
         let pos = usize::from(board.positions());
@@ -359,8 +361,8 @@ impl Play {
                 continue;
             };
             let available = all & !row_answered_mask(row);
-            let mut once = 0u8;
-            let mut twice = 0u8;
+            let mut once = 0u16;
+            let mut twice = 0u16;
             for cell in row {
                 if cell.answer.is_none() {
                     let candidates = available & !cell.hidden;
@@ -371,7 +373,7 @@ impl Play {
             let unique = once & !twice;
             if unique != 0 {
                 let tile = u8::try_from(unique.trailing_zeros()).unwrap_or(0);
-                let bit = 1u8 << tile;
+                let bit = 1u16 << tile;
                 if let Some(p) = row
                     .iter()
                     .position(|cell| cell.answer.is_none() && cell.hidden & bit == 0)
@@ -452,7 +454,7 @@ impl Play {
         if state.given {
             return Err(Refusal::Given);
         }
-        let bit = tile.map_or(0, |t| 1u8 << t);
+        let bit = tile.map_or(0, |t| 1u16 << t);
         match action {
             Action::Choose { cell, tile } => {
                 if state.hidden & bit != 0 || self.answered_elsewhere(cell, tile) {
@@ -514,13 +516,13 @@ impl Play {
         let board = self.puzzle.board();
         let cats = usize::from(board.categories());
         let pos = usize::from(board.positions());
-        let all = u8::MAX >> (MAX_DIMENSION - board.positions());
+        let all = board.all_positions();
         self.cells.iter().take(cats).any(|full_row| {
             let Some(row) = full_row.get(..pos) else {
                 return false;
             };
             let available = all & !row_answered_mask(row);
-            let mut covered = 0u8;
+            let mut covered = 0u16;
             for cell in row {
                 if cell.answer.is_none() {
                     let candidates = available & !cell.hidden;
@@ -544,12 +546,12 @@ impl Play {
             }
             Action::Hide { cell, tile } => {
                 if let Some(state) = next.state_mut(cell) {
-                    state.hidden |= 1u8 << tile;
+                    state.hidden |= 1u16 << tile;
                 }
             }
             Action::Restore { cell, tile } => {
                 if let Some(state) = next.state_mut(cell) {
-                    state.hidden &= !(1u8 << tile);
+                    state.hidden &= !(1u16 << tile);
                 }
             }
             Action::Clear { cell } => {
@@ -577,12 +579,12 @@ impl Play {
         }
         // Check that every row is a permutation of `0..positions` and record each
         // tile's position for O(1) clue evaluation.
-        let mut pos_of = [[u8::MAX; MAX_DIM]; MAX_DIM];
+        let mut pos_of = [[u8::MAX; MAX_POS]; MAX_CATS];
         for c in 0..cats {
             let Some(row) = self.cells.get(c) else {
                 break;
             };
-            let mut seen = 0u8;
+            let mut seen = 0u16;
             for p in 0..pos {
                 let Some(tile) = row.get(p).and_then(|cell| cell.answer) else {
                     return Outcome::Applied;
@@ -591,7 +593,7 @@ impl Play {
                     self.status = Status::Lost;
                     return Outcome::Lost { broken: None };
                 }
-                let bit = 1u8 << tile;
+                let bit = 1u16 << tile;
                 if seen & bit != 0 {
                     self.status = Status::Lost;
                     return Outcome::Lost { broken: None };
@@ -656,7 +658,7 @@ impl Play {
                     );
                 } else if cell_state.hidden != 0 {
                     for index in 0..positions {
-                        if cell_state.hidden & (1u8 << index) != 0 {
+                        if cell_state.hidden & (1u16 << index) != 0 {
                             state.clear_tile_at(Tile { category, index }, position);
                         }
                     }
@@ -687,12 +689,12 @@ impl Play {
         }
         let clues = self.puzzle.clues();
         let board_base = narrow(self.candidates_with_action(action), &[]);
-        if let Some(index) = find_relational_conflict(board_base, clues) {
+        if let Some(index) = find_relational_conflict(&board_base, clues) {
             return Some(index);
         }
         let open_base = narrow(self.open_candidates_with_action(action), &[]);
         if open_base != board_base {
-            if let Some(index) = find_relational_conflict(open_base, clues) {
+            if let Some(index) = find_relational_conflict(&open_base, clues) {
                 return Some(index);
             }
         }
@@ -700,10 +702,10 @@ impl Play {
             let mut fresh = Candidates::new(self.puzzle.board());
             apply_action_to_candidates(&mut fresh, action);
             let fresh_base = narrow(fresh, &[]);
-            if let Some(index) = find_relational_conflict(fresh_base, clues) {
+            if let Some(index) = find_relational_conflict(&fresh_base, clues) {
                 return Some(index);
             }
-            return find_any_conflict(fresh_base, clues);
+            return find_any_conflict(&fresh_base, clues);
         }
         None
     }
@@ -811,18 +813,20 @@ impl Play {
         c: usize,
         p: usize,
         state: CellState,
-        answered: u8,
+        answered: u16,
     ) -> CellView {
         let category = u8::try_from(c).unwrap_or(u8::MAX);
         let position = u8::try_from(p).unwrap_or(u8::MAX);
         let id = CellId { category, position };
         let positions = self.puzzle.board().positions();
         let (content, active_mask) = match (state.answer, state.given) {
-            (Some(t), true) => (CellContent::Given(t), 1u8 << t),
-            (Some(t), false) => (CellContent::Answered(t), 1u8 << t),
+            (Some(t), true) => (CellContent::Given(t), 1u16 << t),
+            (Some(t), false) => (CellContent::Answered(t), 1u16 << t),
             (None, _) => {
-                let mask = (u8::MAX >> (MAX_DIMENSION - positions)) & !state.hidden & !answered;
-                let open: Vec<u8> = (0..positions).filter(|&t| mask & (1u8 << t) != 0).collect();
+                let mask = self.puzzle.board().all_positions() & !state.hidden & !answered;
+                let open: Vec<u8> = (0..positions)
+                    .filter(|&t| mask & (1u16 << t) != 0)
+                    .collect();
                 (CellContent::Open(open), mask)
             }
         };
@@ -831,12 +835,12 @@ impl Play {
             .filter(|cv| {
                 cv.tiles
                     .iter()
-                    .any(|t| t.category == category && active_mask & (1u8 << t.index) != 0)
+                    .any(|t| t.category == category && active_mask & (1u16 << t.index) != 0)
             })
             .map(|cv| cv.index)
             .collect();
         let hidden = (0..positions)
-            .filter(|&t| state.hidden & (1u8 << t) != 0)
+            .filter(|&t| state.hidden & (1u16 << t) != 0)
             .collect();
         CellView {
             cell: id,
@@ -856,7 +860,7 @@ mod tests {
     use crate::clue::Clue;
     use crate::deduce::Candidates;
     use crate::generate::generate;
-    use crate::grid::MAX_DIMENSION;
+    use crate::grid::MAX_POSITIONS;
     use crate::params::Params;
     use crate::puzzle::Puzzle;
     use crate::testing::{board, tile};
@@ -1871,7 +1875,7 @@ mod tests {
     #[test]
     #[wasm_bindgen_test::wasm_bindgen_test]
     fn a_new_board_of_any_size_offers_every_tile() {
-        for positions in 2..=MAX_DIMENSION {
+        for positions in 2..=MAX_POSITIONS {
             let p = identity_play(positions, vec![Clue::Vertical(tile(0, 0), tile(1, 0))]);
             for cell in p.view().cells.iter().flatten() {
                 let every_tile = CellContent::Open((0..positions).collect());
@@ -1940,8 +1944,8 @@ mod tests {
             Clue::Vertical(tile(0, 1), tile(2, 1)),
             Clue::Vertical(tile(0, 0), tile(1, 0)),
         ];
-        assert_eq!(find_relational_conflict(base, &clues), Some(2));
-        assert_eq!(find_relational_conflict(base, &clues[..2]), Some(1));
+        assert_eq!(find_relational_conflict(&base, &clues), Some(2));
+        assert_eq!(find_relational_conflict(&base, &clues[..2]), Some(1));
     }
 
     #[test]
@@ -1952,8 +1956,8 @@ mod tests {
             tile: tile(category, 0),
             position,
         };
-        assert_eq!(find_any_conflict(base, &[open(1, 0), open(0, 0)]), Some(1));
-        assert_eq!(find_any_conflict(base, &[open(1, 0), open(0, 1)]), None);
+        assert_eq!(find_any_conflict(&base, &[open(1, 0), open(0, 0)]), Some(1));
+        assert_eq!(find_any_conflict(&base, &[open(1, 0), open(0, 1)]), None);
     }
 }
 

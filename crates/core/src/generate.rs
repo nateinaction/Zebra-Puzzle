@@ -12,13 +12,15 @@ use crate::deduce::{
     deduce_with_sink, filter_clue_dirty, narrow_dirty_with_sink, Candidates, DeduceSink, NoStats,
     SweepCounter,
 };
-use crate::grid::{Board, Grid, Tile, MAX_DIMENSION};
+use crate::grid::{Board, Grid, Tile, MAX_CATEGORIES, MAX_POSITIONS};
 use crate::params::Params;
 use crate::puzzle::Puzzle;
+use crate::tile_mask::TileMask;
 use crate::verify::VerifyError;
 
-/// Largest board dimension as `usize`, matching [`MAX_DIMENSION`].
-const MAX_DIM: usize = MAX_DIMENSION as usize;
+/// The largest board, as array lengths.
+const MAX_CATS: usize = MAX_CATEGORIES as usize;
+const MAX_POS: usize = MAX_POSITIONS as usize;
 /// Per-kind draw weights per round-robin cycle (`[Vertical, Near, Directional,
 /// Between]`): 2-tile clues draw twice per 3-tile `Between` clue so higher-arity
 /// `Between` clues do not dominate larger boards.
@@ -269,7 +271,7 @@ fn candidates_match_grid(candidates: &Candidates, grid: &Grid) -> bool {
         u8::try_from(c).is_ok_and(|category| {
             row.iter().enumerate().all(|(p, &index)| {
                 u8::try_from(p).is_ok_and(|position| {
-                    1u8.checked_shl(u32::from(position))
+                    1u16.checked_shl(u32::from(position))
                         .is_some_and(|bit| candidates.mask(Tile { category, index }) == bit)
                 })
             })
@@ -347,11 +349,11 @@ fn every_tile(board: Board) -> Vec<Tile> {
 
 /// Groups the solution's tiles by position (`0..positions`), one tile per
 /// category in each position slot, without heap allocation.
-fn tiles_by_position(solution: &Grid) -> [[Tile; MAX_DIM]; MAX_DIM] {
+fn tiles_by_position(solution: &Grid) -> [[Tile; MAX_CATS]; MAX_POS] {
     let mut by_pos = [[Tile {
         category: 0,
         index: 0,
-    }; MAX_DIM]; MAX_DIM];
+    }; MAX_CATS]; MAX_POS];
     for (category, row) in solution.cells().iter().enumerate() {
         let Ok(category) = u8::try_from(category) else {
             continue;
@@ -500,13 +502,19 @@ fn orient_clue(clue: Clue, rng: &mut Rng) -> Clue {
 }
 
 /// Compact bitmask of tiles per category (`[category]` -> bit `index`).
-#[derive(Clone, Copy, Default)]
-struct TileSet([u8; MAX_DIM]);
+#[derive(Clone, Copy)]
+struct TileSet([u16; MAX_CATS]);
+
+impl Default for TileSet {
+    fn default() -> Self {
+        Self([0; MAX_CATS])
+    }
+}
 
 impl TileSet {
     fn insert(&mut self, tile: Tile) {
         if let Some(mask) = self.0.get_mut(usize::from(tile.category)) {
-            if let Some(bit) = 1u8.checked_shl(u32::from(tile.index)) {
+            if let Some(bit) = 1u16.checked_shl(u32::from(tile.index)) {
                 *mask |= bit;
             }
         }
@@ -514,7 +522,7 @@ impl TileSet {
 
     fn contains(self, tile: Tile) -> bool {
         let mask = self.0.get(usize::from(tile.category)).copied().unwrap_or(0);
-        1u8.checked_shl(u32::from(tile.index))
+        1u16.checked_shl(u32::from(tile.index))
             .is_some_and(|bit| mask & bit != 0)
     }
 }
@@ -537,7 +545,7 @@ fn pick_opens_into(
     out: &mut Vec<Clue>,
 ) -> usize {
     let max_per_category = usize::from(board.positions()).saturating_sub(1);
-    let mut cat_counts = [0usize; MAX_DIM];
+    let mut cat_counts = [0usize; MAX_CATS];
     let mut open_tiles = TileSet::default();
     for clue in taken {
         if let Clue::Open { tile, .. } = *clue {
@@ -550,7 +558,7 @@ fn pick_opens_into(
     let mut tile_buf = [Tile {
         category: 0,
         index: 0,
-    }; MAX_DIM * MAX_DIM];
+    }; MAX_CATS * MAX_POS];
     let mut tile_len = 0usize;
     for category in 0..board.categories() {
         for index in 0..board.positions() {
@@ -733,7 +741,7 @@ fn grow<S: GenerateSink>(
             for &clue in slice {
                 let mut next = state;
                 let dirty = filter_clue_dirty(&mut next, clue);
-                if dirty == 0 {
+                if dirty.is_empty() {
                     continue;
                 }
                 clues.push(clue);
@@ -758,11 +766,11 @@ fn advance_state<S: GenerateSink>(
     sink: &mut S,
 ) -> Candidates {
     let added = fixed.get(base_len..).unwrap_or_default();
-    let mut dirty = 0u64;
+    let mut dirty = TileMask::EMPTY;
     for &clue in added {
         dirty |= filter_clue_dirty(&mut state, clue);
     }
-    if dirty == 0 {
+    if dirty.is_empty() {
         return state;
     }
     let mut step_sink = S::Deduce::default();
@@ -778,7 +786,7 @@ fn advance_state<S: GenerateSink>(
 /// exact greedy left-to-right kept subset of `rem` (in original order) to
 /// `kept`, and restores `fixed` to its length on entry.
 fn prune_range<S: GenerateSink>(
-    state: Candidates,
+    state: &Candidates,
     rem: &[Clue],
     fixed: &mut Vec<Clue>,
     kept: &mut Vec<Clue>,
@@ -798,20 +806,20 @@ fn prune_range<S: GenerateSink>(
 
     let base_len = fixed.len();
     fixed.extend_from_slice(right);
-    let state_with_right = advance_state(state, fixed, base_len, sink);
+    let state_with_right = advance_state(*state, fixed, base_len, sink);
     let kept_before_left = kept.len();
-    prune_range(state_with_right, left, fixed, kept, sink);
+    prune_range(&state_with_right, left, fixed, kept, sink);
     fixed.truncate(base_len);
 
     let state_with_left = if kept.len() == kept_before_left {
-        state
+        *state
     } else {
         if let Some(kept_left) = kept.get(kept_before_left..) {
             fixed.extend_from_slice(kept_left);
         }
-        advance_state(state, fixed, base_len, sink)
+        advance_state(*state, fixed, base_len, sink)
     };
-    prune_range(state_with_left, right, fixed, kept, sink);
+    prune_range(&state_with_left, right, fixed, kept, sink);
     fixed.truncate(base_len);
 }
 
@@ -841,7 +849,7 @@ fn prune<S: GenerateSink>(
     clues.clear();
     scratch.fixed.clear();
     let initial = Candidates::new(board);
-    prune_range(initial, &scratch.order, &mut scratch.fixed, clues, sink);
+    prune_range(&initial, &scratch.order, &mut scratch.fixed, clues, sink);
 }
 
 #[cfg(test)]
@@ -911,12 +919,14 @@ mod tests {
     #[test]
     #[wasm_bindgen_test::wasm_bindgen_test]
     fn golden_vectors() {
-        let vectors: [(u8, u8, u8, u8, u64, usize); 5] = [
+        let vectors: [(u8, u8, u8, u8, u64, usize); 7] = [
             (3, 4, 0, 1, 0xacac_b35c_a07a_8ca7, 6),
             (3, 4, 2, 2, 0x4d7c_9526_6d6b_f145, 6),
             (4, 4, 1, 3, 0x3e4a_a7df_43ab_391a, 10),
             (5, 5, 3, 4, 0xf70f_15cf_887c_fb02, 14),
             (6, 6, 4, 5, 0x2fa4_443e_ba1d_9a93, 25),
+            (16, 9, 6, 6, 210_528_984_830_646_275, 86),
+            (16, 8, 6, 6, 0x5515_9579_7b6f_9208, 79),
         ];
         for (c, p, o, n, hash, clues) in vectors {
             let puz = make(c, p, o, n);

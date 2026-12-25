@@ -10,7 +10,8 @@
 
 use crate::clue::Clue;
 use crate::deduce::{deduce, filter_clue_dirty, narrow_dirty_with_sink, Candidates, NoStats};
-use crate::grid::{Board, Tile, MAX_DIMENSION};
+use crate::grid::{Board, Tile, MAX_POSITIONS};
+use crate::tile_mask::TileMask;
 
 /// The search ran out of its node budget.
 #[derive(Debug, PartialEq, Eq)]
@@ -26,28 +27,6 @@ pub(crate) enum Minimum {
     AtLeastAbove(usize),
 }
 
-/// 64-bit tile bit for `tile`, or `0` if out of range.
-#[inline]
-fn tile_bit(tile: Tile) -> u64 {
-    if tile.category < MAX_DIMENSION && tile.index < MAX_DIMENSION {
-        1u64 << (u32::from(tile.category) * 8 + u32::from(tile.index))
-    } else {
-        0
-    }
-}
-
-/// 64-bit mask of tiles referenced by `clue`.
-#[inline]
-fn clue_tiles_mask(clue: Clue) -> u64 {
-    match clue {
-        Clue::Open { tile, .. } => tile_bit(tile),
-        Clue::Near(a, b) | Clue::Vertical(a, b) | Clue::Directional { left: a, right: b } => {
-            tile_bit(a) | tile_bit(b)
-        }
-        Clue::Between { middle, a, b } => tile_bit(middle) | tile_bit(a) | tile_bit(b),
-    }
-}
-
 /// Number of distinct tiles referenced by `clue` (at most 3).
 #[inline]
 const fn clue_arity(clue: Clue) -> usize {
@@ -59,7 +38,7 @@ const fn clue_arity(clue: Clue) -> usize {
 }
 
 /// True when every tile referenced by `clue` is already pinned to a single
-/// position in `state`. Combined with `filter_clue_dirty == 0`, such a clue is
+/// position in `state`. Combined with `filter_clue_dirty.is_empty()`, such a clue is
 /// already satisfied and can never narrow any stricter descendant state.
 #[inline]
 fn all_tiles_pinned(state: &Candidates, clue: Clue) -> bool {
@@ -81,14 +60,14 @@ fn all_tiles_pinned(state: &Candidates, clue: Clue) -> bool {
 /// symmetric under `chosen` and `apply_singles`. At most one tile in each such
 /// equivalence class can remain unmentioned in a solving clue set, so the
 /// remaining clues must mention at least `cnt - 1` tiles from every class.
-fn required_new_tile_mentions(board: Board, state: &Candidates, mentioned: u64) -> usize {
+fn required_new_tile_mentions(board: Board, state: &Candidates, mentioned: TileMask) -> usize {
     let mut need = 0usize;
     for category in 0..board.categories() {
-        let mut seen = [0u8; MAX_DIMENSION as usize];
+        let mut seen = [0u16; MAX_POSITIONS as usize];
         let mut seen_len = 0usize;
         for index in 0..board.positions() {
             let tile = Tile { category, index };
-            if mentioned & tile_bit(tile) != 0 {
+            if mentioned.intersects(TileMask::of_tile(tile)) {
                 continue;
             }
             let m = state.mask(tile);
@@ -141,7 +120,14 @@ pub(crate) fn min_clues(board: Board, pool: &[Clue], upper: usize, node_limit: u
             k,
             node_limit,
         };
-        match search(&ctx, &start, 0, 0..pool.len(), &mut nodes, &mut scratch) {
+        match search(
+            &ctx,
+            &start,
+            TileMask::EMPTY,
+            0..pool.len(),
+            &mut nodes,
+            &mut scratch,
+        ) {
             Ok(true) => return Minimum::Exact(k),
             Ok(false) => {}
             Err(Exhausted) => return Minimum::AtLeastAbove(k - 1),
@@ -159,11 +145,11 @@ fn can_still_solve(
     bound_buf: &mut Vec<Clue>,
 ) -> bool {
     let mut trial = *state;
-    let mut dirty = 0u64;
+    let mut dirty = TileMask::EMPTY;
     for &clue in avail {
         dirty |= filter_clue_dirty(&mut trial, clue);
     }
-    if dirty == 0 {
+    if dirty.is_empty() {
         return false;
     }
     bound_buf.clear();
@@ -192,7 +178,7 @@ fn partition_avail(
         };
         let mut probe = *state;
         let dirty = filter_clue_dirty(&mut probe, clue);
-        if dirty != 0 {
+        if !dirty.is_empty() {
             max_arity = max_arity.max(clue_arity(clue));
             scratch.bound_buf.push(clue);
         } else if !all_tiles_pinned(state, clue) {
@@ -212,7 +198,7 @@ fn partition_avail(
 /// without recursing.
 fn finish_last_pick(
     state: &Candidates,
-    mentioned: u64,
+    mentioned: TileMask,
     need_tiles: usize,
     dormant_end: usize,
     scratch: &mut OracleScratch,
@@ -221,14 +207,13 @@ fn finish_last_pick(
         let Some(clue) = scratch.avail_arena.pop() else {
             break;
         };
-        let new_mentions =
-            usize::try_from((clue_tiles_mask(clue) & !mentioned).count_ones()).unwrap_or(0);
+        let new_mentions = TileMask::of_clue(clue).count_outside(mentioned);
         if new_mentions < need_tiles {
             continue;
         }
         let mut next = *state;
         let dirty = filter_clue_dirty(&mut next, clue);
-        if dirty == 0 {
+        if dirty.is_empty() {
             continue;
         }
         scratch.chosen.push(clue);
@@ -245,7 +230,7 @@ fn finish_last_pick(
 fn search(
     ctx: &SearchCtx,
     state: &Candidates,
-    mentioned: u64,
+    mentioned: TileMask,
     avail_range: std::ops::Range<usize>,
     nodes: &mut u64,
     scratch: &mut OracleScratch,
@@ -300,14 +285,14 @@ fn search(
         let Some(clue) = scratch.avail_arena.pop() else {
             break;
         };
-        let clue_mask = clue_tiles_mask(clue);
-        let new_mentions = usize::try_from((clue_mask & !mentioned).count_ones()).unwrap_or(0);
+        let clue_mask = TileMask::of_clue(clue);
+        let new_mentions = clue_mask.count_outside(mentioned);
         if new_mentions + next_max_cover < need_tiles {
             continue;
         }
         let mut next = *state;
         let dirty = filter_clue_dirty(&mut next, clue);
-        if dirty != 0 {
+        if !dirty.is_empty() {
             scratch.chosen.push(clue);
             let narrowed =
                 narrow_dirty_with_sink(next, &scratch.chosen, dirty, false, &mut NoStats);

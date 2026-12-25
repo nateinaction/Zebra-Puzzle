@@ -13,7 +13,7 @@ Every native input is built from a fixed seed, so two runs measure the exact sam
 | Bench | File | Kind | Covers |
 |---|---|---|---|
 | `hot_paths` | `crates/core/benches/hot_paths.rs` | Criterion | generation (up to `8x8`), 32-seed `generate_seeds`, deduction, solver, play, set-up |
-| `generate_spread` | `crates/core/benches/generate_spread.rs` | Percentile runner | per-seed min/p50/p95/max/mean across `5x6`, `6x6`, `6x8`, `8x8` at `open = 0` and `open = cap` |
+| `generate_spread` | `crates/core/benches/generate_spread.rs` | Percentile runner | per-seed min/p50/p95/max/mean across `5x6`, `6x6`, `6x8`, `8x8`, `12x8`, `16x9`, `24x9`, `41x9` at `open = 0` and `open = cap` |
 | `allocations` | `crates/{core,text,data}/benches/allocations.rs` | `dhat::Alloc` | deterministic alloc blocks, total bytes, peak blocks, peak bytes |
 | `callgrind` | `crates/{core,text,data}/benches/callgrind.rs` | `gungraun` | deterministic Callgrind instruction and cache counts (Linux + Valgrind) |
 | `wording` | `crates/text/benches/wording.rs` | Criterion | loading each language, wording a puzzle's clues |
@@ -47,7 +47,7 @@ cargo bench -p zebra-core --bench generate_spread -- --json        # structured 
 ```
 
 `generate_spread` runs the same deterministic seed corpus as `hot_paths::generate_seeds`
-across `5x6`, `6x6`, `6x8`, and `8x8` at both `open = 0` (`open_0`) and
+across `5x6`, `6x6`, `6x8`, `8x8`, `12x8`, `16x9`, `24x9`, and `41x9` at both `open = 0` (`open_0`) and
 `open = recommended_open_cap(c, p)` (`open_cap`), reporting `min`, `p50`, `p95`,
 `max`, and `mean` in milliseconds.
 

@@ -25,7 +25,7 @@ enum TimelineItem {
     /// A board turn owned by `zebra_core::session::Session`.
     BoardMove,
     /// A clue hidden (`true`) or shown again (`false`).
-    Clue { index: u8, hidden: bool },
+    Clue { index: u16, hidden: bool },
 }
 
 /// What taking back the latest step reverted.
@@ -36,7 +36,7 @@ pub enum UndoneStep {
     /// A clue visibility toggle.
     Clue {
         /// Index of the clue in the puzzle's clue list.
-        index: u8,
+        index: u16,
         /// Whether the undone step had hidden (`true`) or shown (`false`) it.
         hidden: bool,
     },
@@ -312,7 +312,7 @@ impl WebSession {
     }
 
     /// Records a clue hide/show toggle on the timeline.
-    pub fn record_clue(&mut self, index: u8, hidden: bool) {
+    pub fn record_clue(&mut self, index: u16, hidden: bool) {
         self.push_timeline(TimelineItem::Clue { index, hidden });
     }
 

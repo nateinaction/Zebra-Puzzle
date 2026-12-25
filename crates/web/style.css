@@ -103,10 +103,12 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
 .board-stage[data-n="5"], .board[data-n="5"] { --cand: 2.5rem; }
 .board-stage[data-n="6"], .board[data-n="6"] { --cand: 2.25rem; }
 .board-stage[data-n="7"], .board[data-n="7"] { --cand: 2rem; }
-.board-stage[data-n="8"], .board[data-n="8"] { --cand: 1.75rem; }
+.board-stage[data-n="8"], .board[data-n="8"], .board-stage[data-n="9"], .board[data-n="9"] { --cand: 1.75rem; }
 .board-stage[data-cols="1"], .board[data-cols="1"] { --bcols: 1; } .board-stage[data-cols="2"], .board[data-cols="2"] { --bcols: 2; } .board-stage[data-cols="3"], .board[data-cols="3"] { --bcols: 3; }
 .board-stage[data-rows="1"], .board[data-rows="1"] { --brows: 1; } .board-stage[data-rows="2"], .board[data-rows="2"] { --brows: 2; } .board-stage[data-rows="3"], .board[data-rows="3"] { --brows: 3; }
 .board-stage[data-cats="3"] { --bcats: 3; } .board-stage[data-cats="4"] { --bcats: 4; } .board-stage[data-cats="5"] { --bcats: 5; } .board-stage[data-cats="6"] { --bcats: 6; } .board-stage[data-cats="7"] { --bcats: 7; } .board-stage[data-cats="8"] { --bcats: 8; }
+.board-stage[data-cats="9"] { --bcats: 9; } .board-stage[data-cats="10"] { --bcats: 10; } .board-stage[data-cats="11"] { --bcats: 11; } .board-stage[data-cats="12"] { --bcats: 12; } .board-stage[data-cats="13"] { --bcats: 13; } .board-stage[data-cats="14"] { --bcats: 14; } .board-stage[data-cats="15"] { --bcats: 15; } .board-stage[data-cats="16"] { --bcats: 16; }
+.board-stage[data-cats="17"] { --bcats: 17; } .board-stage[data-cats="18"] { --bcats: 18; } .board-stage[data-cats="19"] { --bcats: 19; } .board-stage[data-cats="20"] { --bcats: 20; } .board-stage[data-cats="21"] { --bcats: 21; } .board-stage[data-cats="22"] { --bcats: 22; } .board-stage[data-cats="23"] { --bcats: 23; } .board-stage[data-cats="24"] { --bcats: 24; } .board-stage[data-cats="25"] { --bcats: 25; } .board-stage[data-cats="26"] { --bcats: 26; } .board-stage[data-cats="27"] { --bcats: 27; } .board-stage[data-cats="28"] { --bcats: 28; } .board-stage[data-cats="29"] { --bcats: 29; } .board-stage[data-cats="30"] { --bcats: 30; } .board-stage[data-cats="31"] { --bcats: 31; } .board-stage[data-cats="32"] { --bcats: 32; } .board-stage[data-cats="33"] { --bcats: 33; } .board-stage[data-cats="34"] { --bcats: 34; } .board-stage[data-cats="35"] { --bcats: 35; } .board-stage[data-cats="36"] { --bcats: 36; } .board-stage[data-cats="37"] { --bcats: 37; } .board-stage[data-cats="38"] { --bcats: 38; } .board-stage[data-cats="39"] { --bcats: 39; } .board-stage[data-cats="40"] { --bcats: 40; } .board-stage[data-cats="41"] { --bcats: 41; }
 
 .row { display: flex; align-items: stretch; gap: 0; }
 .row:has(.cell:hover, .cell:focus-within) .cell:not(:focus) { outline: 2px solid var(--acc); outline-offset: -2px; }
@@ -360,7 +362,7 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
   .board-scroll::before { left: 1.1rem; }
   .board-stage[data-n="6"], .board[data-n="6"] { --cand: 2.5rem; }
   .board-stage[data-n="7"], .board[data-n="7"] { --cand: 2.25rem; }
-  .board-stage[data-n="8"], .board[data-n="8"] { --cand: 2.125rem; }
+  .board-stage[data-n="8"], .board[data-n="8"], .board-stage[data-n="9"], .board[data-n="9"] { --cand: 2.125rem; }
   /* An emoji can be a quarter wider than its font size, so this is as big as fits. */
   .cand .emoji { font-size: clamp(0.75rem, 76cqi, 3rem); }
   .cand .shape { width: 78%; height: 78%; }
@@ -600,7 +602,24 @@ fieldset p { margin: 0 0 8px; }
 .size-glyph { width: 100%; height: 3.5rem; fill: var(--line); }
 .size-presets button[aria-pressed="true"] .size-glyph { fill: var(--acc); }
 .size-fields { display: flex; flex-wrap: wrap; gap: 12px 32px; }
-.size-fields p { display: flex; align-items: center; gap: 4px; margin: 0; }
+.size-field label { display: block; margin: 0 0 6px; font-weight: 600; }
+.size-field .help { max-width: 9.5rem; }
+.stepper { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); overflow: hidden; }
+.stepper input[type="number"] { width: 4rem; border: 0; border-radius: 0; text-align: center; appearance: textfield; }
+.stepper input::-webkit-inner-spin-button, .stepper input::-webkit-outer-spin-button { appearance: none; margin: 0; }
+.page .stepper button { width: 2.75rem; padding: 0; border: 0; border-radius: 0; color: var(--acc); font-size: 1.4rem; font-weight: 700; line-height: 1; }
+.stepper button[aria-disabled="true"] { opacity: 0.4; cursor: default; }
+.stepper :focus-visible { outline-offset: -3px; }
+
+/* The tile sets that are on cannot fill the board: what is wrong, and why. */
+.shortage { margin: 0 0 16px; padding: 14px 16px; background: var(--cell); border: 2px solid var(--bad); border-left-width: 8px; border-radius: 12px; box-shadow: var(--shadow); }
+.shortage p { margin: 0 0 8px; }
+.shortage .shortage-title { color: var(--bad); font-size: 1.15rem; font-weight: 800; line-height: 1.3; }
+.shortage-title::before { content: "\26A0\FE0E\00A0" / ""; }
+.shortage ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.shortage li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 12px; padding: 6px 12px; background: var(--bg); border: 1px solid var(--edge); border-radius: 8px; font-weight: 600; }
+.shortage-art { display: flex; gap: 6px; font-size: 1.4rem; line-height: 1.2; }
+.shortage .pills { margin-top: 12px; }
 .option { display: grid; grid-template-columns: auto 1fr; margin-bottom: 8px; padding: 12px 14px; border: 1px solid var(--edge); border-radius: 12px; }
 .option:has(input:checked) { background: var(--answer); border-color: var(--acc); box-shadow: inset 0 0 0 1px var(--acc); }
 .option label { font-weight: 600; }
@@ -655,9 +674,12 @@ input[role="switch"]:checked::before { left: auto; right: 4px; background: var(-
 .ts-card:has(:checked) { background: var(--answer); border-color: var(--acc); }
 .ts-card input { grid-area: 1 / 2; width: 1.25rem; height: 1.25rem; margin: 0; cursor: pointer; }
 .ts-name { grid-area: 1 / 1; font-weight: 600; font-size: 0.95rem; line-height: 1.25; overflow-wrap: break-word; }
-.ts-art { grid-column: 1 / -1; display: flex; justify-content: space-between; font-size: 1.5rem; line-height: 1.2; }
-.ts-art .shape { width: 1.6rem; height: 1.8rem; }
-.ts-card:not(:has(:checked)) .ts-art { filter: grayscale(1); opacity: 0.65; }
+.ts-art { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(5, 1fr); justify-items: center; gap: 4px 0; align-self: start; font-size: 1.35rem; line-height: 1.25; }
+.ts-art .shape { width: 1.5rem; height: 1.7rem; }
+.ts-card[data-clash="true"] { border: 2px dashed var(--bad); padding: 9px 11px 11px; }
+.ts-clash { grid-column: 1 / -1; color: var(--bad); font-size: 0.8rem; font-weight: 600; line-height: 1.3; }
+.ts-clash::before { content: "\26A0\FE0E\00A0" / ""; }
+.ts-card:not(:has(:checked)) .ts-art { opacity: 0.75; }
 
 /* Stats. */
 .stats h3 { margin: 24px 0 12px; font-size: 1.15rem; }

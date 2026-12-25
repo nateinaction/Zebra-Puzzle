@@ -7,12 +7,14 @@ use zebra_data::{all_tile_sets, PlayerData};
 use zebra_text::Arg;
 
 use crate::art::art_view;
+use crate::dom_ids::TILE_SETS_ALL;
 use crate::i18n::I18n;
 use crate::storage::{commit, Notice};
-use crate::ui::{boxed_ev, boxed_fn, say_text};
+use crate::tile_shortage::{most_categories, name_key, shortage, shortage_view, Shortage};
+use crate::ui::{bool_attr, boxed_ev, boxed_fn, say_text};
 
 /// How many of a set's tiles its card shows.
-const SAMPLE: usize = 4;
+const SAMPLE: usize = 9;
 
 /// Sets shown together under one heading.
 struct Group {
@@ -24,7 +26,7 @@ struct Group {
     sets: &'static [&'static str],
 }
 
-const GROUPS: [Group; 4] = [
+const GROUPS: [Group; 5] = [
     Group {
         id: "tsg-creatures",
         title: "tileset-group-creatures",
@@ -68,6 +70,18 @@ const GROUPS: [Group; 4] = [
         ],
     },
     Group {
+        id: "tsg-people",
+        title: "tileset-group-people",
+        sets: &[
+            "faces",
+            "cat-faces",
+            "hands",
+            "night-out",
+            "occupations",
+            "clothes",
+        ],
+    },
+    Group {
         id: "tsg-things",
         title: "tileset-group-things",
         sets: &[
@@ -76,9 +90,10 @@ const GROUPS: [Group; 4] = [
             "sports",
             "music",
             "vehicles",
-            "occupations",
-            "clothes",
             "objects",
+            "office",
+            "street-signs",
+            "amusement-park",
             "technology",
             "health",
             "weapons",
@@ -105,15 +120,7 @@ fn count_on(enabled: &[String], sets: &[&str]) -> usize {
         .count()
 }
 
-fn name_key(id: &str) -> String {
-    if id == "shapes" {
-        "tileset-shapes".to_string()
-    } else {
-        format!("family-{id}")
-    }
-}
-
-/// A few tiles of the set: from its one family, or one from each of several.
+/// The tiles of the set: from its one family, or one from each of several.
 fn sample(set: &TileSet) -> impl IntoView {
     let families = set.families.len();
     (0..SAMPLE)
@@ -146,16 +153,30 @@ fn card_view(
     i18n: I18n,
     data: RwSignal<PlayerData>,
     notice: RwSignal<Option<Notice>>,
+    short: Memo<Option<Shortage>>,
     set: &'static TileSet,
 ) -> impl IntoView {
     let id = set.id.as_str();
+    // Said on the card itself, since the panel may be far up the page.
+    let clash = Memo::new(move |_| {
+        let names: Vec<String> = short.with(|s| {
+            s.iter()
+                .flat_map(|s| s.clashing_with(id))
+                .map(|other| i18n.say(&name_key(other), &[]))
+                .collect()
+        });
+        (!names.is_empty())
+            .then(|| i18n.say("tileset-not-with", &[("sets", Arg::from(names.join(", ")))]))
+    });
     view! {
-        <label class="ts-card" for=format!("ts-{id}")>
+        <label class="ts-card" for=format!("ts-{id}")
+            data-clash=boxed_fn(Box::new(move || bool_attr(clash.with(Option::is_some)).to_string()))>
             <input type="checkbox" id=format!("ts-{id}")
                 prop:checked=boxed_fn(Box::new(move || data.with(|d| count_on(&d.tile_sets.enabled, &[id]) == 1)))
                 on:change=boxed_ev(Box::new(move |ev| choose_sets(data, notice, &[id], event_target_checked(&ev)))) />
             <span class="ts-name">{boxed_fn(Box::new(move || i18n.say(&name_key(id), &[])))}</span>
             <span class="ts-art" aria-hidden="true">{sample(set)}</span>
+            {move || clash.get().map(|text| view! { <span class="ts-clash">{text}</span> })}
         </label>
     }
 }
@@ -164,6 +185,7 @@ fn group_view(
     i18n: I18n,
     data: RwSignal<PlayerData>,
     notice: RwSignal<Option<Notice>>,
+    short: Memo<Option<Shortage>>,
     group: &'static Group,
 ) -> impl IntoView {
     let on = move || data.with(|d| count_on(&d.tile_sets.enabled, group.sets));
@@ -175,7 +197,7 @@ fn group_view(
         .sets
         .iter()
         .filter_map(|id| builtin_sets().iter().find(|set| set.id == *id))
-        .map(|set| card_view(i18n, data, notice, set))
+        .map(|set| card_view(i18n, data, notice, short, set))
         .collect_view();
     view! {
         <section class="ts-group" aria-labelledby=group.id>
@@ -210,10 +232,19 @@ pub fn TilePicker(
     data: RwSignal<PlayerData>,
     /// The storage notice.
     notice: RwSignal<Option<Notice>>,
+    /// The categories field of the new-puzzle form, which the sets must fill.
+    categories: RwSignal<String>,
 ) -> impl IntoView {
+    let short = Memo::new(move |_| {
+        let wanted = categories
+            .with(|c| c.trim().parse::<u8>().ok())
+            .unwrap_or(4);
+        data.with(|d| shortage(&d.tile_sets.enabled, wanted))
+    });
+    let most = Memo::new(move |_| data.with(|d| most_categories(&d.tile_sets.enabled)));
     let groups = GROUPS
         .iter()
-        .map(|group| group_view(i18n, data, notice, group))
+        .map(|group| group_view(i18n, data, notice, short, group))
         .collect_view();
     let set_all = move |on: bool| {
         let mut next = data.get_untracked();
@@ -226,12 +257,16 @@ pub fn TilePicker(
             <span class="ts-count" id="ts-count">
                 {boxed_fn(Box::new(move || count_text(i18n, data.with(|d| d.tile_sets.enabled.len()), builtin_sets().len())))}
             </span>
-            <button type="button" id="ts-all" on:click=boxed_ev(Box::new(move |_| set_all(true)))>
+            <button type="button" id=TILE_SETS_ALL on:click=boxed_ev(Box::new(move |_| set_all(true)))>
                 {say_text(i18n, "data-tilesets-all")}
             </button>
             <button type="button" id="ts-none" on:click=boxed_ev(Box::new(move |_| set_all(false)))>
                 {say_text(i18n, "data-tilesets-none")}
             </button>
+        </div>
+        <p class="help" id="ts-most">{boxed_fn(Box::new(move || i18n.say("tileset-most", &[("max", Arg::from(most.get()))])))}</p>
+        <div role="status">
+            {move || short.get().map(|s| view! { <div class="shortage">{shortage_view(i18n, &s)}</div> })}
         </div>
         {groups}
     }

@@ -220,14 +220,14 @@
       ],
       "properties": {
         "open_by_size": {
-          "description": "Default starting open clues per canonical board size (<categories>x<positions>). Each value is at most floor(categories * positions * 3 / 8), with an overall maximum of 24 on an 8x8 board.",
+          "description": "Default starting open clues per canonical board size (<categories>x<positions>). Each value is at most floor(categories * positions * 3 / 8), with an overall maximum of 138 on a 41x9 board.",
           "type": "object",
           "additionalProperties": false,
           "patternProperties": {
-            "^[3-8]x[4-8]$": {
+            "^([3-9]|[12][0-9]|3[0-9]|4[01])x[4-9]$": {
               "type": "integer",
               "minimum": 0,
-              "maximum": 24
+              "maximum": 138
             }
           }
         },
@@ -275,6 +275,13 @@
         "music",
         "technology",
         "health",
+        "faces",
+        "cat-faces",
+        "hands",
+        "night-out",
+        "amusement-park",
+        "office",
+        "street-signs",
         "shapes"
       ]
     },
@@ -325,7 +332,7 @@
           "type": "object",
           "additionalProperties": false,
           "patternProperties": {
-            "^[3-8]x[4-8]/(warning|loss|quiet)$": {
+            "^([3-9]|[12][0-9]|3[0-9]|4[01])x[4-9]/(warning|loss|quiet)$": {
               "$ref": "#/$defs/tally"
             }
           }
@@ -384,7 +391,7 @@
           "type": "object",
           "additionalProperties": false,
           "patternProperties": {
-            "^[3-8]x[4-8]/(0|[1-9]|[1-5][0-9]|6[0-4])/(warning|loss|quiet)$": {
+            "^([3-9]|[12][0-9]|3[0-9]|4[01])x[4-9]/(0|[1-9][0-9]?|1[0-9][0-9]|2[0-4][0-9]|25[0-5])/(warning|loss|quiet)$": {
               "$ref": "#/$defs/timeTally"
             }
           }
@@ -440,7 +447,7 @@
           "type": "object",
           "additionalProperties": false,
           "patternProperties": {
-            "^[3-8]x[4-8]/(warning|loss|quiet)$": {
+            "^([3-9]|[12][0-9]|3[0-9]|4[01])x[4-9]/(warning|loss|quiet)$": {
               "$ref": "#/$defs/detail"
             }
           }

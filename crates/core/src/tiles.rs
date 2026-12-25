@@ -12,7 +12,7 @@ use crate::tile_data;
 /// The only schema version so far.
 pub const SCHEMA_VERSION: u8 = 1;
 /// Every family has at least this many tiles, so it fits any board.
-pub const MIN_FAMILY_SIZE: usize = 8;
+pub const MIN_FAMILY_SIZE: usize = 9;
 
 /// Grammatical gender of a tile's name in one language.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -106,6 +106,8 @@ pub enum Shape {
     Star,
     /// A cross.
     Cross,
+    /// A half circle, flat side down.
+    Semicircle,
 }
 
 /// The fixed palette for shapes.
@@ -312,10 +314,13 @@ pub enum DrawError {
     },
 }
 
-/// The most search steps a draw may take before it gives up. The pool is a few
-/// dozen families, so a board is found in a handful of steps; the ceiling only
-/// matters for settings that cannot be met, where it ends the search.
-const SEARCH_BUDGET: u32 = 200_000;
+/// The most families a draw considers: one bit each in a `u128`.
+const MAX_POOL: usize = 128;
+
+/// The most times one count may branch before it settles for the best it has.
+/// The built-in sets need a few dozen at most; the ceiling is for sets whose
+/// overlaps are much denser.
+const BRANCH_BUDGET: u32 = 10_000;
 
 /// True if two families hold an emoji in common, so they cannot be on one board.
 fn overlaps(a: &Family, b: &Family) -> bool {
@@ -324,84 +329,90 @@ fn overlaps(a: &Family, b: &Family) -> bool {
         .any(|t| matches!(&t.art, Art::Emoji(_)) && b.tiles.iter().any(|u| u.art == t.art))
 }
 
-fn clashes(clash: &[Vec<bool>], chosen: &[usize], candidate: usize) -> bool {
-    chosen.iter().any(|&c| {
-        clash
-            .get(c)
-            .and_then(|row| row.get(candidate))
-            .copied()
-            .unwrap_or(true)
+/// The families of the enabled sets, in display order.
+fn enabled_families<'a>(sets: &'a [TileSet], enabled: &[&str]) -> Vec<FamilyRef<'a>> {
+    sets.iter()
+        .filter(|s| enabled.contains(&s.id.as_str()))
+        .flat_map(|s| {
+            s.families
+                .iter()
+                .map(|family| FamilyRef { set: &s.id, family })
+        })
+        .take(MAX_POOL)
+        .collect()
+}
+
+/// For each family, the others in the pool it cannot share a board with.
+fn clash_rows(pool: &[FamilyRef<'_>]) -> Vec<u128> {
+    pool.iter()
+        .enumerate()
+        .map(|(i, a)| {
+            pool.iter()
+                .enumerate()
+                .filter(|&(j, b)| i != j && overlaps(a.family, b.family))
+                .fold(0, |row, (j, _)| row | (1u128 << j))
+        })
+        .collect()
+}
+
+/// The positions of the bits set in `bits`, lowest first.
+fn ones(mut bits: u128) -> impl Iterator<Item = usize> {
+    std::iter::from_fn(move || {
+        let next = usize::try_from(bits.trailing_zeros()).ok()?;
+        (bits != 0).then(|| {
+            bits &= bits - 1;
+            next
+        })
     })
 }
 
-/// Chooses `needed` families that pairwise do not overlap, trying them in the
-/// order given. `best` tracks the largest partial board reached along the way.
-fn pick(
-    pool: &[FamilyRef<'_>],
-    clash: &[Vec<bool>],
-    chosen: &mut Vec<usize>,
-    from: usize,
-    needed: usize,
-    budget: &mut u32,
-    best: &mut usize,
-) -> bool {
-    *best = (*best).max(chosen.len());
-    if chosen.len() == needed {
-        return true;
-    }
-    for i in from..pool.len() {
-        if chosen.len() + (pool.len() - i) < needed {
-            break;
-        }
-        if *budget == 0 {
-            return false;
-        }
-        *budget -= 1;
-        if clashes(clash, chosen, i) {
+/// The most families of `open` that can share one board. Exact unless `budget`
+/// runs out, and never more than the truth.
+fn most_together(rows: &[u128], mut open: u128, budget: &mut u32) -> usize {
+    let row = |i: usize| rows.get(i).copied().unwrap_or(0);
+    let mut taken = 0;
+    // Each turn removes at least one family from `open`.
+    while open != 0 {
+        // A family whose clashes all clash with one another costs nothing to
+        // take: at most one of that group could be on the board anyway.
+        let free = ones(open).find(|&i| {
+            let near = row(i) & open;
+            ones(near).all(|n| near & !(row(n) | (1u128 << n)) == 0)
+        });
+        if let Some(i) = free {
+            open &= !(row(i) | (1u128 << i));
+            taken += 1;
             continue;
         }
-        chosen.push(i);
-        if pick(pool, clash, chosen, i + 1, needed, budget, best) {
-            return true;
+        let Some(i) = ones(open).max_by_key(|&i| (row(i) & open).count_ones()) else {
+            break;
+        };
+        if *budget == 0 {
+            break;
         }
-        chosen.pop();
+        *budget -= 1;
+        let without = open & !(1u128 << i);
+        let with = 1 + most_together(rows, without & !row(i), budget);
+        return taken + with.max(most_together(rows, without, budget));
     }
-    false
+    taken
 }
 
-/// Finds the largest pairwise-compatible subset size in `pool` (below
-/// `needed`), pruning any branch that cannot beat `best`.
-fn max_available(
-    pool: &[FamilyRef<'_>],
-    clash: &[Vec<bool>],
-    chosen: &mut Vec<usize>,
-    from: usize,
-    needed: usize,
-    budget: &mut u32,
-    best: &mut usize,
-) {
-    *best = (*best).max(chosen.len());
-    if *best + 1 >= needed {
-        return;
+/// Every family of a pool, one bit each.
+const fn whole(pool: &[FamilyRef<'_>]) -> u128 {
+    match pool.len() {
+        0 => 0,
+        n if n >= MAX_POOL => u128::MAX,
+        n => (1u128 << n) - 1,
     }
-    for i in from..pool.len() {
-        if chosen.len() + (pool.len() - i) <= *best {
-            break;
-        }
-        if *budget == 0 {
-            return;
-        }
-        *budget -= 1;
-        if clashes(clash, chosen, i) {
-            continue;
-        }
-        chosen.push(i);
-        max_available(pool, clash, chosen, i + 1, needed, budget, best);
-        chosen.pop();
-        if *best + 1 >= needed {
-            return;
-        }
-    }
+}
+
+/// The most categories a board drawn from the enabled sets can have: the
+/// largest number of their families of which no two share an emoji.
+#[must_use]
+pub fn largest_board(sets: &[TileSet], enabled: &[&str]) -> usize {
+    let pool = enabled_families(sets, enabled);
+    most_together(&clash_rows(&pool), whole(&pool), &mut { BRANCH_BUDGET })
 }
 
 /// Draws one distinct family per category from the enabled sets, none of which
@@ -420,58 +431,87 @@ pub fn draw_families<'a>(
     categories: u8,
     key: u64,
 ) -> Result<Vec<FamilyRef<'a>>, DrawError> {
-    let mut pool: Vec<FamilyRef<'a>> = sets
-        .iter()
-        .filter(|s| enabled.contains(&s.id.as_str()))
-        .flat_map(|s| {
-            s.families
-                .iter()
-                .map(|family| FamilyRef { set: &s.id, family })
-        })
-        .collect();
+    let mut pool = enabled_families(sets, enabled);
     let needed = usize::from(categories);
     let mut state = key;
     for i in (1..pool.len()).rev() {
         let j = usize::try_from(splitmix(&mut state) % (i as u64 + 1)).unwrap_or_default();
         pool.swap(i, j);
     }
-    let clash: Vec<Vec<bool>> = pool
-        .iter()
-        .map(|a| pool.iter().map(|b| overlaps(a.family, b.family)).collect())
-        .collect();
+    let rows = clash_rows(&pool);
+    let mut open = whole(&pool);
+    let available = most_together(&rows, open, &mut { BRANCH_BUDGET });
+    if available < needed {
+        return Err(DrawError::NotEnoughFamilies { needed, available });
+    }
+    // Take each family in turn, unless the ones left could then not fill the
+    // board.
     let mut chosen = Vec::with_capacity(needed);
-    let mut best = 0;
-    let mut budget = SEARCH_BUDGET;
-    if pick(
-        &pool,
-        &clash,
-        &mut chosen,
-        0,
-        needed,
-        &mut budget,
-        &mut best,
-    ) {
-        Ok(chosen
-            .into_iter()
-            .filter_map(|i| pool.get(i).copied())
-            .collect())
+    for ((i, &family), row) in pool.iter().enumerate().zip(&rows) {
+        if chosen.len() == needed {
+            break;
+        }
+        let own = 1u128 << i;
+        if open & own == 0 {
+            continue;
+        }
+        open &= !own;
+        let left = open & !row;
+        if chosen.len() + 1 + most_together(&rows, left, &mut { BRANCH_BUDGET }) >= needed {
+            chosen.push(family);
+            open = left;
+        }
+    }
+    if chosen.len() == needed {
+        Ok(chosen)
     } else {
-        chosen.clear();
-        let mut available_budget = SEARCH_BUDGET;
-        max_available(
-            &pool,
-            &clash,
-            &mut chosen,
-            0,
-            needed,
-            &mut available_budget,
-            &mut best,
-        );
         Err(DrawError::NotEnoughFamilies {
             needed,
-            available: best.min(needed.saturating_sub(1)),
+            available: chosen.len(),
         })
     }
+}
+
+/// Two enabled tile sets that cannot be on one board, and why.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SetClash<'a> {
+    /// The set listed first.
+    pub first: &'a str,
+    /// The set listed second.
+    pub second: &'a str,
+    /// The art both hold, in the first set's order. Never empty.
+    pub shared: Vec<&'a Art>,
+}
+
+/// Every pair of enabled sets that share an emoji, in display order. A set
+/// never clashes with itself, so families of one set are not compared.
+#[must_use]
+pub fn clashing_sets<'a>(sets: &'a [TileSet], enabled: &[&str]) -> Vec<SetClash<'a>> {
+    let on: Vec<&TileSet> = sets
+        .iter()
+        .filter(|s| enabled.contains(&s.id.as_str()))
+        .collect();
+    let emoji = |set: &'a TileSet| {
+        set.families
+            .iter()
+            .flat_map(|f| &f.tiles)
+            .map(|t| &t.art)
+            .filter(|art| matches!(art, Art::Emoji(_)))
+    };
+    on.iter()
+        .enumerate()
+        .flat_map(|(i, &a)| on.iter().skip(i + 1).map(move |&b| (a, b)))
+        .filter_map(|(a, b)| {
+            let shared: Vec<&Art> = emoji(a)
+                .filter(|art| emoji(b).any(|other| other == *art))
+                .collect();
+            (!shared.is_empty()).then_some(SetClash {
+                first: &a.id,
+                second: &b.id,
+                shared,
+            })
+        })
+        .collect()
 }
 
 /// `SplitMix64`: integer-only, so every target agrees.
@@ -511,8 +551,8 @@ pub fn builtin() -> Vec<TileSet> {
 #[cfg(test)]
 mod tests {
     use super::{
-        builtin, draw_families, overlaps, splitmix, Art, DrawError, Family, Gender, Shape, TileSet,
-        TileSetError, MIN_FAMILY_SIZE, SCHEMA_VERSION,
+        builtin, clashing_sets, draw_families, overlaps, splitmix, Art, DrawError, Family, Gender,
+        Shape, TileSet, TileSetError, MIN_FAMILY_SIZE, SCHEMA_VERSION,
     };
     use crate::language::Language;
 
@@ -981,7 +1021,7 @@ mod tests {
     fn every_built_in_emoji_family_has_at_least_nine_tiles_and_draws_cleanly() {
         let sets = builtin();
         let emoji_sets: Vec<&TileSet> = sets.iter().filter(|s| s.id != "shapes").collect();
-        assert_eq!(emoji_sets.len(), 34);
+        assert_eq!(emoji_sets.len(), 41);
         for set in &emoji_sets {
             for family in &set.families {
                 assert!(
@@ -1003,12 +1043,13 @@ mod tests {
             }
         }
         let emoji_ids: Vec<&str> = emoji_sets.iter().map(|s| s.id.as_str()).collect();
-        for categories in crate::params::MIN_CATEGORIES..=crate::grid::MAX_DIMENSION {
+        let most = u8::try_from(super::largest_board(&sets, &emoji_ids)).expect("small");
+        for categories in crate::params::MIN_CATEGORIES..=most {
             for key in 0..20 {
                 let drawn = draw_families(&sets, &emoji_ids, categories, key).expect("enough");
                 assert_eq!(drawn.len(), usize::from(categories));
                 for fam in &drawn {
-                    for positions in crate::params::MIN_POSITIONS..=crate::grid::MAX_DIMENSION {
+                    for positions in crate::params::MIN_POSITIONS..=crate::grid::MAX_POSITIONS {
                         let subset = fam
                             .family
                             .tiles
@@ -1055,6 +1096,13 @@ mod tests {
             "technology",
             "health",
             "sea",
+            "faces",
+            "cat-faces",
+            "hands",
+            "night-out",
+            "amusement-park",
+            "office",
+            "street-signs",
         ] {
             assert!(ids.iter().any(|i| i == want), "missing {want}");
         }
@@ -1105,10 +1153,10 @@ mod tests {
             at("flag of the United States").expect("US")
                 < usize::from(crate::params::MIN_POSITIONS)
         );
-        // Three upright bands with a white middle: Italy and Mexico beside France.
+        // Three upright bands with a white middle, like France's.
+        assert!(at("flag of France").is_some());
         assert_eq!(at("flag of Italy"), None);
-        assert!(at("flag of France").expect("France") < usize::from(crate::grid::MAX_DIMENSION));
-        assert!(at("flag of Mexico").expect("Mexico") >= usize::from(crate::grid::MAX_DIMENSION));
+        assert_eq!(at("flag of Mexico"), None);
     }
 
     #[test]
@@ -1168,11 +1216,55 @@ mod tests {
 
     #[test]
     #[wasm_bindgen_test::wasm_bindgen_test]
-    fn draw_families_prunes_unreachable_branches_on_dense_overlap_graphs() {
+    fn clashing_sets_name_each_pair_and_what_it_shares() {
+        let sets = builtin();
+        let clashes = clashing_sets(&sets, &["herbivores", "shapes", "music", "ungulates"]);
+        assert_eq!(clashes.len(), 1);
+        assert_eq!(
+            (clashes[0].first, clashes[0].second),
+            ("ungulates", "herbivores")
+        );
+        let shared = ["🦌", "🐪", "🦒", "🦓"].map(|e| Art::Emoji(e.into()));
+        assert_eq!(clashes[0].shared, shared.iter().collect::<Vec<_>>());
+        assert_eq!(clashing_sets(&sets, &["music", "sports", "shapes"]), []);
+        assert_eq!(clashing_sets(&sets, &[]), []);
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn every_carnivore_is_a_mammal_and_no_land_turtle_is_in_the_sea() {
+        let sets = builtin();
+        let names = |id: &str| -> Vec<&str> {
+            let set = sets.iter().find(|s| s.id == id).expect("a built-in set");
+            set.families[0]
+                .tiles
+                .iter()
+                .map(|t| t.names.english.text.as_str())
+                .collect()
+        };
+        assert_eq!(
+            names("carnivores"),
+            [
+                "lion",
+                "tiger",
+                "wolf",
+                "leopard",
+                "seal",
+                "otter",
+                "polar bear",
+                "fox",
+                "badger"
+            ]
+        );
+        assert!(!names("sea").contains(&"turtle"));
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn groups_that_all_clash_give_one_family_each() {
         let base = builtin().remove(0).families.remove(0);
         // Build 28 families: 7 disjoint cliques of 4 mutually overlapping families
-        // (max independent set is 7). Without remaining-pool pruning, searching for
-        // 8 families explores far more nodes than with pruning.
+        // (one from each can share a board, so 7).
         let mut families = Vec::new();
         for clique in 0..7usize {
             let shared = format!("C{clique}");
@@ -1194,37 +1286,9 @@ mod tests {
             id: "dense".into(),
             families,
         };
-        let pool: Vec<super::FamilyRef<'_>> = set
-            .families
-            .iter()
-            .map(|family| super::FamilyRef {
-                set: &set.id,
-                family,
-            })
-            .collect();
-        let clash: Vec<Vec<bool>> = pool
-            .iter()
-            .map(|a| {
-                pool.iter()
-                    .map(|b| super::overlaps(a.family, b.family))
-                    .collect()
-            })
-            .collect();
-        let mut chosen = Vec::new();
-        let mut best = 0;
-        let mut budget = super::SEARCH_BUDGET;
-        assert!(!super::pick(
-            &pool,
-            &clash,
-            &mut chosen,
-            0,
-            8,
-            &mut budget,
-            &mut best
-        ));
-        assert!(
-            budget > 0,
-            "pruning should finish without exhausting SEARCH_BUDGET"
+        assert_eq!(
+            super::largest_board(std::slice::from_ref(&set), &["dense"]),
+            7
         );
         // Asking for 7 succeeds, and asking for 8 reports available = 7.
         assert!(draw_families(std::slice::from_ref(&set), &["dense"], 7, 1).is_ok());
@@ -1235,5 +1299,59 @@ mod tests {
                 available: 7,
             })
         );
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn every_set_together_fills_exactly_the_largest_board() {
+        let sets = super::builtin_sets();
+        let all = super::builtin_ids();
+        let most = super::largest_board(sets, all);
+        assert_eq!(most, usize::from(crate::grid::MAX_CATEGORIES));
+        for key in 0..20 {
+            let drawn = draw_families(sets, all, crate::grid::MAX_CATEGORIES, key).expect("fits");
+            assert_eq!(drawn.len(), most);
+            for (i, a) in drawn.iter().enumerate() {
+                assert!(drawn
+                    .iter()
+                    .skip(i + 1)
+                    .all(|b| !overlaps(a.family, b.family)));
+            }
+        }
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn the_largest_board_matches_trying_every_combination() {
+        let sets = super::builtin_sets();
+        let clashing = [
+            "animals",
+            "farm",
+            "wildlife",
+            "ungulates",
+            "herbivores",
+            "carnivores",
+            "christmas",
+            "winter",
+            "birds",
+            "breakfast",
+            "fruit",
+            "food",
+        ];
+        for key in 0..60u64 {
+            let mut state = key;
+            let on: Vec<&str> = clashing
+                .into_iter()
+                .filter(|_| splitmix(&mut state) & 1 == 1)
+                .collect();
+            let pool = super::enabled_families(sets, &on);
+            let rows = super::clash_rows(&pool);
+            let brute = (0..1u128 << pool.len())
+                .filter(|&pick| super::ones(pick).all(|i| rows[i] & pick == 0))
+                .map(u128::count_ones)
+                .max();
+            let most = u32::try_from(super::largest_board(sets, &on)).ok();
+            assert_eq!(most, brute, "{on:?}");
+        }
     }
 }
