@@ -7,7 +7,7 @@
 #   --fast          Format, native clippy, rustdoc, machete, native tests, doctests (default)
 #   --ci            Full CI Rust check suite without short-circuiting
 #   --wasm          Wasm32 clippy and wasm-bindgen tests
-#   --site          Build site, check size budget, run Playwright E2E and visual tests
+#   --site          Build site, check size budget, run Playwright E2E, visual, and Lighthouse tests
 #   --all           prek (if installed), --ci, cargo deny, and --site
 # Options:
 #   --out-dir DIR   Directory for raw step logs and exit codes (default: ci-out/check)
@@ -23,7 +23,7 @@ Modes:
   --fast          Format, native clippy, rustdoc, machete, native tests, doctests (default)
   --ci            Full CI Rust check suite without short-circuiting
   --wasm          Wasm32 clippy and wasm-bindgen tests
-  --site          Build site, check size budget, run Playwright E2E and visual tests
+  --site          Build site, check size budget, run Playwright E2E, visual, and Lighthouse tests
   --all           prek (if installed), --ci, cargo deny, and --site
 
 Options:
@@ -295,8 +295,8 @@ run_site_suite() {
   if [ "${failed}" -eq 0 ]; then
     log_msg "==> [site] ./scripts/size-report.sh result size-budget.txt"
     ./scripts/size-report.sh result size-budget.txt >&"${cmd_out_fd}" || failed=1
-    log_msg "==> [site] (cd e2e && npm test && npm run visual)"
-    (cd e2e && npm test && npm run visual) >&"${cmd_out_fd}" || failed=1
+    log_msg "==> [site] (cd e2e && npm test && npm run visual && npm run lighthouse)"
+    (cd e2e && npm test && npm run visual && npm run lighthouse) >&"${cmd_out_fd}" || failed=1
   fi
 }
 

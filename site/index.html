@@ -8,13 +8,19 @@
       content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'self'"
     />
     <meta name="referrer" content="no-referrer" />
+    <meta
+      name="description"
+      content="Play deduction logic puzzles (Einstein's Puzzle) from clues, offline and with no tracking."
+    />
     <meta name="theme-color" content="#f4f5f9" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#12141c" media="(prefers-color-scheme: dark)" />
     <title>Zebra Puzzle</title>
     <link rel="icon" href="favicon.svg" type="image/svg+xml" />
     <link rel="manifest" href="manifest.webmanifest" />
-    <link rel="stylesheet" href="style.css" />
-    <script src="start.js"></script>
+    <link rel="stylesheet" href="__STYLE_CSS__" />
+    <link rel="modulepreload" href="__ZEBRA_WEB_JS__" />
+    <link rel="preload" href="__ZEBRA_WEB_WASM__" as="fetch" crossorigin />
+    <script src="__START_JS__"></script>
   </head>
   <body>
     <p id="boot-loading" class="boot-status" role="status">Loading Zebra Puzzle…</p>

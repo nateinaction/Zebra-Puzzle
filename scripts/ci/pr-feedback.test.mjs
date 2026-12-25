@@ -275,3 +275,85 @@ test('renderComment and buildCompactDigest include warnings, slowest specs, and 
   assert.equal(digest.e2e.slowestSpecs[0].title, 'slow accessibility audit');
   assert.deepEqual(digest.e2e.failures[0].consoleWarnings, ['zebra_web::session: unexpected warning']);
 });
+
+test('renderComment and buildCompactDigest render passing and failing Lighthouse reports', () => {
+  const baseUnified = {
+    repo: 'nateinaction/Zebra-Puzzle',
+    runId: '99999',
+    sha: '1234567890abcdef',
+    jobs: { site: 'success' },
+    check: null,
+    e2e: null,
+    visual: null,
+    size: null,
+    hooks: null,
+    deny: null,
+    fuzz: null,
+    reproducible: null,
+    mutants: null,
+    conformanceNote: null,
+  };
+
+  const passing = {
+    ...baseUnified,
+    lighthouse: {
+      ok: true,
+      formFactor: 'mobile',
+      runs: 3,
+      categories: { performance: 94, accessibility: 100, 'best-practices': 100, seo: 100 },
+      metrics: { fcpMs: 911, lcpMs: 3154, tbtMs: 0, cls: 0, speedIndexMs: 911 },
+      gates: {
+        categories: { performance: 90, accessibility: 100, 'best-practices': 100, seo: 100 },
+        metrics: { tbtMs: 100, cls: 0.01 },
+      },
+      failures: [],
+      notableAudits: [{ id: 'largest-contentful-paint', title: 'Largest Contentful Paint', score: 74, displayValue: '3.2 s' }],
+      reproCommand: 'cd e2e && npm run lighthouse',
+    },
+  };
+  const passMd = renderComment(passing, {});
+  assert.match(passMd, /### Lighthouse \(mobile, median of 3 runs\): pass/);
+  assert.match(passMd, /\| Performance \| 94 \| >= 90 \| pass \|/);
+  assert.match(passMd, /\| SEO \| 100 \| >= 100 \| pass \|/);
+  assert.match(passMd, /Core Web Vitals: FCP \*\*911ms\*\*, LCP \*\*3\.2s\*\*, TBT \*\*0ms\*\* \(<= 100ms\), CLS \*\*0\*\* \(<= 0\.01\), Speed Index \*\*911ms\*\*/);
+  assert.equal(passMd.includes('Gate failures:'), false);
+  assert.equal(passMd.includes('\u2014'), false);
+
+  const passDigest = JSON.parse(buildCompactDigest(passing));
+  assert.equal(passDigest.lighthouse.ok, true);
+  assert.equal(passDigest.lighthouse.categories.performance, 94);
+  assert.equal(passDigest.lighthouse.metrics.lcpMs, 3154);
+
+  const failing = {
+    ...baseUnified,
+    jobs: { site: 'failure' },
+    lighthouse: {
+      ok: false,
+      formFactor: 'mobile',
+      runs: 3,
+      categories: { performance: 82, accessibility: 100, 'best-practices': 100, seo: 90 },
+      metrics: { fcpMs: 1200, lcpMs: 4100, tbtMs: 180, cls: 0, speedIndexMs: 1800 },
+      gates: {
+        categories: { performance: 90, accessibility: 100, 'best-practices': 100, seo: 100 },
+        metrics: { tbtMs: 100, cls: 0.01 },
+      },
+      failures: [
+        { kind: 'category', id: 'performance', actual: 82, threshold: 90, message: 'performance score 82 < 90' },
+        { kind: 'category', id: 'seo', actual: 90, threshold: 100, message: 'seo score 90 < 100' },
+        { kind: 'metric', id: 'tbtMs', actual: 180, threshold: 100, message: 'TBT 180ms > 100ms' },
+      ],
+      notableAudits: [
+        { id: 'meta-description', title: 'Document does not have a meta description', score: 0, displayValue: null },
+      ],
+      reproCommand: 'cd e2e && npm run lighthouse',
+    },
+  };
+  const failMd = renderComment(failing, {});
+  assert.match(failMd, /### Lighthouse \(mobile, median of 3 runs\): \*\*FAIL\*\*/);
+  assert.match(failMd, /\| Performance \| 82 \| >= 90 \| \*\*FAIL\*\* \|/);
+  assert.match(failMd, /\| SEO \| 90 \| >= 100 \| \*\*FAIL\*\* \|/);
+  assert.match(failMd, /Repro: `cd e2e && npm run lighthouse`/);
+  assert.match(failMd, /- performance score 82 < 90/);
+  assert.match(failMd, /- `meta-description`: Document does not have a meta description \[0\]/);
+  assert.equal(failMd.includes('\u2014'), false);
+});

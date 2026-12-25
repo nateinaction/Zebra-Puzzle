@@ -43,10 +43,11 @@
     console.warn('zebra: could not read saved theme:', error?.name ?? 'Error');
   }
 
-  const base = document.currentScript ? document.currentScript.src : document.baseURI;
-  const moduleUrl = new URL('./zebra-web.js', base).href;
-  const wasmUrl = new URL('./zebra-web_bg.wasm', base).href;
-  const swUrl = new URL('./sw.js', base).href;
+  const scriptUrl = document.currentScript ? document.currentScript.src : document.baseURI;
+  const siteRoot = document.currentScript ? new URL('../', scriptUrl).href : document.baseURI;
+  const moduleUrl = new URL('./__ZEBRA_WEB_JS__', siteRoot).href;
+  const wasmUrl = new URL('./__ZEBRA_WEB_WASM__', siteRoot).href;
+  const swUrl = new URL('./sw.js', siteRoot).href;
 
   const moduleReady = import(moduleUrl).then((mod) => {
     perfMark('zebra:module-ready');

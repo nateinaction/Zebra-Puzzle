@@ -305,3 +305,33 @@ test('scripts/size-report.sh produces deltas, handles missing baseline, and enfo
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('scripts/size-report.sh resolves content-hashed assets under assets/ using logical budget names', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zebra-size-hashed-'));
+  try {
+    const siteDir = path.join(tmpDir, 'site');
+    const assetsDir = path.join(siteDir, 'assets');
+    fs.mkdirSync(assetsDir, { recursive: true });
+    fs.writeFileSync(path.join(assetsDir, 'zebra-web_bg.0123456789ab.wasm'), Buffer.alloc(4096, 65));
+    fs.writeFileSync(path.join(assetsDir, 'zebra-web.fedcba987654.js'), 'console.log("hello");\n');
+    fs.writeFileSync(path.join(assetsDir, 'style.aabbccddeeff.css'), 'body { margin: 0; }\n');
+
+    const budgetPath = path.join(tmpDir, 'size-budget.txt');
+    fs.writeFileSync(budgetPath, 'zebra-web_bg.wasm 5000\nzebra-web.js 5000\nstyle.css 5000\n');
+
+    const jsonOut = path.join(tmpDir, 'out', 'size-report.json');
+    execFileSync(sizeReportScript, [siteDir, budgetPath], {
+      env: { ...process.env, SIZE_JSON_OUT: jsonOut, BASELINE_SIZE_JSON: '' },
+      encoding: 'utf8',
+    });
+    const report = JSON.parse(fs.readFileSync(jsonOut, 'utf8'));
+    assert.equal(report.ok, true);
+    assert.deepEqual(
+      report.files.map((f) => f.file),
+      ['zebra-web_bg.wasm', 'zebra-web.js', 'style.css'],
+    );
+    assert.equal(report.files[0].raw, 4096);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
