@@ -746,9 +746,12 @@ mod tests {
         assert!(!step.forced.is_empty());
 
         // Invalid clue index or duplicate move is rejected on hydrate.
-        assert!(WebSession::hydrate(start.clone(), clue_count, "K255").is_none());
+        assert!(WebSession::hydrate(start.clone(), clue_count, "K255;").is_none());
         let (_, steps) = crate::storage::decode_moves_payload(&encoded);
-        let first_hide = steps.get(4..8).expect("4-char hide step after K000");
+        let first_hide = steps
+            .split_inclusive(';')
+            .nth(1)
+            .expect("hide step after K0;");
         assert!(first_hide.starts_with('H'));
         let dup = format!("{first_hide}{first_hide}");
         assert!(WebSession::hydrate(start, clue_count, &dup).is_none());

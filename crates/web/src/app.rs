@@ -12,7 +12,7 @@ use zebra_core::generate::{generate, GenerateError};
 use zebra_core::grid::Tile;
 use zebra_core::params::Params;
 use zebra_core::play::{Action, Outcome, Play, Status};
-use zebra_core::tiles::{builtin_sets, draw_families, Family, Name};
+use zebra_core::tiles::{builtin_sets, draw_families_for_board, Family, Name};
 use zebra_data::{time_key, ClueView, PlayerData};
 use zebra_text::Arg;
 
@@ -63,6 +63,17 @@ fn setup(i18n: I18n, enabled: &[String]) -> Result<Setup, String> {
         config.seed,
     )
     .map_err(|e| format!("{e:?}"))?;
+    let key = family_key(&config.seed);
+    let sets = builtin_sets();
+    let ids: Vec<&str> = enabled.iter().map(String::as_str).collect();
+    let families = draw_families_for_board(sets, &ids, config.categories, config.positions, key)
+        .map_err(|e| {
+            let (id, args) = SetupError::Tiles(e).message(config.categories, config.positions);
+            i18n.say(id, &args)
+        })?
+        .into_iter()
+        .map(|f| f.family.clone())
+        .collect();
     let puzzle =
         crate::perf::measure_scope("zebra:generate", || generate(&params)).map_err(|e| {
             // The settings, not the seed or anything the player chose.
@@ -77,17 +88,6 @@ fn setup(i18n: I18n, enabled: &[String]) -> Result<Setup, String> {
             }
             format!("{e:?}")
         })?;
-    let key = family_key(&config.seed);
-    let sets = builtin_sets();
-    let ids: Vec<&str> = enabled.iter().map(String::as_str).collect();
-    let families = draw_families(sets, &ids, config.categories, key)
-        .map_err(|e| {
-            let (id, args) = SetupError::Tiles(e).message(config.categories, config.positions);
-            i18n.say(id, &args)
-        })?
-        .into_iter()
-        .map(|f| f.family.clone())
-        .collect();
     Ok(Setup {
         play: Play::new(puzzle, config.failure),
         config,
@@ -179,6 +179,11 @@ pub fn App() -> impl IntoView {
         .as_ref()
         .and_then(|res| res.as_ref().ok())
         .map(|s| diagnostic_board(&s.config));
+    let initial_categories = initial_board
+        .as_ref()
+        .map(|b| b.categories.to_string())
+        .or_else(|| storage::load_setup().map(|s| s.categories))
+        .unwrap_or_else(|| "4".to_string());
     let active_board = RwSignal::new(initial_board);
     let page = RwSignal::new(initial_page);
     let pending = StoredValue::new(initial_pending);
@@ -188,12 +193,13 @@ pub fn App() -> impl IntoView {
         next_gen.set_value(n);
         n
     };
-    let categories = RwSignal::new(String::new());
+    let categories = RwSignal::new(initial_categories);
     let on_settings = Callback::new(move |()| {
         screen.set(Screen::Settings);
         crate::dom::focus_soon(dom_ids::TILE_SETS_ALL.to_string());
     });
     let on_start = Callback::new(move |planned: Planned| {
+        categories.set(planned.config.categories.to_string());
         active_board.set(Some(diagnostic_board(&planned.config)));
         let setup = Setup {
             play: Play::new(planned.puzzle, planned.config.failure),
@@ -227,6 +233,7 @@ pub fn App() -> impl IntoView {
         }
     });
     let on_restart = Callback::new(move |fresh: Setup| {
+        categories.set(fresh.config.categories.to_string());
         active_board.set(Some(diagnostic_board(&fresh.config)));
         pending.set_value(Some(Ok(fresh)));
         screen.set(Screen::Play);

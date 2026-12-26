@@ -200,7 +200,6 @@ pub fn format_params_error(error: ParamsError) -> String {
         ParamsError::Board(BoardError::NoPositions) => {
             "board must have at least one position".into()
         }
-        ParamsError::Board(BoardError::TooManyCategories) => "too many categories for board".into(),
         ParamsError::Board(BoardError::TooManyPositions) => "too many positions for board".into(),
         ParamsError::TooFewCategories => "board needs at least 3 categories".into(),
         ParamsError::TooFewPositions => "board needs at least 4 positions".into(),

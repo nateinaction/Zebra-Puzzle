@@ -59,7 +59,7 @@ button { border-radius: 8px; }
 /* The category name is for screen readers only; the tiles show the category. */
 .rowhead { position: absolute; top: 0; left: 0; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus, .note button:focus, .popover button:focus, .page select:focus, .page textarea:focus, #feedback-button:focus, #feedback-notes:focus, #feedback-diag-toggle:focus, #feedback-diag-preview:focus, #feedback-diag-copy:focus, .toast-new:focus, .status-actions button:focus, .dock-show-all:focus, .dock-clear-highlight:focus { outline: 3px solid var(--focus); outline-offset: 1px; }
+a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus, .note button:focus, .popover button:focus, .page select:focus, .page textarea:focus, #feedback-button:focus, #feedback-notes:focus, #feedback-diag-toggle:focus, #feedback-diag-preview:focus, #feedback-diag-copy:focus, #setup-shortage:focus, .toast-new:focus, .status-actions button:focus, .dock-show-all:focus, .dock-clear-highlight:focus { outline: 3px solid var(--focus); outline-offset: 1px; }
 .cell:focus, .cand:focus, #menu-button:focus, .menu button:focus { outline: 3px solid var(--focus); outline-offset: -3px; }
 .clue .clue-btn:focus { outline: 3px solid var(--focus); outline-offset: 2px; }
 
@@ -95,20 +95,16 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
 .board-scroll::after { right: 0; background: linear-gradient(to left, var(--bg), transparent); }
 .board-scroll[data-scroll-left="true"]::before, .board-scroll[data-scroll-right="true"]::after { display: block; }
 .board-wrap { position: relative; max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; }
-.board-stage { display: flex; width: 100%; margin: 8px 0; --row-min: calc(var(--bcols, 3) * var(--cand, 2.25rem) + (var(--bcols, 3) - 1) * 2px + 4px); }
+.board-stage { display: flex; width: 100%; margin: 8px 0; --cand: 1.75rem; --row-min: calc(var(--bcols, 3) * var(--cand) + (var(--bcols, 3) - 1) * 2px + 4px); }
 .board-indices { display: flex; color: var(--muted); font-size: 0.75rem; font-weight: 600; font-variant-numeric: tabular-nums; user-select: none; }
 .pos-index { display: flex; align-items: center; justify-content: center; }
 .board { display: flex; width: 100%; margin: 0; }
+/* Larger touch targets on small boards; 8+ positions inherit the 1.75rem compact floor.
+   `--bcats`, `--bcols`, and `--brows` are set dynamically on `.board-stage` via CSSOM. */
 .board-stage[data-n="3"], .board-stage[data-n="4"], .board[data-n="3"], .board[data-n="4"] { --cand: 2.75rem; }
 .board-stage[data-n="5"], .board[data-n="5"] { --cand: 2.5rem; }
 .board-stage[data-n="6"], .board[data-n="6"] { --cand: 2.25rem; }
 .board-stage[data-n="7"], .board[data-n="7"] { --cand: 2rem; }
-.board-stage[data-n="8"], .board[data-n="8"], .board-stage[data-n="9"], .board[data-n="9"] { --cand: 1.75rem; }
-.board-stage[data-cols="1"], .board[data-cols="1"] { --bcols: 1; } .board-stage[data-cols="2"], .board[data-cols="2"] { --bcols: 2; } .board-stage[data-cols="3"], .board[data-cols="3"] { --bcols: 3; }
-.board-stage[data-rows="1"], .board[data-rows="1"] { --brows: 1; } .board-stage[data-rows="2"], .board[data-rows="2"] { --brows: 2; } .board-stage[data-rows="3"], .board[data-rows="3"] { --brows: 3; }
-.board-stage[data-cats="3"] { --bcats: 3; } .board-stage[data-cats="4"] { --bcats: 4; } .board-stage[data-cats="5"] { --bcats: 5; } .board-stage[data-cats="6"] { --bcats: 6; } .board-stage[data-cats="7"] { --bcats: 7; } .board-stage[data-cats="8"] { --bcats: 8; }
-.board-stage[data-cats="9"] { --bcats: 9; } .board-stage[data-cats="10"] { --bcats: 10; } .board-stage[data-cats="11"] { --bcats: 11; } .board-stage[data-cats="12"] { --bcats: 12; } .board-stage[data-cats="13"] { --bcats: 13; } .board-stage[data-cats="14"] { --bcats: 14; } .board-stage[data-cats="15"] { --bcats: 15; } .board-stage[data-cats="16"] { --bcats: 16; }
-.board-stage[data-cats="17"] { --bcats: 17; } .board-stage[data-cats="18"] { --bcats: 18; } .board-stage[data-cats="19"] { --bcats: 19; } .board-stage[data-cats="20"] { --bcats: 20; } .board-stage[data-cats="21"] { --bcats: 21; } .board-stage[data-cats="22"] { --bcats: 22; } .board-stage[data-cats="23"] { --bcats: 23; } .board-stage[data-cats="24"] { --bcats: 24; } .board-stage[data-cats="25"] { --bcats: 25; } .board-stage[data-cats="26"] { --bcats: 26; } .board-stage[data-cats="27"] { --bcats: 27; } .board-stage[data-cats="28"] { --bcats: 28; } .board-stage[data-cats="29"] { --bcats: 29; } .board-stage[data-cats="30"] { --bcats: 30; } .board-stage[data-cats="31"] { --bcats: 31; } .board-stage[data-cats="32"] { --bcats: 32; } .board-stage[data-cats="33"] { --bcats: 33; } .board-stage[data-cats="34"] { --bcats: 34; } .board-stage[data-cats="35"] { --bcats: 35; } .board-stage[data-cats="36"] { --bcats: 36; } .board-stage[data-cats="37"] { --bcats: 37; } .board-stage[data-cats="38"] { --bcats: 38; } .board-stage[data-cats="39"] { --bcats: 39; } .board-stage[data-cats="40"] { --bcats: 40; } .board-stage[data-cats="41"] { --bcats: 41; }
 
 .row { display: flex; align-items: stretch; gap: 0; }
 .row:has(.cell:hover, .cell:focus-within) .cell:not(:focus) { outline: 2px solid var(--acc); outline-offset: -2px; }
@@ -125,9 +121,8 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
 .answer { container-type: inline-size; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; font-size: 0.75rem; }
 .answer .emoji { font-size: clamp(1.2rem, 50cqi, 3.2rem); line-height: 1; }
 
-/* Candidate columns by count (no inline styles, so a strict CSP can forbid them). */
-.candidates { display: grid; grid-template-columns: repeat(var(--cols, 3), 1fr); grid-auto-rows: 1fr; gap: 2px; width: 100%; height: 100%; }
-.candidates[data-cols="1"] { --cols: 1; } .candidates[data-cols="2"] { --cols: 2; } .candidates[data-cols="3"] { --cols: 3; }
+/* Candidate columns inherit `--bcols` from `.board-stage`. */
+.candidates { display: grid; grid-template-columns: repeat(var(--bcols, 3), 1fr); grid-auto-rows: 1fr; gap: 2px; width: 100%; height: 100%; }
 
 .cand { container-type: inline-size; font: inherit; width: 100%; height: auto; min-width: 0; min-height: 0; aspect-ratio: 1; display: flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: 0; background: var(--box); color: var(--fg); cursor: pointer; }
 .cand .emoji { font-size: clamp(0.75rem, 56cqi, 2.2rem); line-height: 1; }
@@ -357,12 +352,11 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
   .board-wrap { scroll-padding-left: 1.1rem; }
   /* As wide as its columns, or the numbers would scroll away past the first screenful.
      Worked out here, not `max-content`, under which Chrome gives the tiles no size. */
-  .board-stage { width: max(min(100%, var(--bcats, 4) * 10rem + 1.1rem), var(--bcats, 4) * var(--row-min) + 1.1rem); max-width: none; margin: 4px auto; }
+  .board-stage { --cand: 2.125rem; width: max(min(100%, var(--bcats, 4) * 10rem + 1.1rem), var(--bcats, 4) * var(--row-min) + 1.1rem); max-width: none; margin: 4px auto; }
   .board-indices { position: sticky; left: 0; z-index: 3; flex-basis: 1.1rem; padding: 0; background: var(--bg); }
   .board-scroll::before { left: 1.1rem; }
   .board-stage[data-n="6"], .board[data-n="6"] { --cand: 2.5rem; }
   .board-stage[data-n="7"], .board[data-n="7"] { --cand: 2.25rem; }
-  .board-stage[data-n="8"], .board[data-n="8"], .board-stage[data-n="9"], .board[data-n="9"] { --cand: 2.125rem; }
   /* An emoji can be a quarter wider than its font size, so this is as big as fits. */
   .cand .emoji { font-size: clamp(0.75rem, 76cqi, 3rem); }
   .cand .shape { width: 78%; height: 78%; }
@@ -523,7 +517,7 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
     .cell[data-band="col"] { --d: to right; }
     .cell[data-band="col-rev"] { --d: to left; }
   }
-  .page button:not(:disabled, [aria-pressed="true"]):hover, .page .button:hover, .ts-card:hover, .note button:hover, .menu button:hover, .dock-bar button:hover:not(:disabled), .dock-turn:hover, #menu-button:hover, #feedback-button:hover, .status-actions button:hover { box-shadow: inset 0 0 0 99px color-mix(in srgb, var(--fg) 8%, transparent); }
+  .page button:not(:disabled, [aria-disabled="true"], [aria-pressed="true"]):hover, .page .button:hover, .ts-card:hover, .note button:hover, .menu button:hover, .dock-bar button:hover:not(:disabled), .dock-turn:hover, #menu-button:hover, #feedback-button:hover, .status-actions button:hover { box-shadow: inset 0 0 0 99px color-mix(in srgb, var(--fg) 8%, transparent); }
 }
 
 /* ---------------------------------------------------------------------------
@@ -627,6 +621,7 @@ fieldset p { margin: 0 0 8px; }
 .option .help:last-child { margin-bottom: 0; }
 .option input { width: 1.25rem; height: 1.25rem; margin: 2px 10px 0 0; }
 .page .primary { font: inherit; font-size: 1.1rem; font-weight: 700; width: 100%; min-height: 3.5rem; background: var(--acc); color: var(--bg); border: 0; border-radius: 14px; box-shadow: var(--shadow); cursor: pointer; }
+.page .primary[aria-disabled="true"] { opacity: 0.6; cursor: default; }
 button.help { font: inherit; font-weight: 700; width: 2rem; height: 2rem; min-width: 2rem; margin-left: 6px; padding: 0; border-radius: 50%; background: var(--cell); color: var(--acc); border: 1px solid var(--line); cursor: pointer; vertical-align: middle; }
 form legend:has(button.help) { margin: -8px 0 4px; }
 form button.help { width: 2.5rem; height: 2.5rem; min-width: 2.5rem; }

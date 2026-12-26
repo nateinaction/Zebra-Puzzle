@@ -2,14 +2,13 @@
 //! shortcuts, and turning the form into an address or a readable error.
 
 use zebra_core::generate::{generate, GenerateError};
-use zebra_core::grid::BoardError;
-use zebra_core::grid::{MAX_CATEGORIES, MAX_POSITIONS};
+use zebra_core::grid::{BoardError, MAX_POSITIONS};
 use zebra_core::params::{
     recommended_open_cap, Params, ParamsError, GENERATOR_VERSION, MIN_CATEGORIES, MIN_POSITIONS,
 };
 use zebra_core::play::Failure;
 use zebra_core::puzzle::Puzzle;
-use zebra_core::tiles::{builtin_sets, draw_families, DrawError, Family};
+use zebra_core::tiles::{builtin_sets, draw_families_for_board, DrawError, Family};
 use zebra_text::Arg;
 
 use crate::config::{seed_hex, Config};
@@ -106,7 +105,7 @@ impl SetupError {
             Self::Params(ParamsError::Board(_)) => (
                 "setup-error-too-large",
                 vec![
-                    ("categories", Arg::from(MAX_CATEGORIES)),
+                    ("categories", Arg::from(u8::MAX)),
                     ("positions", Arg::from(MAX_POSITIONS)),
                 ],
             ),
@@ -155,6 +154,22 @@ pub(crate) fn family_key(seed: &[u8; 32]) -> u64 {
         .fold(0u64, |acc, &b| (acc << 8) | u64::from(b))
 }
 
+/// Parses and validates the raw size and open-clue inputs before starting
+/// puzzle generation.
+///
+/// # Errors
+/// Returns [`SetupError::NotANumber`] or [`SetupError::Params`] for invalid
+/// form values.
+pub fn validate_inputs(
+    categories: &str,
+    positions: &str,
+    open: &str,
+    seed: [u8; 32],
+) -> Result<Params, SetupError> {
+    let (c, p, o) = (number(categories)?, number(positions)?, number(open)?);
+    Params::new(c, p, o, seed).map_err(SetupError::Params)
+}
+
 /// Validates the form, draws tile families, generates the puzzle once, and
 /// returns everything needed to start playing without regenerating on reload.
 ///
@@ -170,10 +185,14 @@ pub fn build(
     enabled: &[String],
     seed: [u8; 32],
 ) -> Result<Planned, SetupError> {
-    let (c, p, o) = (number(categories)?, number(positions)?, number(open)?);
-    let params = Params::new(c, p, o, seed).map_err(SetupError::Params)?;
+    let params = validate_inputs(categories, positions, open, seed)?;
+    let (c, p, o) = (
+        params.board().categories(),
+        params.board().positions(),
+        params.open_clues(),
+    );
     let ids: Vec<&str> = enabled.iter().map(String::as_str).collect();
-    let families = draw_families(builtin_sets(), &ids, c, family_key(&seed))
+    let families = draw_families_for_board(builtin_sets(), &ids, c, p, family_key(&seed))
         .map_err(SetupError::Tiles)?
         .into_iter()
         .map(|f| f.family.clone())
@@ -316,7 +335,11 @@ mod tests {
         assert_eq!(too_many.message(3, 4).1, vec![("max", Arg::from(4_u8))]);
         let none = plan("3", "4", "12", Failure::Quiet, &both(), [1; 32]).expect_err("no puzzle");
         assert_eq!(none.message(3, 4).0, "setup-error-no-puzzle");
-        let large = plan("42", "4", "0", Failure::Quiet, &both(), [1; 32]).expect_err("large");
-        assert_eq!(large.message(42, 4).0, "setup-error-too-large");
+        let too_many_cats =
+            plan("42", "4", "0", Failure::Quiet, &both(), [1; 32]).expect_err("shortage");
+        assert_eq!(too_many_cats.message(42, 4).0, "setup-error-tiles");
+        let too_many_pos =
+            plan("4", "17", "0", Failure::Quiet, &both(), [1; 32]).expect_err("large");
+        assert_eq!(too_many_pos.message(4, 17).0, "setup-error-too-large");
     }
 }

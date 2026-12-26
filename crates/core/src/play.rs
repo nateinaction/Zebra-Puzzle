@@ -6,7 +6,7 @@
 
 use crate::clue::Clue;
 use crate::deduce::{filter_clue, narrow, Candidates};
-use crate::grid::{Board, Tile, MAX_CATEGORIES, MAX_POSITIONS};
+use crate::grid::{Board, Tile};
 use crate::puzzle::Puzzle;
 
 /// How the game answers a wrong move. Fixed when the puzzle starts.
@@ -130,10 +130,6 @@ pub enum Outcome {
     },
 }
 
-/// The largest board, as array lengths.
-const MAX_CATS: usize = MAX_CATEGORIES as usize;
-const MAX_POS: usize = MAX_POSITIONS as usize;
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 struct CellState {
     hidden: u16,
@@ -146,7 +142,8 @@ struct CellState {
 pub struct Play {
     puzzle: Puzzle,
     failure: Failure,
-    cells: [[CellState; MAX_POS]; MAX_CATS],
+    /// Flat row-major board cells (`category * positions + position`).
+    cells: Vec<CellState>,
     status: Status,
 }
 
@@ -188,7 +185,7 @@ fn find_relational_conflict(base: &Candidates, clues: &[Clue]) -> Option<usize> 
         if matches!(clue, Clue::Open { .. }) {
             continue;
         }
-        let mut trial = *base;
+        let mut trial = base.clone();
         if filter_clue(&mut trial, clue)
             && (trial.is_contradiction() || narrow(trial, &[clue]).is_contradiction())
         {
@@ -196,7 +193,7 @@ fn find_relational_conflict(base: &Candidates, clues: &[Clue]) -> Option<usize> 
         }
     }
     let mut prefix = Vec::with_capacity(clues.len());
-    let mut state = *base;
+    let mut state = base.clone();
     for (index, &clue) in clues.iter().enumerate() {
         if matches!(clue, Clue::Open { .. }) {
             continue;
@@ -222,7 +219,7 @@ fn find_any_conflict(base: &Candidates, clues: &[Clue]) -> Option<usize> {
     if base.is_contradiction() {
         return None;
     }
-    let mut state = *base;
+    let mut state = base.clone();
     for (index, &clue) in clues.iter().enumerate() {
         if !filter_clue(&mut state, clue) {
             continue;
@@ -246,14 +243,15 @@ impl Play {
     #[must_use]
     pub fn new(puzzle: Puzzle, failure: Failure) -> Self {
         let board = puzzle.board();
-        let mut cells = [[CellState::default(); MAX_POS]; MAX_CATS];
+        let cats = usize::from(board.categories());
+        let pos = usize::from(board.positions());
+        let mut cells = vec![CellState::default(); cats * pos];
         let mut given_count = 0usize;
         for clue in puzzle.clues() {
             if let Clue::Open { tile, position } = *clue {
                 if tile.category < board.categories() && position < board.positions() {
-                    let slot = cells
-                        .get_mut(usize::from(tile.category))
-                        .and_then(|row| row.get_mut(usize::from(position)));
+                    let slot =
+                        cells.get_mut(usize::from(tile.category) * pos + usize::from(position));
                     if let Some(cell) = slot {
                         if !cell.given {
                             given_count += 1;
@@ -273,7 +271,7 @@ impl Play {
             cells,
             status: Status::InProgress,
         };
-        if given_count == usize::from(board.categories()) * usize::from(board.positions()) {
+        if given_count == cats * pos {
             let _ = play.settle(board);
         }
         play
@@ -326,10 +324,7 @@ impl Play {
         let cats = usize::from(board.categories());
         let pos = usize::from(board.positions());
         let all = board.all_positions();
-        for (c, full_row) in self.cells.iter().take(cats).enumerate() {
-            let Some(row) = full_row.get(..pos) else {
-                continue;
-            };
+        for (c, row) in self.cells.chunks_exact(pos).take(cats).enumerate() {
             let category = u8::try_from(c).unwrap_or(u8::MAX);
             let available = all & !row_answered_mask(row);
             for (p, cell) in row.iter().enumerate() {
@@ -356,10 +351,7 @@ impl Play {
         let board = self.puzzle.board();
         let cats = usize::from(board.categories());
         let pos = usize::from(board.positions());
-        for (c, full_row) in self.cells.iter().take(cats).enumerate() {
-            let Some(row) = full_row.get(..pos) else {
-                continue;
-            };
+        for (c, row) in self.cells.chunks_exact(pos).take(cats).enumerate() {
             let available = all & !row_answered_mask(row);
             let mut once = 0u16;
             let mut twice = 0u16;
@@ -399,9 +391,8 @@ impl Play {
         if category >= usize::from(board.categories()) {
             return None;
         }
-        self.cells
-            .get(category)?
-            .get(..usize::from(board.positions()))
+        let pos = usize::from(board.positions());
+        self.cells.get(category * pos..(category + 1) * pos)
     }
 
     fn state(&self, id: CellId) -> Option<&CellState> {
@@ -409,9 +400,9 @@ impl Play {
         if id.category >= board.categories() || id.position >= board.positions() {
             return None;
         }
+        let pos = usize::from(board.positions());
         self.cells
-            .get(usize::from(id.category))?
-            .get(usize::from(id.position))
+            .get(usize::from(id.category) * pos + usize::from(id.position))
     }
 
     fn state_mut(&mut self, id: CellId) -> Option<&mut CellState> {
@@ -419,9 +410,9 @@ impl Play {
         if id.category >= board.categories() || id.position >= board.positions() {
             return None;
         }
+        let pos = usize::from(board.positions());
         self.cells
-            .get_mut(usize::from(id.category))?
-            .get_mut(usize::from(id.position))
+            .get_mut(usize::from(id.category) * pos + usize::from(id.position))
     }
 
     fn in_range(&self, id: CellId, tile: Option<u8>) -> bool {
@@ -517,10 +508,7 @@ impl Play {
         let cats = usize::from(board.categories());
         let pos = usize::from(board.positions());
         let all = board.all_positions();
-        self.cells.iter().take(cats).any(|full_row| {
-            let Some(row) = full_row.get(..pos) else {
-                return false;
-            };
+        self.cells.chunks_exact(pos).take(cats).any(|row| {
             let available = all & !row_answered_mask(row);
             let mut covered = 0u16;
             for cell in row {
@@ -567,26 +555,16 @@ impl Play {
     fn settle(&mut self, board: Board) -> Outcome {
         let cats = usize::from(board.categories());
         let pos = usize::from(board.positions());
-        for c in 0..cats {
-            let Some(row) = self.cells.get(c) else {
-                break;
-            };
-            for p in 0..pos {
-                if row.get(p).is_none_or(|cell| cell.answer.is_none()) {
-                    return Outcome::Applied;
-                }
-            }
+        if self.cells.iter().any(|cell| cell.answer.is_none()) {
+            return Outcome::Applied;
         }
         // Check that every row is a permutation of `0..positions` and record each
         // tile's position for O(1) clue evaluation.
-        let mut pos_of = [[u8::MAX; MAX_POS]; MAX_CATS];
-        for c in 0..cats {
-            let Some(row) = self.cells.get(c) else {
-                break;
-            };
+        let mut pos_of = vec![u8::MAX; cats * pos];
+        for (c, row) in self.cells.chunks_exact(pos).take(cats).enumerate() {
             let mut seen = 0u16;
-            for p in 0..pos {
-                let Some(tile) = row.get(p).and_then(|cell| cell.answer) else {
+            for (p, cell) in row.iter().enumerate() {
+                let Some(tile) = cell.answer else {
                     return Outcome::Applied;
                 };
                 if tile >= board.positions() {
@@ -599,15 +577,13 @@ impl Play {
                     return Outcome::Lost { broken: None };
                 }
                 seen |= bit;
-                if let Some(slot) = pos_of.get_mut(c).and_then(|r| r.get_mut(usize::from(tile))) {
+                if let Some(slot) = pos_of.get_mut(c * pos + usize::from(tile)) {
                     *slot = u8::try_from(p).unwrap_or(u8::MAX);
                 }
             }
         }
         let place = |tile: Tile| {
-            let p = *pos_of
-                .get(usize::from(tile.category))?
-                .get(usize::from(tile.index))?;
+            let p = *pos_of.get(usize::from(tile.category) * pos + usize::from(tile.index))?;
             (p < board.positions()).then_some(p)
         };
         if let Some(index) = self
@@ -637,11 +613,11 @@ impl Play {
         let cats = usize::from(board.categories());
         let pos = usize::from(positions);
         let mut state = Candidates::new(board);
-        for (c, row) in self.cells.iter().take(cats).enumerate() {
+        for (c, row) in self.cells.chunks_exact(pos).take(cats).enumerate() {
             let Ok(category) = u8::try_from(c) else {
                 continue;
             };
-            for (p, cell_state) in row.iter().take(pos).enumerate() {
+            for (p, cell_state) in row.iter().enumerate() {
                 let Ok(position) = u8::try_from(p) else {
                     continue;
                 };
@@ -783,11 +759,10 @@ impl Play {
         let pos = usize::from(board.positions());
         let cells = self
             .cells
-            .iter()
+            .chunks_exact(pos)
             .take(cats)
             .enumerate()
-            .map(|(c, full_row)| {
-                let row = full_row.get(..pos).unwrap_or(&[]);
+            .map(|(c, row)| {
                 let answered = row_answered_mask(row);
                 row.iter()
                     .enumerate()

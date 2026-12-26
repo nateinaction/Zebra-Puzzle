@@ -17,7 +17,7 @@ Built-in sets consist of 41 selectable emoji themes (each with at least 9 distin
 
 - **Cross-OS visual differences are accepted:** system emoji fonts differ across platforms, so visual regression maintains separate `darwin` and `linux` baselines (`docs/visual-regression.md`).
 - **Safe future custom sets:** because tile art is a closed data enum with strict validation and size caps, importing a custom tile set later requires no HTML/SVG sanitization and cannot trigger network requests.
-- **Board-size availability depends on enabled sets:** if a player enables too few non-overlapping families for a chosen category count, the new-puzzle form says so before Start is pressed: how many families fit, and which enabled sets share which emoji. The most categories a board can have is worked out from the enabled sets as they change; with every set on it is 41, which is the size the engine is built for (`MAX_CATEGORIES`). Adding a set that clashes with nothing raises it.
+- **Board-size availability depends on enabled sets:** if a player enables too few non-overlapping families for a chosen category count, the new-puzzle form says so before Start is pressed: how many families fit, and which enabled sets share which emoji (visually and in accessible text). Both the most categories and most positions a board can have are derived dynamically from the enabled sets as they change, with no hardcoded tile-set ceiling in the engine; adding new non-clashing sets or larger families automatically raises the available board sizes.
 
 ## How we check
 

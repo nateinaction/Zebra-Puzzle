@@ -15,18 +15,15 @@ use rand_chacha::ChaCha8Rng;
 
 use crate::clue::Clue;
 use crate::deduce::{
-    deduce_with_sink, filter_clue_dirty, narrow_dirty_with_sink, Candidates, DeduceStats,
-    SweepCounter,
+    deduce_with_sink, filter_clue_dirty, narrow_dirty_in_place, narrow_from_dirty_tiles,
+    Candidates, DeduceStats, SweepCounter,
 };
 use crate::generate::{true_clues, ClueCounts, GenerateStats};
-use crate::grid::{Board, Grid, Tile, MAX_CATEGORIES, MAX_POSITIONS};
+use crate::grid::{Board, Grid, Tile};
 use crate::params::Params;
 use crate::puzzle::Puzzle;
 use crate::tile_mask::TileMask;
 
-/// The largest board, as array lengths.
-const MAX_CATS: usize = MAX_CATEGORIES as usize;
-const MAX_POS: usize = MAX_POSITIONS as usize;
 /// Number of fixed corpus seeds evaluated in the #141 research reports.
 const CORPUS_SEEDS: usize = 200;
 /// Random-solution attempts per call, matching `generate.rs`.
@@ -99,32 +96,6 @@ impl ResearchRng {
             let j = self.below(i + 1);
             items.swap(i, j);
         }
-    }
-}
-
-/// Compact per-category tile set mirroring `generate.rs`.
-#[derive(Clone, Copy)]
-struct TileSet([u16; MAX_CATS]);
-
-impl Default for TileSet {
-    fn default() -> Self {
-        Self([0; MAX_CATS])
-    }
-}
-
-impl TileSet {
-    fn insert(&mut self, tile: Tile) {
-        if let Some(mask) = self.0.get_mut(usize::from(tile.category)) {
-            if let Some(bit) = 1u16.checked_shl(u32::from(tile.index)) {
-                *mask |= bit;
-            }
-        }
-    }
-
-    fn contains(self, tile: Tile) -> bool {
-        let mask = self.0.get(usize::from(tile.category)).copied().unwrap_or(0);
-        1u16.checked_shl(u32::from(tile.index))
-            .is_some_and(|bit| mask & bit != 0)
     }
 }
 
@@ -262,14 +233,16 @@ fn pick_opens_into(
     board: Board,
     solution: &Grid,
     taken: &[Clue],
-    excluded: TileSet,
+    excluded: &TileMask,
     count: usize,
     rng: &mut ResearchRng,
     out: &mut Vec<Clue>,
 ) -> usize {
-    let max_per_category = usize::from(board.positions()).saturating_sub(1);
-    let mut cat_counts = [0usize; MAX_CATS];
-    let mut open_tiles = TileSet::default();
+    let cats = usize::from(board.categories());
+    let pos = usize::from(board.positions());
+    let max_per_category = pos.saturating_sub(1);
+    let mut cat_counts = vec![0usize; cats];
+    let mut open_tiles = TileMask::empty(board);
     for clue in taken {
         if let Clue::Open { tile, .. } = *clue {
             open_tiles.insert(tile);
@@ -278,27 +251,19 @@ fn pick_opens_into(
             }
         }
     }
-    let mut tile_buf = [Tile {
-        category: 0,
-        index: 0,
-    }; MAX_CATS * MAX_POS];
-    let mut tile_len = 0usize;
+    let mut tiles = Vec::with_capacity(cats * pos);
     for category in 0..board.categories() {
         for index in 0..board.positions() {
             let tile = Tile { category, index };
             if !open_tiles.contains(tile) && !excluded.contains(tile) {
-                if let Some(slot) = tile_buf.get_mut(tile_len) {
-                    *slot = tile;
-                    tile_len += 1;
-                }
+                tiles.push(tile);
             }
         }
     }
-    let tiles = tile_buf.get_mut(..tile_len).unwrap_or_default();
-    rng.shuffle(tiles);
+    rng.shuffle(&mut tiles);
 
     let mut added = 0usize;
-    for &tile in tiles.iter() {
+    for tile in tiles {
         if added == count {
             break;
         }
@@ -338,14 +303,13 @@ fn grow_variant(
             let mut pool = all_true.to_vec();
             rng.shuffle(&mut pool);
             for clue in pool {
-                let mut next = state;
-                let dirty = filter_clue_dirty(&mut next, clue);
+                let dirty = filter_clue_dirty(&mut state, clue);
                 if dirty.is_empty() {
                     continue;
                 }
                 clues.push(clue);
                 let mut step_sink = SweepCounter::default();
-                state = narrow_dirty_with_sink(next, &clues, dirty, false, &mut step_sink);
+                narrow_from_dirty_tiles(&mut state, &clues, dirty, false, &mut step_sink);
                 work.on_deduce(step_sink.sweeps());
                 if state.is_solved() {
                     return Some(clues);
@@ -392,14 +356,13 @@ fn grow_variant(
                     let slice = bucket.get(*cursor..end).unwrap_or_default();
                     *cursor = end;
                     for &clue in slice {
-                        let mut next = state;
-                        let dirty = filter_clue_dirty(&mut next, clue);
+                        let dirty = filter_clue_dirty(&mut state, clue);
                         if dirty.is_empty() {
                             continue;
                         }
                         clues.push(clue);
                         let mut step_sink = SweepCounter::default();
-                        state = narrow_dirty_with_sink(next, &clues, dirty, false, &mut step_sink);
+                        narrow_from_dirty_tiles(&mut state, &clues, dirty, false, &mut step_sink);
                         work.on_deduce(step_sink.sweeps());
                         if state.is_solved() {
                             return Some(clues);
@@ -413,26 +376,28 @@ fn grow_variant(
 }
 
 fn advance_state(
+    board: Board,
     mut state: Candidates,
     fixed: &[Clue],
     base_len: usize,
     work: &mut ExpWork,
 ) -> Candidates {
     let added = fixed.get(base_len..).unwrap_or_default();
-    let mut dirty = TileMask::EMPTY;
+    let mut dirty = TileMask::empty(board);
     for &clue in added {
-        dirty |= filter_clue_dirty(&mut state, clue);
+        dirty.insert_many(filter_clue_dirty(&mut state, clue));
     }
     if dirty.is_empty() {
         return state;
     }
     let mut step_sink = SweepCounter::default();
-    let next = narrow_dirty_with_sink(state, fixed, dirty, false, &mut step_sink);
+    narrow_dirty_in_place(&mut state, fixed, &dirty, false, &mut step_sink);
     work.on_deduce(step_sink.sweeps());
-    next
+    state
 }
 
 fn prune_range(
+    board: Board,
     state: &Candidates,
     rem: &[Clue],
     fixed: &mut Vec<Clue>,
@@ -451,20 +416,20 @@ fn prune_range(
 
     let base_len = fixed.len();
     fixed.extend_from_slice(right);
-    let state_with_right = advance_state(*state, fixed, base_len, work);
+    let state_with_right = advance_state(board, state.clone(), fixed, base_len, work);
     let kept_before_left = kept.len();
-    prune_range(&state_with_right, left, fixed, kept, work);
+    prune_range(board, &state_with_right, left, fixed, kept, work);
     fixed.truncate(base_len);
 
-    let state_with_left = if kept.len() == kept_before_left {
-        *state
+    if kept.len() == kept_before_left {
+        prune_range(board, state, right, fixed, kept, work);
     } else {
         if let Some(kept_left) = kept.get(kept_before_left..) {
             fixed.extend_from_slice(kept_left);
         }
-        advance_state(*state, fixed, base_len, work)
-    };
-    prune_range(&state_with_left, right, fixed, kept, work);
+        let state_with_left = advance_state(board, state.clone(), fixed, base_len, work);
+        prune_range(board, &state_with_left, right, fixed, kept, work);
+    }
     fixed.truncate(base_len);
 }
 
@@ -563,7 +528,14 @@ fn prune_variant(
     clues.clear();
     scratch.fixed.clear();
     let initial = Candidates::new(board);
-    prune_range(&initial, &scratch.order, &mut scratch.fixed, clues, work);
+    prune_range(
+        board,
+        &initial,
+        &scratch.order,
+        &mut scratch.fixed,
+        clues,
+        work,
+    );
 }
 
 fn build_once_for_solution(
@@ -581,25 +553,19 @@ fn build_once_for_solution(
         return None;
     }
     let mut clues = Vec::with_capacity(open);
-    let picked = pick_opens_into(
-        board,
-        solution,
-        &[],
-        TileSet::default(),
-        open,
-        rng,
-        &mut clues,
-    );
+    let mut excluded = TileMask::empty(board);
+    let picked = pick_opens_into(board, solution, &[], &excluded, open, rng, &mut clues);
     if picked < open {
         return None;
     }
     clues = grow_variant(board, clues, all_true, spec.pool, rng, work)?;
 
-    let mut excluded = TileSet::default();
+    let mut before_opens = TileMask::empty(board);
+    let mut after_opens = TileMask::empty(board);
     let mut scratch = ExpPruneScratch::default();
     for _ in 0..MAX_ROUNDS {
         work.rounds = work.rounds.saturating_add(1);
-        let mut before_opens = TileSet::default();
+        before_opens.clear();
         for clue in &clues {
             if let Clue::Open { tile, .. } = *clue {
                 before_opens.insert(tile);
@@ -615,26 +581,20 @@ fn build_once_for_solution(
             }
             return Some(clues);
         }
-        let mut after_opens = TileSet::default();
+        after_opens.clear();
         for clue in &clues {
             if let Clue::Open { tile, .. } = *clue {
                 after_opens.insert(tile);
             }
         }
-        for (ex, (before, after)) in excluded
-            .0
-            .iter_mut()
-            .zip(before_opens.0.iter().zip(&after_opens.0))
-        {
-            *ex |= *before & !*after;
-        }
+        excluded.or_diff(&before_opens, &after_opens);
         let needed = open - have;
         scratch.opens.clear();
         let added = pick_opens_into(
             board,
             solution,
             &clues,
-            excluded,
+            &excluded,
             needed,
             rng,
             &mut scratch.opens,

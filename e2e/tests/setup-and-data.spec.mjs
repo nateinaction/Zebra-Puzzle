@@ -515,7 +515,7 @@ test('the most categories follows the tile sets, up to all forty-one', async ({ 
     if (await page.locator(`#${id}[data-status=hidden]`).count()) hidden = id;
   }
   assert.ok(hidden, 'a candidate of the last category can be hidden');
-  await page.waitForFunction(() => (localStorage.getItem('zebra.moves') ?? '').includes('HE'));
+  await page.waitForFunction(() => (localStorage.getItem('zebra.moves') ?? '').includes('H40.'));
   await page.reload();
   await page.locator(`#${hidden}[data-status=hidden]`).waitFor({ timeout: 20_000 });
 });

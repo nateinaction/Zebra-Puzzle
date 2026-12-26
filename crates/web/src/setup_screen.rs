@@ -3,7 +3,6 @@
 use leptos::prelude::*;
 use leptos::wasm_bindgen::JsValue;
 use zebra_core::generate::GenerateError;
-use zebra_core::grid::MAX_POSITIONS;
 use zebra_core::params::{MIN_CATEGORIES, MIN_POSITIONS};
 use zebra_core::play::Failure;
 
@@ -14,12 +13,13 @@ use crate::dom::{after_paint, focus_soon};
 use crate::dom_ids::SETUP_SHORTAGE;
 use crate::i18n::I18n;
 use crate::setup::{
-    build, open_cap, presets, stepped, Planned, SetupError, SizePreset, SIZE_PRESETS,
+    build, open_cap, presets, stepped, validate_inputs, Planned, SetupError, SizePreset,
+    SIZE_PRESETS,
 };
 use crate::storage::{commit, load_setup, save_setup, Notice, SavedSetup};
 use crate::teach::Topic;
 use crate::teach_view::HelpButton;
-use crate::tile_shortage::{most_categories, shortage, shortage_view};
+use crate::tile_shortage::{most_categories, most_positions, shortage, shortage_view};
 use crate::ui::{bool_attr, boxed_ev, boxed_fn, say_text};
 use zebra_text::Arg;
 
@@ -156,6 +156,7 @@ pub fn SetupScreen(
         data.with(|d| shortage(&d.tile_sets.enabled, wanted))
     });
     let most = Memo::new(move |_| data.with(|d| most_categories(&d.tile_sets.enabled)));
+    let most_pos = Memo::new(move |_| data.with(|d| most_positions(&d.tile_sets.enabled)));
     let starting = RwSignal::new(false);
     let enable_all = move || {
         let mut next = data.get_untracked();
@@ -293,6 +294,19 @@ pub fn SetupScreen(
             focus_soon(SETUP_SHORTAGE.to_string());
             return;
         }
+        // Validate synchronously so invalid inputs never flash or announce
+        // "Making your puzzle…".
+        let (c_text, p_text, o_text) = (
+            categories.get_untracked(),
+            positions.get_untracked(),
+            open.get_untracked(),
+        );
+        if let Err(err) = validate_inputs(&c_text, &p_text, &o_text, [0; 32]) {
+            let (c, p) = numbers_untracked();
+            let (id, args) = err.message(c, p);
+            error.set(Some(say(id, &args)));
+            return;
+        }
         if numbers_untracked().0 <= QUICK_CATEGORIES {
             start();
             return;
@@ -418,7 +432,7 @@ pub fn SetupScreen(
                     </div>
                     <div class="size-fields">
                         {size_field(i18n, "categories", "setup-categories", MIN_CATEGORIES, (most.into(), "setup-categories-most"), categories, refresh_open)}
-                        {size_field(i18n, "positions", "setup-positions", MIN_POSITIONS, (Signal::stored(MAX_POSITIONS), "setup-positions-most"), positions, refresh_open)}
+                        {size_field(i18n, "positions", "setup-positions", MIN_POSITIONS, (most_pos.into(), "setup-positions-most"), positions, refresh_open)}
                     </div>
                 </fieldset>
                 <fieldset>

@@ -5,12 +5,8 @@
 //! branch as soon as a clue whose tiles are all placed fails.
 
 use crate::clue::Clue;
-use crate::grid::{Board, Tile, MAX_CATEGORIES, MAX_POSITIONS};
+use crate::grid::{Board, Tile};
 
-/// The largest board, as array lengths.
-const MAX_CATS: usize = MAX_CATEGORIES as usize;
-const MAX_POS: usize = MAX_POSITIONS as usize;
-const MAX_SLOTS: usize = MAX_CATS * MAX_POS;
 const INLINE_CLUES: usize = 64;
 
 /// Why the solver refused to run.
@@ -20,21 +16,23 @@ pub enum SolveError {
     IllFormedClue(usize),
 }
 
-/// Linear slot index (`category * MAX_POS + index`) of a tile.
+/// Linear slot index (`category * pos + index`) of a tile.
 #[inline]
-fn tile_slot(tile: Tile) -> usize {
-    usize::from(tile.category) * MAX_POS + usize::from(tile.index)
+fn tile_slot(tile: Tile, pos: usize) -> usize {
+    usize::from(tile.category) * pos + usize::from(tile.index)
 }
 
 /// The latest tile slot mentioned by `clue`, i.e. the exact step at which
 /// every tile of `clue` becomes placed.
-fn trigger_slot(clue: Clue) -> usize {
+fn trigger_slot(clue: Clue, pos: usize) -> usize {
     match clue {
-        Clue::Open { tile, .. } => tile_slot(tile),
+        Clue::Open { tile, .. } => tile_slot(tile, pos),
         Clue::Near(a, b) | Clue::Vertical(a, b) | Clue::Directional { left: a, right: b } => {
-            tile_slot(a).max(tile_slot(b))
+            tile_slot(a, pos).max(tile_slot(b, pos))
         }
-        Clue::Between { middle, a, b } => tile_slot(middle).max(tile_slot(a)).max(tile_slot(b)),
+        Clue::Between { middle, a, b } => tile_slot(middle, pos)
+            .max(tile_slot(a, pos))
+            .max(tile_slot(b, pos)),
     }
 }
 
@@ -42,19 +40,22 @@ struct Search<'a> {
     cats: usize,
     pos: usize,
     clues: &'a [Clue],
-    offsets: [usize; MAX_SLOTS + 1],
+    offsets: Vec<usize>,
 }
 
 impl<'a> Search<'a> {
     fn new(board: Board, clues: &[Clue], dest: &'a mut [Clue]) -> Self {
-        let mut counts = [0usize; MAX_SLOTS];
+        let cats = usize::from(board.categories());
+        let pos = usize::from(board.positions());
+        let slots = cats * pos;
+        let mut counts = vec![0usize; slots];
         for &clue in clues {
-            let slot = trigger_slot(clue);
+            let slot = trigger_slot(clue, pos);
             if let Some(count) = counts.get_mut(slot) {
                 *count += 1;
             }
         }
-        let mut offsets = [0usize; MAX_SLOTS + 1];
+        let mut offsets = vec![0usize; slots + 1];
         let mut running = 0usize;
         for (slot, &count) in counts.iter().enumerate() {
             if let Some(out) = offsets.get_mut(slot) {
@@ -62,16 +63,13 @@ impl<'a> Search<'a> {
             }
             running += count;
         }
-        if let Some(last) = offsets.get_mut(MAX_SLOTS) {
+        if let Some(last) = offsets.get_mut(slots) {
             *last = running;
         }
 
-        let mut write_pos = [0usize; MAX_SLOTS];
-        for (dst, &src) in write_pos.iter_mut().zip(&offsets) {
-            *dst = src;
-        }
+        let mut write_pos = offsets.get(..slots).unwrap_or_default().to_vec();
         for &clue in clues {
-            let slot = trigger_slot(clue);
+            let slot = trigger_slot(clue, pos);
             if let Some(cursor) = write_pos.get_mut(slot) {
                 if let Some(target) = dest.get_mut(*cursor) {
                     *target = clue;
@@ -81,8 +79,8 @@ impl<'a> Search<'a> {
         }
 
         Self {
-            cats: usize::from(board.categories()),
-            pos: usize::from(board.positions()),
+            cats,
+            pos,
             clues: dest,
             offsets,
         }
@@ -123,26 +121,20 @@ pub fn count_solutions(board: Board, clues: &[Clue], limit: u64) -> Result<u64, 
         &mut heap_buf
     };
     let search = Search::new(board, clues, dest);
-    // `pos_of[category][tile_index]` holds the assigned position of that tile.
+    // `pos_of[category * pos + tile_index]` holds the assigned position of that tile.
     // Initializing each row to `0..positions` and swapping in place visits
     // every permutation of `0..positions` (a bijection with cell permutations)
-    // with zero heap allocation and O(1) tile position lookup.
-    let mut pos_of = [[0u8; MAX_POS]; MAX_CATS];
-    for row in pos_of.iter_mut().take(search.cats) {
-        for (i, slot) in row.iter_mut().take(search.pos).enumerate() {
+    // with O(1) tile position lookup.
+    let mut pos_of = vec![0u8; search.cats * search.pos];
+    for row in pos_of.chunks_exact_mut(search.pos) {
+        for (i, slot) in row.iter_mut().enumerate() {
             *slot = u8::try_from(i).unwrap_or(0);
         }
     }
     Ok(extend(&search, &mut pos_of, 0, 0, limit))
 }
 
-fn extend(
-    search: &Search,
-    pos_of: &mut [[u8; MAX_POS]; MAX_CATS],
-    cat: usize,
-    tile_idx: usize,
-    limit: u64,
-) -> u64 {
+fn extend(search: &Search, pos_of: &mut [u8], cat: usize, tile_idx: usize, limit: u64) -> u64 {
     if limit == 0 {
         return 0;
     }
@@ -154,23 +146,24 @@ fn extend(
     } else {
         (cat, tile_idx + 1)
     };
-    let slot = cat * MAX_POS + tile_idx;
+    let row_start = cat * search.pos;
+    let slot = row_start + tile_idx;
     let slot_clues = search.clues_at(slot);
     let mut found = 0u64;
     for j in tile_idx..search.pos {
         if found >= limit {
             break;
         }
-        if let Some(row) = pos_of.get_mut(cat) {
+        if let Some(row) = pos_of.get_mut(row_start..row_start + search.pos) {
             row.swap(tile_idx, j);
         }
         let ok = if slot_clues.is_empty() {
             true
         } else {
+            let pos = search.pos;
             let place = |t: Tile| {
                 pos_of
-                    .get(usize::from(t.category))
-                    .and_then(|row| row.get(usize::from(t.index)))
+                    .get(usize::from(t.category) * pos + usize::from(t.index))
                     .copied()
             };
             slot_clues.iter().all(|c| c.eval(place) == Some(true))
@@ -178,7 +171,7 @@ fn extend(
         if ok {
             found += extend(search, pos_of, next_cat, next_tile, limit - found);
         }
-        if let Some(row) = pos_of.get_mut(cat) {
+        if let Some(row) = pos_of.get_mut(row_start..row_start + search.pos) {
             row.swap(tile_idx, j);
         }
     }

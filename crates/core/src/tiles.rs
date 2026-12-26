@@ -314,13 +314,104 @@ pub enum DrawError {
     },
 }
 
-/// The most families a draw considers: one bit each in a `u128`.
-const MAX_POOL: usize = 128;
-
 /// The most times one count may branch before it settles for the best it has.
 /// The built-in sets need a few dozen at most; the ceiling is for sets whose
 /// overlaps are much denser.
 const BRANCH_BUDGET: u32 = 10_000;
+
+/// Bitset over any number of families in a pool.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct PoolBits(Vec<u64>);
+
+impl PoolBits {
+    fn full(len: usize) -> Self {
+        let words = len.div_ceil(64);
+        let mut out = vec![u64::MAX; words];
+        let rem = len % 64;
+        if rem != 0 {
+            if let Some(last) = out.last_mut() {
+                *last = (1u64 << rem) - 1;
+            }
+        }
+        Self(out)
+    }
+
+    fn empty(len: usize) -> Self {
+        Self(vec![0; len.div_ceil(64)])
+    }
+
+    fn is_empty(&self) -> bool {
+        self.0.iter().all(|&w| w == 0)
+    }
+
+    fn set(&mut self, index: usize) {
+        if let Some(w) = self.0.get_mut(index / 64) {
+            *w |= 1u64 << (index % 64);
+        }
+    }
+
+    fn clear(&mut self, index: usize) {
+        if let Some(w) = self.0.get_mut(index / 64) {
+            *w &= !(1u64 << (index % 64));
+        }
+    }
+
+    fn contains(&self, index: usize) -> bool {
+        self.0
+            .get(index / 64)
+            .is_some_and(|&w| (w >> (index % 64)) & 1 != 0)
+    }
+
+    fn without_row_and(&self, row: &Self, index: usize) -> Self {
+        let mut out = self.clone();
+        out.clear_row_and(row, index);
+        out
+    }
+
+    fn clear_row_and(&mut self, row: &Self, index: usize) {
+        for (w, &r) in self.0.iter_mut().zip(&row.0) {
+            *w &= !r;
+        }
+        self.clear(index);
+    }
+
+    fn count_intersection(&self, other: &Self) -> u32 {
+        self.0
+            .iter()
+            .zip(&other.0)
+            .map(|(&a, &b)| (a & b).count_ones())
+            .sum()
+    }
+
+    /// True when every family in `self & open` is either `extra` or in `neighbor_row`.
+    fn intersection_subset_of_or(&self, open: &Self, neighbor_row: &Self, extra: usize) -> bool {
+        for (wi, (&a, &b)) in self.0.iter().zip(&open.0).enumerate() {
+            let mut allowed = neighbor_row.0.get(wi).copied().unwrap_or(0);
+            if wi == extra / 64 {
+                allowed |= 1u64 << (extra % 64);
+            }
+            if (a & b) & !allowed != 0 {
+                return false;
+            }
+        }
+        true
+    }
+
+    fn ones(&self) -> impl Iterator<Item = usize> + '_ {
+        self.0.iter().enumerate().flat_map(|(wi, &word)| {
+            let base = wi * 64;
+            let mut bits = word;
+            std::iter::from_fn(move || {
+                if bits == 0 {
+                    return None;
+                }
+                let tz = usize::try_from(bits.trailing_zeros()).ok()?;
+                bits &= bits - 1;
+                Some(base + tz)
+            })
+        })
+    }
+}
 
 /// True if two families hold an emoji in common, so they cannot be on one board.
 fn overlaps(a: &Family, b: &Family) -> bool {
@@ -329,90 +420,189 @@ fn overlaps(a: &Family, b: &Family) -> bool {
         .any(|t| matches!(&t.art, Art::Emoji(_)) && b.tiles.iter().any(|u| u.art == t.art))
 }
 
-/// The families of the enabled sets, in display order.
-fn enabled_families<'a>(sets: &'a [TileSet], enabled: &[&str]) -> Vec<FamilyRef<'a>> {
+/// The families of the enabled sets with at least `min_tiles` tiles, in display order.
+fn enabled_families<'a>(
+    sets: &'a [TileSet],
+    enabled: &[&str],
+    min_tiles: usize,
+) -> Vec<FamilyRef<'a>> {
     sets.iter()
         .filter(|s| enabled.contains(&s.id.as_str()))
         .flat_map(|s| {
             s.families
                 .iter()
+                .filter(move |family| family.tiles.len() >= min_tiles)
                 .map(|family| FamilyRef { set: &s.id, family })
         })
-        .take(MAX_POOL)
         .collect()
 }
 
 /// For each family, the others in the pool it cannot share a board with.
-fn clash_rows(pool: &[FamilyRef<'_>]) -> Vec<u128> {
+fn clash_rows(pool: &[FamilyRef<'_>]) -> Vec<PoolBits> {
+    let n = pool.len();
     pool.iter()
         .enumerate()
         .map(|(i, a)| {
-            pool.iter()
-                .enumerate()
-                .filter(|&(j, b)| i != j && overlaps(a.family, b.family))
-                .fold(0, |row, (j, _)| row | (1u128 << j))
+            let mut row = PoolBits::empty(n);
+            for (j, b) in pool.iter().enumerate() {
+                if i != j && overlaps(a.family, b.family) {
+                    row.set(j);
+                }
+            }
+            row
         })
         .collect()
 }
 
-/// The positions of the bits set in `bits`, lowest first.
-fn ones(mut bits: u128) -> impl Iterator<Item = usize> {
-    std::iter::from_fn(move || {
-        let next = usize::try_from(bits.trailing_zeros()).ok()?;
-        (bits != 0).then(|| {
-            bits &= bits - 1;
-            next
-        })
-    })
-}
-
 /// The most families of `open` that can share one board. Exact unless `budget`
 /// runs out, and never more than the truth.
-fn most_together(rows: &[u128], mut open: u128, budget: &mut u32) -> usize {
-    let row = |i: usize| rows.get(i).copied().unwrap_or(0);
+fn most_together(rows: &[PoolBits], mut open: PoolBits, budget: &mut u32) -> usize {
+    let empty = PoolBits::empty(rows.len());
+    let row = |i: usize| rows.get(i).unwrap_or(&empty);
     let mut taken = 0;
     // Each turn removes at least one family from `open`.
-    while open != 0 {
+    while !open.is_empty() {
         // A family whose clashes all clash with one another costs nothing to
         // take: at most one of that group could be on the board anyway.
-        let free = ones(open).find(|&i| {
-            let near = row(i) & open;
-            ones(near).all(|n| near & !(row(n) | (1u128 << n)) == 0)
+        let free = open.ones().find(|&i| {
+            let ri = row(i);
+            // Check every neighbor `n` in `ri & open`: its clashes plus itself
+            // must cover all of `ri & open`.
+            open.ones()
+                .filter(|&n| ri.contains(n))
+                .all(|n| ri.intersection_subset_of_or(&open, row(n), n))
         });
         if let Some(i) = free {
-            open &= !(row(i) | (1u128 << i));
+            open.clear_row_and(row(i), i);
             taken += 1;
             continue;
         }
-        let Some(i) = ones(open).max_by_key(|&i| (row(i) & open).count_ones()) else {
+        let Some(i) = open
+            .ones()
+            .max_by_key(|&i| row(i).count_intersection(&open))
+        else {
             break;
         };
         if *budget == 0 {
             break;
         }
         *budget -= 1;
-        let without = open & !(1u128 << i);
-        let with = 1 + most_together(rows, without & !row(i), budget);
+        let mut without = open;
+        without.clear(i);
+        let with_open = without.without_row_and(row(i), i);
+        let with = 1 + most_together(rows, with_open, budget);
         return taken + with.max(most_together(rows, without, budget));
     }
     taken
 }
 
-/// Every family of a pool, one bit each.
-const fn whole(pool: &[FamilyRef<'_>]) -> u128 {
-    match pool.len() {
-        0 => 0,
-        n if n >= MAX_POOL => u128::MAX,
-        n => (1u128 << n) - 1,
-    }
+/// The most categories a board with `positions` positions drawn from the
+/// enabled sets can have: the largest number of enabled families with at least
+/// `positions` tiles of which no two share an emoji.
+#[must_use]
+pub fn largest_board_for(sets: &[TileSet], enabled: &[&str], positions: u8) -> usize {
+    let pool = enabled_families(sets, enabled, usize::from(positions));
+    let rows = clash_rows(&pool);
+    most_together(&rows, PoolBits::full(pool.len()), &mut { BRANCH_BUDGET })
 }
 
 /// The most categories a board drawn from the enabled sets can have: the
 /// largest number of their families of which no two share an emoji.
 #[must_use]
 pub fn largest_board(sets: &[TileSet], enabled: &[&str]) -> usize {
-    let pool = enabled_families(sets, enabled);
-    most_together(&clash_rows(&pool), whole(&pool), &mut { BRANCH_BUDGET })
+    largest_board_for(sets, enabled, 0)
+}
+
+/// The most positions a board drawn from the enabled sets can have, bounded by
+/// [`crate::grid::MAX_POSITIONS`].
+///
+/// Returns the largest `p` for which at least [`crate::params::MIN_CATEGORIES`]
+/// non-clashing enabled families have at least `p` tiles, falling back to the
+/// largest family size present when fewer than `MIN_CATEGORIES` families fit,
+/// or `0` when no sets are enabled.
+#[must_use]
+pub fn max_positions(sets: &[TileSet], enabled: &[&str]) -> u8 {
+    let cap = usize::from(crate::grid::MAX_POSITIONS);
+    let mut lengths: Vec<usize> = sets
+        .iter()
+        .filter(|s| enabled.contains(&s.id.as_str()))
+        .flat_map(|s| s.families.iter().map(|f| f.tiles.len().min(cap)))
+        .collect();
+    if lengths.is_empty() {
+        return 0;
+    }
+    lengths.sort_unstable();
+    lengths.dedup();
+    let min_cats = usize::from(crate::params::MIN_CATEGORIES);
+    for &len in lengths.iter().rev() {
+        if let Ok(p) = u8::try_from(len) {
+            if largest_board_for(sets, enabled, p) >= min_cats {
+                return p;
+            }
+        }
+    }
+    lengths
+        .last()
+        .and_then(|&n| u8::try_from(n).ok())
+        .unwrap_or(0)
+}
+
+/// Draws one distinct family per category from the enabled sets, none of which
+/// shares an emoji with another, requiring every drawn family to hold at least
+/// `positions` tiles.
+///
+/// The choice is presentational: it is a function of `key` only, so a front
+/// end can vary it without touching the puzzle. Whether a board can be drawn
+/// does not depend on `key`.
+///
+/// # Errors
+/// Returns [`DrawError::NotEnoughFamilies`] when the enabled sets cannot fill
+/// the board.
+pub fn draw_families_for_board<'a>(
+    sets: &'a [TileSet],
+    enabled: &[&str],
+    categories: u8,
+    positions: u8,
+    key: u64,
+) -> Result<Vec<FamilyRef<'a>>, DrawError> {
+    let mut pool = enabled_families(sets, enabled, usize::from(positions));
+    let needed = usize::from(categories);
+    let mut state = key;
+    for i in (1..pool.len()).rev() {
+        let j = usize::try_from(splitmix(&mut state) % (i as u64 + 1)).unwrap_or_default();
+        pool.swap(i, j);
+    }
+    let rows = clash_rows(&pool);
+    let mut open = PoolBits::full(pool.len());
+    let available = most_together(&rows, open.clone(), &mut { BRANCH_BUDGET });
+    if available < needed {
+        return Err(DrawError::NotEnoughFamilies { needed, available });
+    }
+    // Take each family in turn, unless the ones left could then not fill the
+    // board.
+    let mut chosen = Vec::with_capacity(needed);
+    for ((i, &family), row) in pool.iter().enumerate().zip(&rows) {
+        if chosen.len() == needed {
+            break;
+        }
+        if !open.contains(i) {
+            continue;
+        }
+        open.clear(i);
+        let left = open.without_row_and(row, i);
+        if chosen.len() + 1 + most_together(&rows, left.clone(), &mut { BRANCH_BUDGET }) >= needed {
+            chosen.push(family);
+            open = left;
+        }
+    }
+    if chosen.len() == needed {
+        Ok(chosen)
+    } else {
+        Err(DrawError::NotEnoughFamilies {
+            needed,
+            available: chosen.len(),
+        })
+    }
 }
 
 /// Draws one distinct family per category from the enabled sets, none of which
@@ -431,45 +621,7 @@ pub fn draw_families<'a>(
     categories: u8,
     key: u64,
 ) -> Result<Vec<FamilyRef<'a>>, DrawError> {
-    let mut pool = enabled_families(sets, enabled);
-    let needed = usize::from(categories);
-    let mut state = key;
-    for i in (1..pool.len()).rev() {
-        let j = usize::try_from(splitmix(&mut state) % (i as u64 + 1)).unwrap_or_default();
-        pool.swap(i, j);
-    }
-    let rows = clash_rows(&pool);
-    let mut open = whole(&pool);
-    let available = most_together(&rows, open, &mut { BRANCH_BUDGET });
-    if available < needed {
-        return Err(DrawError::NotEnoughFamilies { needed, available });
-    }
-    // Take each family in turn, unless the ones left could then not fill the
-    // board.
-    let mut chosen = Vec::with_capacity(needed);
-    for ((i, &family), row) in pool.iter().enumerate().zip(&rows) {
-        if chosen.len() == needed {
-            break;
-        }
-        let own = 1u128 << i;
-        if open & own == 0 {
-            continue;
-        }
-        open &= !own;
-        let left = open & !row;
-        if chosen.len() + 1 + most_together(&rows, left, &mut { BRANCH_BUDGET }) >= needed {
-            chosen.push(family);
-            open = left;
-        }
-    }
-    if chosen.len() == needed {
-        Ok(chosen)
-    } else {
-        Err(DrawError::NotEnoughFamilies {
-            needed,
-            available: chosen.len(),
-        })
-    }
+    draw_families_for_board(sets, enabled, categories, 0, key)
 }
 
 /// Two enabled tile sets that cannot be on one board, and why.
@@ -1049,7 +1201,9 @@ mod tests {
                 let drawn = draw_families(&sets, &emoji_ids, categories, key).expect("enough");
                 assert_eq!(drawn.len(), usize::from(categories));
                 for fam in &drawn {
-                    for positions in crate::params::MIN_POSITIONS..=crate::grid::MAX_POSITIONS {
+                    for positions in
+                        crate::params::MIN_POSITIONS..=u8::try_from(MIN_FAMILY_SIZE).expect("small")
+                    {
                         let subset = fam
                             .family
                             .tiles
@@ -1303,13 +1457,18 @@ mod tests {
 
     #[test]
     #[wasm_bindgen_test::wasm_bindgen_test]
-    fn every_set_together_fills_exactly_the_largest_board() {
+    fn every_set_together_fills_its_largest_board_and_max_positions() {
         let sets = super::builtin_sets();
         let all = super::builtin_ids();
         let most = super::largest_board(sets, all);
-        assert_eq!(most, usize::from(crate::grid::MAX_CATEGORIES));
+        assert_eq!(most, 41);
+        assert_eq!(
+            super::max_positions(sets, all),
+            u8::try_from(MIN_FAMILY_SIZE).expect("small")
+        );
+        let cats = u8::try_from(most).expect("fits u8");
         for key in 0..20 {
-            let drawn = draw_families(sets, all, crate::grid::MAX_CATEGORIES, key).expect("fits");
+            let drawn = draw_families(sets, all, cats, key).expect("fits");
             assert_eq!(drawn.len(), most);
             for (i, a) in drawn.iter().enumerate() {
                 assert!(drawn
@@ -1318,6 +1477,33 @@ mod tests {
                     .all(|b| !overlaps(a.family, b.family)));
             }
         }
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn pool_search_scales_past_128_families_without_truncation() {
+        let base = builtin().remove(0).families.remove(0);
+        let families: Vec<Family> = (0..140usize)
+            .map(|idx| {
+                let mut fam = base.clone();
+                fam.id = format!("f-{idx}");
+                for (t_idx, tile) in fam.tiles.iter_mut().enumerate() {
+                    tile.art = Art::Emoji(format!("E-{idx}-{t_idx}"));
+                }
+                fam
+            })
+            .collect();
+        let set = TileSet {
+            version: SCHEMA_VERSION,
+            id: "many".into(),
+            families,
+        };
+        assert_eq!(
+            super::largest_board(std::slice::from_ref(&set), &["many"]),
+            140
+        );
+        let drawn = draw_families(std::slice::from_ref(&set), &["many"], 140, 7).expect("140 fit");
+        assert_eq!(drawn.len(), 140);
     }
 
     #[test]
@@ -1344,10 +1530,14 @@ mod tests {
                 .into_iter()
                 .filter(|_| splitmix(&mut state) & 1 == 1)
                 .collect();
-            let pool = super::enabled_families(sets, &on);
+            let pool = super::enabled_families(sets, &on, 0);
             let rows = super::clash_rows(&pool);
             let brute = (0..1u128 << pool.len())
-                .filter(|&pick| super::ones(pick).all(|i| rows[i] & pick == 0))
+                .filter(|&pick| {
+                    (0..pool.len()).all(|i| {
+                        (pick >> i) & 1 == 0 || rows[i].ones().all(|j| (pick >> j) & 1 == 0)
+                    })
+                })
                 .map(u128::count_ones)
                 .max();
             let most = u32::try_from(super::largest_board(sets, &on)).ok();

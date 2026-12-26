@@ -9,7 +9,9 @@
 //! `cargo test --release -p zebra-core oracle -- --ignored --nocapture`.
 
 use crate::clue::Clue;
-use crate::deduce::{deduce, filter_clue_dirty, narrow_dirty_with_sink, Candidates, NoStats};
+use crate::deduce::{
+    deduce, filter_clue_dirty, narrow_dirty_in_place, narrow_from_dirty_tiles, Candidates, NoStats,
+};
 use crate::grid::{Board, Tile, MAX_POSITIONS};
 use crate::tile_mask::TileMask;
 
@@ -60,14 +62,14 @@ fn all_tiles_pinned(state: &Candidates, clue: Clue) -> bool {
 /// symmetric under `chosen` and `apply_singles`. At most one tile in each such
 /// equivalence class can remain unmentioned in a solving clue set, so the
 /// remaining clues must mention at least `cnt - 1` tiles from every class.
-fn required_new_tile_mentions(board: Board, state: &Candidates, mentioned: TileMask) -> usize {
+fn required_new_tile_mentions(board: Board, state: &Candidates, mentioned: &TileMask) -> usize {
     let mut need = 0usize;
     for category in 0..board.categories() {
         let mut seen = [0u16; MAX_POSITIONS as usize];
         let mut seen_len = 0usize;
         for index in 0..board.positions() {
             let tile = Tile { category, index };
-            if mentioned.intersects(TileMask::of_tile(tile)) {
+            if mentioned.contains(tile) {
                 continue;
             }
             let m = state.mask(tile);
@@ -123,7 +125,7 @@ pub(crate) fn min_clues(board: Board, pool: &[Clue], upper: usize, node_limit: u
         match search(
             &ctx,
             &start,
-            TileMask::EMPTY,
+            &TileMask::empty(board),
             0..pool.len(),
             &mut nodes,
             &mut scratch,
@@ -139,15 +141,16 @@ pub(crate) fn min_clues(board: Board, pool: &[Clue], upper: usize, node_limit: u
 /// Monotone upper-bound check: returns true if `chosen ∪ avail` can still
 /// solve `state`.
 fn can_still_solve(
+    board: Board,
     state: &Candidates,
     chosen: &[Clue],
     avail: &[Clue],
     bound_buf: &mut Vec<Clue>,
 ) -> bool {
-    let mut trial = *state;
-    let mut dirty = TileMask::EMPTY;
+    let mut trial = state.clone();
+    let mut dirty = TileMask::empty(board);
     for &clue in avail {
-        dirty |= filter_clue_dirty(&mut trial, clue);
+        dirty.insert_many(filter_clue_dirty(&mut trial, clue));
     }
     if dirty.is_empty() {
         return false;
@@ -155,7 +158,8 @@ fn can_still_solve(
     bound_buf.clear();
     bound_buf.extend_from_slice(chosen);
     bound_buf.extend_from_slice(avail);
-    narrow_dirty_with_sink(trial, bound_buf, dirty, false, &mut NoStats).is_solved()
+    narrow_dirty_in_place(&mut trial, bound_buf, &dirty, false, &mut NoStats);
+    trial.is_solved()
 }
 
 /// Partitions `avail_arena[avail_range]` into dormant clues followed by active
@@ -176,7 +180,7 @@ fn partition_avail(
         let Some(&clue) = scratch.avail_arena.get(idx) else {
             break;
         };
-        let mut probe = *state;
+        let mut probe = state.clone();
         let dirty = filter_clue_dirty(&mut probe, clue);
         if !dirty.is_empty() {
             max_arity = max_arity.max(clue_arity(clue));
@@ -198,7 +202,7 @@ fn partition_avail(
 /// without recursing.
 fn finish_last_pick(
     state: &Candidates,
-    mentioned: TileMask,
+    mentioned: &TileMask,
     need_tiles: usize,
     dormant_end: usize,
     scratch: &mut OracleScratch,
@@ -207,18 +211,18 @@ fn finish_last_pick(
         let Some(clue) = scratch.avail_arena.pop() else {
             break;
         };
-        let new_mentions = TileMask::of_clue(clue).count_outside(mentioned);
+        let new_mentions = mentioned.count_new_in_clue(clue);
         if new_mentions < need_tiles {
             continue;
         }
-        let mut next = *state;
+        let mut next = state.clone();
         let dirty = filter_clue_dirty(&mut next, clue);
         if dirty.is_empty() {
             continue;
         }
         scratch.chosen.push(clue);
-        let done =
-            narrow_dirty_with_sink(next, &scratch.chosen, dirty, false, &mut NoStats).is_solved();
+        narrow_from_dirty_tiles(&mut next, &scratch.chosen, dirty, false, &mut NoStats);
+        let done = next.is_solved();
         let _ = scratch.chosen.pop();
         if done {
             return true;
@@ -230,7 +234,7 @@ fn finish_last_pick(
 fn search(
     ctx: &SearchCtx,
     state: &Candidates,
-    mentioned: TileMask,
+    mentioned: &TileMask,
     avail_range: std::ops::Range<usize>,
     nodes: &mut u64,
     scratch: &mut OracleScratch,
@@ -269,7 +273,13 @@ fn search(
     // Monotone upper-bound check: if even all remaining non-subsumed clues
     // cannot solve from `state`, no subset can.
     let can_solve = scratch.avail_arena.get(child_start..).is_some_and(|avail| {
-        can_still_solve(state, &scratch.chosen, avail, &mut scratch.bound_buf)
+        can_still_solve(
+            ctx.board,
+            state,
+            &scratch.chosen,
+            avail,
+            &mut scratch.bound_buf,
+        )
     });
     if !can_solve {
         scratch.avail_arena.truncate(child_start);
@@ -285,22 +295,22 @@ fn search(
         let Some(clue) = scratch.avail_arena.pop() else {
             break;
         };
-        let clue_mask = TileMask::of_clue(clue);
-        let new_mentions = clue_mask.count_outside(mentioned);
+        let new_mentions = mentioned.count_new_in_clue(clue);
         if new_mentions + next_max_cover < need_tiles {
             continue;
         }
-        let mut next = *state;
+        let mut next = state.clone();
         let dirty = filter_clue_dirty(&mut next, clue);
         if !dirty.is_empty() {
             scratch.chosen.push(clue);
-            let narrowed =
-                narrow_dirty_with_sink(next, &scratch.chosen, dirty, false, &mut NoStats);
+            narrow_from_dirty_tiles(&mut next, &scratch.chosen, dirty, false, &mut NoStats);
+            let mut next_mentioned = mentioned.clone();
+            next_mentioned.insert_clue(clue);
             let next_avail_end = scratch.avail_arena.len();
             let res = search(
                 ctx,
-                &narrowed,
-                mentioned | clue_mask,
+                &next,
+                &next_mentioned,
                 child_start..next_avail_end,
                 nodes,
                 scratch,

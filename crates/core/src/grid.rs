@@ -1,11 +1,9 @@
 //! Board dimensions, tiles and filled grids.
 
-/// Most categories a board can have: as many as all the built-in tile sets
-/// can fill together, which a test in `tiles` checks.
-pub const MAX_CATEGORIES: u8 = 41;
-/// Most positions a board can have. Every tile family has at least this many
-/// tiles, and a set of positions is one bit each in a `u16`.
-pub const MAX_POSITIONS: u8 = 9;
+/// Most positions a board can have: one bit per position in a `u16` bitmask.
+/// Playable boards are further bounded by how many tiles the enabled tile
+/// families hold.
+pub const MAX_POSITIONS: u8 = 16;
 
 /// The size of a board: how many categories and how many positions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -21,8 +19,6 @@ pub enum BoardError {
     NoCategories,
     /// A board needs at least one position.
     NoPositions,
-    /// More categories than [`MAX_CATEGORIES`].
-    TooManyCategories,
     /// More positions than [`MAX_POSITIONS`].
     TooManyPositions,
 }
@@ -31,16 +27,14 @@ impl Board {
     /// Builds a board size.
     ///
     /// # Errors
-    /// Returns a [`BoardError`] when either dimension is zero or too large.
+    /// Returns a [`BoardError`] when either dimension is zero or `positions`
+    /// exceeds [`MAX_POSITIONS`].
     pub const fn new(categories: u8, positions: u8) -> Result<Self, BoardError> {
         if categories == 0 {
             return Err(BoardError::NoCategories);
         }
         if positions == 0 {
             return Err(BoardError::NoPositions);
-        }
-        if categories > MAX_CATEGORIES {
-            return Err(BoardError::TooManyCategories);
         }
         if positions > MAX_POSITIONS {
             return Err(BoardError::TooManyPositions);

@@ -1,10 +1,13 @@
 //! Enabled tile sets that cannot fill a board: working it out, and the panel
 //! that says so and why.
 
+use std::sync::OnceLock;
+
 use leptos::prelude::*;
-use zebra_core::grid::MAX_CATEGORIES;
 use zebra_core::params::MIN_CATEGORIES;
-use zebra_core::tiles::{builtin_ids, builtin_sets, clashing_sets, largest_board, SetClash};
+use zebra_core::tiles::{
+    builtin_ids, builtin_sets, clashing_sets, largest_board, max_positions, Art, SetClash,
+};
 use zebra_text::Arg;
 
 use crate::art::art_view;
@@ -40,26 +43,52 @@ impl Shortage {
     }
 }
 
+/// True when `enabled` contains every built-in set id exactly once.
+fn is_all_builtin(enabled: &[String]) -> bool {
+    let all = builtin_ids();
+    enabled.len() == all.len() && all.iter().all(|id| enabled.iter().any(|e| e == id))
+}
+
+/// Cached maximum categories when every built-in set is enabled.
+fn all_sets_max_categories() -> u8 {
+    static MAX: OnceLock<u8> = OnceLock::new();
+    *MAX.get_or_init(|| {
+        u8::try_from(largest_board(builtin_sets(), builtin_ids())).unwrap_or(u8::MAX)
+    })
+}
+
+/// Cached maximum positions when every built-in set is enabled.
+fn all_sets_max_positions() -> u8 {
+    static MAX: OnceLock<u8> = OnceLock::new();
+    *MAX.get_or_init(|| max_positions(builtin_sets(), builtin_ids()))
+}
+
 /// The most categories a board can have with these sets on.
 #[must_use]
 pub fn most_categories(enabled: &[String]) -> u8 {
-    // The form asks this as the page opens, so do not build every tile to
-    // answer for all the sets, which is what the largest board is.
-    if enabled.len() == builtin_ids().len() {
-        return MAX_CATEGORIES;
+    if is_all_builtin(enabled) {
+        return all_sets_max_categories();
     }
     let ids: Vec<&str> = enabled.iter().map(String::as_str).collect();
-    u8::try_from(largest_board(builtin_sets(), &ids))
-        .map_or(MAX_CATEGORIES, |n| n.min(MAX_CATEGORIES))
+    u8::try_from(largest_board(builtin_sets(), &ids)).unwrap_or(u8::MAX)
+}
+
+/// The most positions a board can have with these sets on.
+#[must_use]
+pub fn most_positions(enabled: &[String]) -> u8 {
+    if is_all_builtin(enabled) {
+        return all_sets_max_positions();
+    }
+    let ids: Vec<&str> = enabled.iter().map(String::as_str).collect();
+    max_positions(builtin_sets(), &ids)
 }
 
 /// Why `enabled` cannot fill a board with this many categories, or `None` when
-/// it can. A number that no board can have is another problem, not this one.
+/// it can. Fewer than [`MIN_CATEGORIES`] is another problem, not this one.
 #[must_use]
 pub fn shortage(enabled: &[String], categories: u8) -> Option<Shortage> {
-    let possible = (MIN_CATEGORIES..=MAX_CATEGORIES).contains(&categories);
     let most = most_categories(enabled);
-    if !possible || categories <= most {
+    if categories < MIN_CATEGORIES || categories <= most {
         return None;
     }
     let ids: Vec<&str> = enabled.iter().map(String::as_str).collect();
@@ -77,6 +106,30 @@ pub fn name_key(id: &str) -> String {
         "tileset-shapes".to_string()
     } else {
         format!("family-{id}")
+    }
+}
+
+/// Accessible names of the shared tiles in a clash, in the active language, so
+/// screen-reader users learn which tiles collide (ADR 0001 / ADR 0013).
+fn shared_tile_names(i18n: I18n, set_id: &str, shared: &[&Art]) -> String {
+    let lang = i18n.language();
+    let Some(set) = builtin_sets().iter().find(|s| s.id == set_id) else {
+        return String::new();
+    };
+    let names: Vec<&str> = shared
+        .iter()
+        .filter_map(|art| {
+            set.families
+                .iter()
+                .flat_map(|f| &f.tiles)
+                .find(|t| &t.art == *art)
+                .map(|t| t.names.get(lang).text.as_str())
+        })
+        .collect();
+    if names.is_empty() {
+        String::new()
+    } else {
+        format!(": {}", names.join(", "))
     }
 }
 
@@ -98,8 +151,14 @@ pub fn shortage_view(i18n: I18n, short: &Shortage) -> impl IntoView {
                 "tileset-pair",
                 &[("first", Arg::from(first)), ("second", Arg::from(second))],
             );
+            let tile_names = shared_tile_names(i18n, clash.first, &clash.shared);
             let art = clash.shared.iter().map(|art| art_view(art)).collect_view();
-            view! { <li><span>{pair}</span><span class="shortage-art" aria-hidden="true">{art}</span></li> }
+            view! {
+                <li>
+                    <span>{pair}<span class="visually-hidden">{tile_names}</span></span>
+                    <span class="shortage-art" aria-hidden="true">{art}</span>
+                </li>
+            }
         })
         .collect_view();
     let explained = (!short.clashes.is_empty()).then(|| {
@@ -117,8 +176,8 @@ pub fn shortage_view(i18n: I18n, short: &Shortage) -> impl IntoView {
 
 #[cfg(test)]
 mod tests {
-    use super::{most_categories, shortage};
-    use zebra_core::grid::MAX_CATEGORIES;
+    use super::{most_categories, most_positions, shortage};
+    use zebra_core::tiles::{builtin_ids, builtin_sets, largest_board, MIN_FAMILY_SIZE};
     use zebra_data::all_tile_sets;
 
     fn sets(ids: &[&str]) -> Vec<String> {
@@ -128,8 +187,20 @@ mod tests {
     #[test]
     fn every_set_together_fills_the_largest_board() {
         let all = all_tile_sets();
-        assert_eq!(most_categories(&all), MAX_CATEGORIES);
-        assert_eq!(shortage(&all, MAX_CATEGORIES), None);
+        let expected_cats =
+            u8::try_from(largest_board(builtin_sets(), builtin_ids())).expect("fits u8");
+        assert_eq!(most_categories(&all), expected_cats);
+        assert_eq!(shortage(&all, expected_cats), None);
+        assert_eq!(
+            most_positions(&all),
+            u8::try_from(MIN_FAMILY_SIZE).expect("fits u8")
+        );
+    }
+
+    #[test]
+    fn duplicate_or_unknown_ids_never_spoof_the_all_sets_fast_path() {
+        let bogus = vec!["music".to_string(); builtin_ids().len()];
+        assert_eq!(most_categories(&bogus), 1);
     }
 
     #[test]
@@ -159,9 +230,15 @@ mod tests {
     }
 
     #[test]
-    fn a_board_of_an_impossible_size_is_not_a_shortage() {
-        for categories in [0, 2, 42, u8::MAX] {
+    fn below_minimum_categories_is_not_a_tile_shortage() {
+        for categories in [0, 1, 2] {
             assert_eq!(shortage(&[], categories), None, "{categories}");
         }
+        // Any category count at or above MIN_CATEGORIES beyond what the sets
+        // supply is a shortage rather than a hardcoded engine ceiling.
+        assert_eq!(
+            shortage(&all_tile_sets(), 42).map(|s| s.available),
+            Some(41)
+        );
     }
 }

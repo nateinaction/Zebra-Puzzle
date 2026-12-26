@@ -16,7 +16,7 @@ mod json;
 pub mod stats;
 
 use serde::{Deserialize, Serialize};
-use zebra_core::grid::{MAX_CATEGORIES, MAX_POSITIONS};
+use zebra_core::grid::Board;
 use zebra_core::language::Language;
 use zebra_core::params::{recommended_open_cap, MIN_CATEGORIES, MIN_POSITIONS};
 use zebra_core::play::Failure;
@@ -422,8 +422,9 @@ fn parse_canonical_u8(s: &str) -> Option<u8> {
 }
 
 fn dimensions_ok(categories: u8, positions: u8) -> bool {
-    (MIN_CATEGORIES..=MAX_CATEGORIES).contains(&categories)
-        && (MIN_POSITIONS..=MAX_POSITIONS).contains(&positions)
+    categories >= MIN_CATEGORIES
+        && positions >= MIN_POSITIONS
+        && Board::new(categories, positions).is_ok()
 }
 
 fn parse_size_key(key: &str) -> Option<(u8, u8)> {
@@ -1079,7 +1080,16 @@ mod tests {
             .expect("valid");
         assert_eq!(after, PlayerData::default());
         assert!(!json().contains("details"));
-        assert!(record_details(&after, 9, 10, Failure::Quiet, quiet, 0, None).is_err());
+        assert!(record_details(
+            &after,
+            9,
+            zebra_core::grid::MAX_POSITIONS + 1,
+            Failure::Quiet,
+            quiet,
+            0,
+            None
+        )
+        .is_err());
     }
 
     #[test]
@@ -1089,8 +1099,8 @@ mod tests {
             "4x5/3/warning",
             "04x5/warning",
             "4x5/nope",
-            "42x9/quiet",
-            "8x10/quiet",
+            "256x9/quiet",
+            "8x17/quiet",
         ] {
             let mut data = PlayerData::default();
             data.details.by_kind.insert(key.into(), Detail::default());
@@ -1186,7 +1196,12 @@ mod tests {
             );
         }
         // Boundary valid open counts (0 and full cell count) still import.
-        for key in ["3x4/0/warning", "3x4/12/warning", "41x9/255/quiet"] {
+        for key in [
+            "3x4/0/warning",
+            "3x4/12/warning",
+            "41x9/255/quiet",
+            "50x12/255/quiet",
+        ] {
             let mut data = PlayerData::default();
             data.times.by_kind.insert(
                 key.into(),
@@ -1283,7 +1298,7 @@ mod tests {
         let mut data = PlayerData::default();
         data.times.enabled = true;
 
-        for (c, p) in [(0, 4), (2, 4), (3, 3), (42, 4), (4, 10), (255, 255)] {
+        for (c, p) in [(0, 4), (2, 4), (3, 0), (3, 3), (4, 17), (255, 255)] {
             assert!(
                 matches!(
                     record(&data, c, p, Failure::Quiet, GameResult::Loss),
