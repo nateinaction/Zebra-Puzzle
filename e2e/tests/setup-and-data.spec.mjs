@@ -499,9 +499,24 @@ test('the most categories follows the tile sets, up to all forty-one', async ({ 
   await page.fill('#positions', '8');
   await page.getByRole('button', { name: 'Positions: one more' }).click();
   assert.equal(await page.inputValue('#positions'), '9');
+  // Generation can finish faster than a post-click waitFor polls, so observe the
+  // submit button's synchronous transition before clicking Start.
+  const sawMaking = page.evaluate(() => new Promise((resolve) => {
+    const button = document.querySelector('button[type="submit"]');
+    if (!button) return resolve(false);
+    const check = () => {
+      if (button.textContent?.trim() === 'Making your puzzle…' && button.getAttribute('aria-disabled') === 'true') {
+        observer.disconnect();
+        resolve(true);
+      }
+    };
+    const observer = new MutationObserver(check);
+    observer.observe(button, { childList: true, subtree: true, characterData: true, attributes: true });
+    check();
+  }));
   await page.getByRole('button', { name: 'Start' }).click();
-  await page.getByRole('button', { name: 'Making your puzzle…' }).waitFor();
   await page.waitForSelector('[role=grid]', { timeout: 20_000 });
+  assert.equal(await sawMaking, true);
   assert.equal(await page.locator('.rowhead').count(), 41);
   assert.equal(await page.locator('[id^="cell-40-"]').count(), 9);
   // A move survives a reload, so the last category is saved and read back.
