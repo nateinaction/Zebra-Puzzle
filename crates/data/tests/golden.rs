@@ -46,7 +46,6 @@ fn every_golden_export_still_imports_and_survives_a_round_trip() {
 fn the_first_release_golden_file_says_what_it_holds() {
     let data = from_json(&golden_files().first().expect("a golden file").1).expect("imports");
     assert_eq!(data.totals.by_kind["4x5/warning"].wins, 1);
-    assert_eq!(data.difficulty.open_by_size["4x5"], 2);
     assert_eq!(data.tips.dismissed, vec!["first-board".to_string()]);
 }
 

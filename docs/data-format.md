@@ -11,7 +11,7 @@ it, and nothing in it ever goes into a puzzle's parameters.
   "format": "zebra-player-data",
   "sections": {
     "settings":   { "version": 1, "data": { "clue_view": "pictures", "theme": "system", "language": null, "sound_on": true, "volume": 60 } },
-    "difficulty": { "version": 1, "data": { "open_by_size": { "4x5": 2 }, "frozen": false } },
+    "difficulty": { "version": 1, "data": { "open_by_size": {}, "frozen": false } },
     "tile_sets":  { "version": 1, "data": { "enabled": ["emoji", "shapes"] } },
     "totals":     { "version": 1, "data": { "by_kind": { "4x5/warning": { "wins": 1, "losses": 0 } } } },
     "tips":       { "version": 1, "data": { "dismissed": ["first-board"] } }
@@ -22,7 +22,7 @@ it, and nothing in it ever goes into a puzzle's parameters.
 | Section | Holds | Allowed values |
 |---|---|---|
 | `settings` | clue view, theme, language, sound | `clue_view`: `pictures` or `words`; `theme`: `system`, `light`, `dark`; `language`: `english`, `spanish`, `french`, `german`, `portuguese`, `russian` or `null` (follow the browser); `volume`: 0 to 100 |
-| `difficulty` | the starting number of open clues per board size, and whether it is frozen | keys `"<categories>x<positions>"` with sizes in range; the value is at most three eighths of the board's cells |
+| `difficulty` | nothing; retired | written empty; older files have a starting number of open clues per board size and a `frozen` flag here, which are read past and dropped |
 | `tile_sets` | the enabled tile sets | identifiers of built-in sets |
 | `totals` | wins and losses | keys `"<size>/<failure>"` where failure is `warning`, `loss` or `quiet` |
 | `tips` | tips the player dismissed | tip identifiers |
@@ -35,8 +35,12 @@ it, and nothing in it ever goes into a puzzle's parameters.
 - Every section has its own `version`, so a section can change without touching
   the others. Version 1 is the only version so far.
 - Import is strict and all-or-nothing: an unknown field, an unknown version, a
-  missing section (other than `times`, `details` or `stats`), a wrong `format` or an out-of-range value refuses the whole
+  missing section (other than `difficulty`, `times`, `details` or `stats`), a wrong `format` or an out-of-range value refuses the whole
   file, and nothing is changed.
+- `difficulty` is retired. It is still written, empty, because a build from before
+  it was retired treats stored data without it as unreadable, falls back to the
+  defaults and then saves over the player's stats. This build also reads a file
+  without it, so a later version can stop writing it.
 - `times` was added after the first release. It is written only once the player
   has turned the timer on, and a file without it means the timer is off and
   nothing has been timed.

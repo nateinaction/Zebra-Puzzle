@@ -190,8 +190,6 @@ setup-error-internal = Un problème est survenu lors de la création du puzzle. 
 
 data-heading = Vos données
 data-local-only = Vos données sont stockées uniquement sur cet appareil, dans votre navigateur. Rien n'est envoyé nulle part. Effacer les données du navigateur les supprime.
-data-frozen = Garder tel quel mon nombre de départ d'indices ouverts
-data-frozen-help = Si c'est désactivé, le nombre change tout seul : il baisse après une victoire sans coup incorrect et monte après une défaite.
 data-tilesets = Jeux de tuiles
 data-tilesets-all = Tout sélectionner
 data-tilesets-none = Tout désélectionner
@@ -218,9 +216,6 @@ data-import-summary =
     }, { $losses ->
         [one] { $losses } défaite
        *[other] { $losses } défaites
-    }, { $sizes ->
-        [one] { $sizes } taille de plateau mémorisée
-       *[other] { $sizes } tailles de plateau mémorisées
     }, { $sets ->
         [one] { $sets } jeu de tuiles
        *[other] { $sets } jeux de tuiles

@@ -194,8 +194,6 @@ setup-error-internal = Beim Erstellen des Rätsels ist etwas schiefgelaufen. Bit
 
 data-heading = Deine Daten
 data-local-only = Deine Daten werden nur auf diesem Gerät in deinem Browser gespeichert. Es wird nichts irgendwohin gesendet. Wenn du die Browserdaten löschst, werden sie gelöscht.
-data-frozen = Meine Startanzahl offener Hinweise beibehalten
-data-frozen-help = Wenn das aus ist, ändert sich die Anzahl von selbst: Sie sinkt nach einem Sieg ohne falschen Zug und steigt nach einer Niederlage.
 data-tilesets = Kachelsätze
 data-tilesets-all = Alle auswählen
 data-tilesets-none = Alle abwählen
@@ -222,9 +220,6 @@ data-import-summary =
     }, { $losses ->
         [one] { $losses } Niederlage
        *[other] { $losses } Niederlagen
-    }, { $sizes ->
-        [one] { $sizes } gemerkte Brettgröße
-       *[other] { $sizes } gemerkte Brettgrößen
     }, { $sets ->
         [one] { $sets } Kachelsatz
        *[other] { $sets } Kachelsätze

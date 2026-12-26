@@ -173,8 +173,6 @@ setup-error-internal = Something went wrong making the puzzle. Please try differ
 
 data-heading = Your data
 data-local-only = Your data is stored only on this device, in your browser. Nothing is sent anywhere. Clearing your browser data erases it.
-data-frozen = Keep my starting number of open clues as it is
-data-frozen-help = When this is off, the number moves by itself: down after a win without a wrong move, up after a loss.
 data-tilesets = Tile sets
 data-tilesets-all = Select all
 data-tilesets-none = Clear all
@@ -201,9 +199,6 @@ data-import-summary =
     }, { $losses ->
         [one] { $losses } loss
        *[other] { $losses } losses
-    }, { $sizes ->
-        [one] { $sizes } remembered board size
-       *[other] { $sizes } remembered board sizes
     }, { $sets ->
         [one] { $sets } tile set
        *[other] { $sets } tile sets

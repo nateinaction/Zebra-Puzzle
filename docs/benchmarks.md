@@ -168,7 +168,7 @@ as the threshold to revisit a Web Worker), and `6x6` in-app Start-to-paint
 | Group | Why it matters |
 |---|---|
 | `data/to_json/{fresh,used}`, `from_json/...` | Written on every finished puzzle and setting change; read at start and on import. `used` has a result for every size and failure setting. |
-| `data/record`, `preview`, `default_open` | Updating the totals and the adaptive default after a puzzle, and reading them for the set-up form. |
+| `data/record`, `preview` | Updating the totals after a puzzle, and summing them up for an import preview. |
 
 ## Reading the numbers
 

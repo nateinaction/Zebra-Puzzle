@@ -65,7 +65,7 @@ test.describe(() => {
   });
 });
 
-test('finished puzzles are recorded in totals and move the starting default', async ({ page }) => {
+test('finished puzzles are recorded in totals', async ({ page }) => {
   const rows = await loseAndRead(page);
   await playSolution(page, rows, 'warning');
   await page.getByText('You solved it.').first().waitFor();
@@ -75,65 +75,6 @@ test('finished puzzles are recorded in totals and move the starting default', as
   await openStats(page);
   assert.deepEqual([await stat(page, '#stats-3x4-loss', 'wins'), await stat(page, '#stats-3x4-loss', 'losses')], ['0', '1']);
   assert.deepEqual([await stat(page, '#stats-3x4-warning', 'wins'), await stat(page, '#stats-3x4-warning', 'losses')], ['1', '0']);
-  await closeScreen(page);
-  // Default for 3x4 is 2; a loss raised it to 3 and an unaided win lowered it back to 2.
-  await page.fill('#categories', '3');
-  await page.fill('#positions', '4');
-  assert.equal(await page.inputValue('#open'), '2');
-});
-
-test('an aided win does not lower the default', async ({ page }) => {
-  const rows = await loseAndRead(page); // a loss raises the 3x4 default from 2 to 3
-  await page.goto(`/?${settings}&failure=warning`);
-  await page.waitForSelector('[role=grid]');
-  // One wrong move first, so the win is aided.
-  const first = page.locator('[data-state=open]').first();
-  const [, r0, c0] = (await first.getAttribute('id')).split('-').map(Number);
-  await first.locator(`button[aria-label^="${rows[r0].find((_, i) => i !== c0)},"]`).click();
-  await page.locator('#pop-primary').click();
-  await page.locator('.toast.warn').waitFor();
-  for (let r = 0; r < 3; r++) {
-    for (let c = 0; c < 4; c++) {
-      const cell = page.locator(`#cell-${r}-${c}`);
-      if ((await cell.getAttribute('data-state')) !== 'open') continue;
-      await cell.locator(`button[aria-label^="${rows[r][c]},"]`).click();
-      await page.locator('#pop-primary').click();
-    }
-  }
-  await page.getByText('You solved it.').first().waitFor();
-  await openFreshSettings(page);
-  await closeScreen(page);
-  await page.fill('#categories', '3');
-  await page.fill('#positions', '4');
-  assert.equal(await page.inputValue('#open'), '3');
-});
-
-test('an aided win still does not lower the default after a reload', async ({ page }) => {
-  const rows = await loseAndRead(page); // a loss raises the 3x4 default from 2 to 3
-  await page.goto(`/?${settings}&failure=warning`);
-  await page.waitForSelector('[role=grid]');
-  // Trigger a warning, then reload before solving so warned must survive storage.
-  const first = page.locator('[data-state=open]').first();
-  const [, r0, c0] = (await first.getAttribute('id')).split('-').map(Number);
-  await first.locator(`button[aria-label^="${rows[r0].find((_, i) => i !== c0)},"]`).click();
-  await page.locator('#pop-primary').click();
-  await page.locator('.toast.warn').waitFor();
-  await page.reload();
-  await page.waitForSelector('[role=grid]');
-  for (let r = 0; r < 3; r++) {
-    for (let c = 0; c < 4; c++) {
-      const cell = page.locator(`#cell-${r}-${c}`);
-      if ((await cell.getAttribute('data-state')) !== 'open') continue;
-      await cell.locator(`button[aria-label^="${rows[r][c]},"]`).click();
-      await page.locator('#pop-primary').click();
-    }
-  }
-  await page.getByText('You solved it.').first().waitFor();
-  await openFreshSettings(page);
-  await closeScreen(page);
-  await page.fill('#categories', '3');
-  await page.fill('#positions', '4');
-  assert.equal(await page.inputValue('#open'), '3');
 });
 
 test('the clue view is remembered', async ({ page }) => {
@@ -418,7 +359,6 @@ test('every setting and the stats survive export, erase and import', async ({ pa
   await page.locator('#clue-view-words').click();
   await page.locator('#sound-toggle').uncheck();
   await page.locator('#volume').fill('25');
-  await page.locator('#frozen').check();
   await page.locator('#wrong-toggle').uncheck();
   await page.locator('#timer-toggle').check();
   await page.locator('#ts-music').uncheck();
@@ -566,14 +506,16 @@ test('export and import round trip, and a bad file changes nothing', async ({ pa
   const doc = JSON.parse(decodeURIComponent(href.split(',')[1]));
   assert.equal(doc.format, 'zebra-player-data');
   assert.ok(Object.values(doc.sections).every((s) => s.version === 1));
-  doc.sections.difficulty.data.frozen = true;
+  doc.sections.settings.data.sound_on = false;
+  // Files from before the section was retired hold numbers here.
+  doc.sections.difficulty.data = { open_by_size: { '4x5': 2 }, frozen: true };
   await page.fill('#import-text', JSON.stringify(doc));
   await page.locator('#import-preview').click();
   await page.getByText(/This file holds/).waitFor();
   await page.locator('#import-apply').click();
   await page.getByText('Your data was replaced.').waitFor();
   await openFreshSettings(page);
-  assert.equal(await page.locator('#frozen').isChecked(), true);
+  assert.equal(await page.locator('#sound-toggle').isChecked(), false);
   // A bad file is refused with a message and leaves the data alone.
   await page.fill('#import-text', JSON.stringify({ format: 'zebra-player-data', sections: {} }));
   await page.locator('#import-preview').click();
@@ -585,12 +527,12 @@ test('export and import round trip, and a bad file changes nothing', async ({ pa
   await page.locator('#import-preview').click();
   await page.getByText(/newer or unknown version of the totals section/).waitFor();
   await openFreshSettings(page);
-  assert.equal(await page.locator('#frozen').isChecked(), true);
+  assert.equal(await page.locator('#sound-toggle').isChecked(), false);
   // Erase puts everything back.
   await page.locator('#erase').click();
   await page.locator('#confirm-yes').click();
   await page.getByText('Your data was erased from this device.').waitFor();
-  assert.equal(await page.locator('#frozen').isChecked(), false);
+  assert.equal(await page.locator('#sound-toggle').isChecked(), true);
 });
 
 // Throwing from localStorage getter intentionally logs theme-read console warnings.
@@ -613,14 +555,14 @@ test.describe(() => {
 
 test('export, wipe, then import brings everything back', async ({ page }) => {
   await openFreshSettings(page);
-  await page.locator('#frozen').check();
+  await page.locator('#sound-toggle').uncheck();
   await page.locator('#ts-music').uncheck();
   const href = await page.locator('#download').getAttribute('href');
   const exported = decodeURIComponent(href.split(',')[1]);
   await page.locator('#erase').click();
   await page.locator('#confirm-yes').click();
   await page.getByText('Your data was erased from this device.').waitFor();
-  assert.equal(await page.locator('#frozen').isChecked(), false);
+  assert.equal(await page.locator('#sound-toggle').isChecked(), true);
   assert.equal(await page.locator('#ts-music').isChecked(), true);
   // Storage is empty; the export alone restores the player's choices.
   assert.equal(await page.evaluate(() => localStorage.getItem('zebra.player')), null);
@@ -629,7 +571,7 @@ test('export, wipe, then import brings everything back', async ({ page }) => {
   await page.getByText(/This file holds/).waitFor();
   await page.locator('#import-apply').click();
   await page.getByText('Your data was replaced.').waitFor();
-  assert.equal(await page.locator('#frozen').isChecked(), true);
+  assert.equal(await page.locator('#sound-toggle').isChecked(), false);
   assert.equal(await page.locator('#ts-music').isChecked(), false);
   // The erase button says what it cannot reach.
   assert.match(await page.locator('#data').textContent(), /cannot reach files you exported/);
@@ -644,12 +586,29 @@ test.describe(() => {
     await page.goto('/');
     await page.getByText(/Saved data could not be read/).waitFor();
     await openSettings(page);
-    assert.equal(await page.locator('#frozen').isChecked(), false);
     // The only things stored are settings, never anything about the player.
     assert.match(await page.locator('#data').textContent(), /Nothing is sent anywhere/);
     assert.equal(await page.locator('#sound-toggle').isChecked(), true);
     await closeScreen(page);
   });
+});
+
+test('a win or a loss does not move the open clues offered next', async ({ page }) => {
+  // Stored by an earlier version, which offered this number next.
+  const old = (doc) => { doc.sections.difficulty.data = { open_by_size: { '3x4': 0 }, frozen: false }; return JSON.stringify(doc); };
+  await openFreshSettings(page);
+  const href = await page.locator('#download').getAttribute('href');
+  const stored = old(JSON.parse(decodeURIComponent(href.split(',')[1])));
+  await page.evaluate((text) => localStorage.setItem('zebra.player', text), stored);
+  const offered = async () => {
+    await page.goto('/');
+    await page.locator('#categories').fill('3');
+    await page.locator('#positions').fill('4');
+    return page.locator('#open').inputValue();
+  };
+  assert.equal(await offered(), '2');
+  await loseAndRead(page);
+  assert.equal(await offered(), '2');
 });
 
 test('the new-puzzle form starts from the values used last', async ({ page }) => {

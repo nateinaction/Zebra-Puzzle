@@ -839,7 +839,7 @@ mod tests {
     #[test]
     fn warned_persists_across_reload_and_keeps_win_aided() {
         use zebra_core::play::Status;
-        use zebra_data::{default_open, record, GameResult, PlayerData};
+        use zebra_data::GameResult;
 
         let start = start_play(Failure::WarningOnly);
         let clue_count = start.view().clues.len();
@@ -899,26 +899,5 @@ mod tests {
         }
         assert_eq!(reloaded.status(), Status::Won);
         assert_eq!(reloaded.result(), Some(GameResult::Win { unaided: false }));
-
-        // Verify adaptive difficulty: a prior loss raises default open clues,
-        // and the post-reload aided win does not lower it back.
-        let after_loss = record(
-            &PlayerData::default(),
-            3,
-            4,
-            Failure::LossOnFail,
-            GameResult::Loss,
-        )
-        .expect("records loss");
-        let raised = default_open(&after_loss, 3, 4);
-        let after_aided = record(
-            &after_loss,
-            3,
-            4,
-            Failure::WarningOnly,
-            reloaded.result().expect("finished"),
-        )
-        .expect("records aided win");
-        assert_eq!(default_open(&after_aided, 3, 4), raised);
     }
 }

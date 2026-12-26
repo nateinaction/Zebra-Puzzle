@@ -18,7 +18,6 @@
       "additionalProperties": false,
       "required": [
         "settings",
-        "difficulty",
         "tile_sets",
         "totals",
         "tips"
@@ -220,7 +219,7 @@
       ],
       "properties": {
         "open_by_size": {
-          "description": "Default starting open clues per canonical board size (<categories>x<positions>). Each value is at most floor(categories * positions * 3 / 8), capped at 255.",
+          "description": "Retired: written empty and ignored when read. Older files hold default starting open clues per canonical board size (<categories>x<positions>). Each value is at most floor(categories * positions * 3 / 8), capped at 255.",
           "type": "object",
           "additionalProperties": false,
           "patternProperties": {
