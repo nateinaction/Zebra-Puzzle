@@ -12,7 +12,7 @@ Features like leaderboards (see #5) are built as derived views over facts, never
 
 The stats page is such a view: it sums up finished puzzles when the player opens it, and never comes up by itself. It has no streaks, ranks or goals. The player chooses what it counts, in the statistics part of the settings: one switch for all stats and the page itself, and under it one each for wins and losses, wrong moves, and the timer. Wins and losses were always counted, so they and wrong moves start on; everything about time belongs to the timer and starts off. A count that is off is neither recorded nor shown, and with nothing left to count the page leaves the menu. The player can clear the stats without losing any other data.
 
-Two non-compulsive helpers are on by default and stay consistent with this rule: short synthesized confirmation sounds (#30), which reinforce visual and text feedback for accessibility (ADR 0001) and can be switched off at any time; and the adaptive starting open-clue count (#12), which only moves the free-play default (never rewards, ranks, or recommends a climb) and can be changed or frozen by hand.
+One non-compulsive helper is on by default and stays consistent with this rule: short synthesized confirmation sounds (#30), which reinforce visual and text feedback for accessibility (ADR 0001) and can be switched off at any time. The number of open clues offered for a new puzzle depends only on the board size; it does not follow wins or losses.
 
 ## How we check
 

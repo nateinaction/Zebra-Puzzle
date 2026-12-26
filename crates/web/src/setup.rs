@@ -77,12 +77,18 @@ pub const SIZE_PRESETS: [SizePreset; 3] = [
     },
 ];
 
+/// The given positions the form offers until the player picks a number.
+#[must_use]
+pub fn suggested_open(categories: u8, positions: u8) -> u8 {
+    open_cap(categories, positions) / 2
+}
+
 /// Shortcut values for the given-positions field: many, some, none. They only
 /// fill the field in; a puzzle never records or shows which one was used.
 #[must_use]
 pub fn presets(categories: u8, positions: u8) -> [u8; 3] {
     let cap = open_cap(categories, positions);
-    [cap, cap / 2, 0]
+    [cap, suggested_open(categories, positions), 0]
 }
 
 impl SetupError {
