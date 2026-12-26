@@ -144,18 +144,19 @@ pub fn is_narrow_sheet() -> bool {
         .is_some_and(|m| m.matches())
 }
 
+/// True when `target` is an element inside an ancestor matching `selector`.
+#[must_use]
+pub fn target_within(target: Option<web_sys::EventTarget>, selector: &str) -> bool {
+    target
+        .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+        .is_some_and(|el| el.closest(selector).ok().flatten().is_some())
+}
+
 /// True when `target` is inside a text input, textarea, select, or editable
 /// region where global keyboard shortcuts should yield to native editing.
 #[must_use]
 pub fn is_editable_target(target: Option<web_sys::EventTarget>) -> bool {
-    target
-        .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
-        .is_some_and(|el| {
-            el.closest("input, textarea, select, [contenteditable]")
-                .ok()
-                .flatten()
-                .is_some()
-        })
+    target_within(target, "input, textarea, select, [contenteditable]")
 }
 
 /// True when `related` is a DOM node contained inside `container`.
