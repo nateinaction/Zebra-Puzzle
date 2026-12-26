@@ -51,16 +51,19 @@ const COUNTS: [Switch; 3] = [
     },
 ];
 
+/// Label id shared between the "Keep stats" switch and its dependent group.
+const STATS_LABEL: &str = "stats-toggle-label";
+
 fn row(
     i18n: I18n,
     data: RwSignal<PlayerData>,
     notice: RwSignal<Option<Notice>>,
     switch: &Switch,
+    label_id: Option<&'static str>,
 ) -> impl IntoView {
     let (id, read, write) = (switch.id, switch.read, switch.write);
     let help_id = format!("{id}-help");
     let described_by = help_id.clone();
-    let label_id = format!("{id}-label");
     let checked = move || data.with(read);
     let toggle = move |ev| {
         let mut next = data.get_untracked();
@@ -99,10 +102,10 @@ pub fn StatsSettings(
     view! {
         <section class="card" aria-labelledby="settings-stats">
             <h3 id="settings-stats">{say_text(i18n, "settings-stats")}</h3>
-            {row(i18n, data, notice, &ALL)}
+            {row(i18n, data, notice, &ALL, Some(STATS_LABEL))}
             <Show when=boxed_fn(Box::new(move || on.get()))>
-                <div class="set-children" role="group" aria-labelledby="stats-toggle-label">
-                    {COUNTS.iter().map(|count| row(i18n, data, notice, count)).collect_view()}
+                <div class="set-children" role="group" aria-labelledby=STATS_LABEL>
+                    {COUNTS.iter().map(|count| row(i18n, data, notice, count, None)).collect_view()}
                 </div>
             </Show>
         </section>

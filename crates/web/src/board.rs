@@ -20,7 +20,7 @@ use crate::art::tile_art;
 use crate::clues;
 use crate::dom::{
     close_on_tab_focusout, focus_id, focus_soon, is_portrait, keep_popover_in_view,
-    schedule_tab_exit,
+    schedule_tab_exit, target_within,
 };
 use crate::dom_ids;
 use crate::game::{
@@ -168,22 +168,26 @@ pub fn Board(
     set_timeout(update_scroll_cue, Duration::ZERO);
     let on_resize = window_event_listener(ev::resize, move |_| update_scroll_cue());
     on_cleanup(move || on_resize.remove());
+    let close_popover = move || {
+        let _ = popover.try_set(None);
+        let _ = popover_open.try_set(false);
+        // A popover that closes under a stationary pointer takes `mouseleave`
+        // with it, so clear the hovered cell here rather than waiting for motion.
+        let _ = hover.try_set(None);
+    };
     // Dismiss an open board popover when clicking or tapping outside it.
     let on_doc_click = window_event_listener(ev::click, move |_| {
         if popover.try_get_untracked().flatten().is_some() {
-            let _ = popover.try_set(None);
-            let _ = popover_open.try_set(false);
+            close_popover();
         }
     });
     on_cleanup(move || on_doc_click.remove());
-    // A popover that closes under the pointer takes `mouseleave` with it, so
-    // the lanes also go when the pointer turns up anywhere outside a cell.
+    // Clear the hovered cell if the pointer turns up outside every cell without
+    // firing `mouseleave` on the previous one.
     let on_elsewhere = window_event_listener(ev::mouseover, move |ev| {
-        let over_cell = ev
-            .target()
-            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
-            .is_some_and(|e| e.closest(dom_ids::SEL_CELL).ok().flatten().is_some());
-        if !over_cell && hover.try_get_untracked().flatten().is_some() {
+        if hover.try_get_untracked().flatten().is_some()
+            && !target_within(ev.target(), dom_ids::SEL_CELL)
+        {
             let _ = hover.try_set(None);
         }
     });
@@ -192,13 +196,13 @@ pub fn Board(
     // requested externally (e.g. on Undo).
     Effect::new(move |_| {
         if clue_pop.get().is_some() {
-            popover.set(None);
-            popover_open.set(false);
+            close_popover();
         }
     });
     Effect::new(move |_| {
         if !popover_open.get() {
-            popover.set(None);
+            let _ = popover.try_set(None);
+            let _ = hover.try_set(None);
         }
     });
 
@@ -311,8 +315,7 @@ pub fn Board(
         let Some(p) = popover.get_untracked() else {
             return;
         };
-        popover.set(None);
-        popover_open.set(false);
+        close_popover();
         let cell = CellId {
             category: small(p.r),
             position: small(p.c),
@@ -518,8 +521,7 @@ pub fn Board(
                         on:click=boxed_ev(Box::new(move |ev: web_sys::MouseEvent| {
                             ev.stop_propagation();
                             if popover.get_untracked() == Some(Pop { r, c, t: Some(t) }) {
-                                popover.set(None);
-                                popover_open.set(false);
+                                close_popover();
                             } else {
                                 open_popover(r, c, Some(t));
                             }
@@ -590,15 +592,11 @@ pub fn Board(
                     // Tapping an answered cell offers to take the answer back,
                     // as Enter does. Repeat click toggles it closed. Clicks
                     // inside the popover are its own.
-                    let inside_popover = ev
-                        .target()
-                        .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
-                        .is_some_and(|e| e.closest(dom_ids::SEL_DIALOG).ok().flatten().is_some());
+                    let inside_popover = target_within(ev.target(), dom_ids::SEL_DIALOG);
                     if !inside_popover && matches!(summary.get_untracked(), CellSummary::Answered(_)) {
                         ev.stop_propagation();
                         if popover.get_untracked() == Some(Pop { r, c, t: None }) {
-                            popover.set(None);
-                            popover_open.set(false);
+                            close_popover();
                         } else {
                             open_popover(r, c, None);
                         }
@@ -627,20 +625,14 @@ pub fn Board(
                                     schedule_tab_exit(
                                         pop_tabbing,
                                         dom_ids::SEL_CELL_POPOVER,
-                                        move || {
-                                            let _ = popover.try_set(None);
-                                            let _ = popover_open.try_set(false);
-                                        },
+                                        close_popover,
                                     );
                                 }
                                 _ => {}
                             }
                         }))
                         on:focusout=boxed_ev(Box::new(move |ev: web_sys::FocusEvent| {
-                            close_on_tab_focusout(pop_tabbing, &ev, || {
-                                let _ = popover.try_set(None);
-                                let _ = popover_open.try_set(false);
-                            });
+                            close_on_tab_focusout(pop_tabbing, &ev, close_popover);
                         }))
                     >
                         {move || {

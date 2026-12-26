@@ -743,8 +743,7 @@ test('the row and column marks follow the pointer and the open tile, then go', a
   assert.equal(await page.locator('.cand[data-open=true]').getAttribute('id'), 'cand-0-0-0');
   assert.equal(await page.locator('.cell[data-band=both]').getAttribute('id'), 'cell-0-0');
   assert.equal(await marked.count(), 6, 'the cell, two more in its column and three in its row');
-  // The sheet closes under the mouse, which is then over no cell.
+  // The sheet closes under a stationary pointer, so the marks go right away.
   await page.locator('.cell .popover [data-act=hide]').click();
-  await page.mouse.move(0, 0);
   await page.waitForFunction(() => !document.querySelector('.cell:not([data-glow="0"]), .cand[data-open=true]'));
 });
