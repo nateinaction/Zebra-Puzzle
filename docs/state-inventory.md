@@ -57,6 +57,7 @@ style, a marker or a mark, not a color), **Color** or tone (never the only one),
 | Focus | Shape (a 3 px outline), the browser's own focus order, Announcement where the page moves focus |
 | Pressed toggle (clue view, setup presets) | Text (the label), `aria-pressed`, Shape/Color (filled and outlined when on) |
 | Switch and tile-set card (sound, frozen default, statistics switches, tile sets) | Text (the label), native checkbox `checked` state (with `role="switch"` on switches), Shape (thumb position on switches; ticked checkbox on tile sets), Color (filled when on) |
+| Settings under a switch (volume under sound, each count under "Keep stats") | Text (their labels, grouped under the switch's name), Shape (indented on a line below the switch); not shown while the switch is off, and each keeps its value |
 | Clue filter | Text (the label beside the word "Filters"; on upright phones, in the accessible name while the clue's sign is shown on screen), `aria-pressed`, Shape (a checkbox, ticked when on; dashed border when off on upright phones), Color (clue tint when on) |
 | Asking before data is removed | Text (a question as the title of a dialog, and what will be gone), Shape (the dialog over a dimmed page), focus moves to Cancel |
 | Page arrow of the clues | Text (accessible name), Shape (an arrow; it is there only when there is a page that way) |

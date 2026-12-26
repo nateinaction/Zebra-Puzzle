@@ -60,6 +60,7 @@ fn row(
     let (id, read, write) = (switch.id, switch.read, switch.write);
     let help_id = format!("{id}-help");
     let described_by = help_id.clone();
+    let label_id = format!("{id}-label");
     let checked = move || data.with(read);
     let toggle = move |ev| {
         let mut next = data.get_untracked();
@@ -69,7 +70,7 @@ fn row(
     view! {
         <div class="set-row">
             <div>
-                <label for=id>{say_text(i18n, switch.label)}</label>
+                <label for=id id=label_id>{say_text(i18n, switch.label)}</label>
                 <p class="help" id=help_id>{say_text(i18n, switch.help)}</p>
             </div>
             <input type="checkbox" id=id role="switch" aria-describedby=described_by
@@ -80,7 +81,7 @@ fn row(
 }
 
 /// The stats part of the settings page. The single counts are listed only while
-/// stats are on, since they do nothing without it.
+/// stats are on, since they do nothing without it. Each keeps its choice meanwhile.
 #[component]
 #[allow(
     clippy::must_use_candidate,
@@ -100,7 +101,9 @@ pub fn StatsSettings(
             <h3 id="settings-stats">{say_text(i18n, "settings-stats")}</h3>
             {row(i18n, data, notice, &ALL)}
             <Show when=boxed_fn(Box::new(move || on.get()))>
-                {COUNTS.iter().map(|count| row(i18n, data, notice, count)).collect_view()}
+                <div class="set-children" role="group" aria-labelledby="stats-toggle-label">
+                    {COUNTS.iter().map(|count| row(i18n, data, notice, count)).collect_view()}
+                </div>
             </Show>
         </section>
     }
