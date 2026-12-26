@@ -109,6 +109,33 @@ pub fn new_puzzle() {
     }
 }
 
+/// Icon drawn beside a top-bar menu item.
+#[derive(Clone, Copy)]
+enum MenuIcon {
+    New,
+    Stats,
+    Settings,
+    Help,
+}
+
+impl MenuIcon {
+    const fn path(self) -> &'static str {
+        match self {
+            Self::New => "M10 4v12M4 10h12",
+            Self::Stats => "M4 16v-5M10 16V4M16 16V8",
+            Self::Settings => {
+                "M3 6h6M13 6h4M3 14h4M11 14h6M13 6a2 2 0 1 1-4 0a2 2 0 1 1 4 0M11 14a2 2 0 1 1-4 0a2 2 0 1 1 4 0"
+            }
+            Self::Help => "M7 7.5a3 3 0 1 1 4.5 2.6Q10 11 10 12.5M10 16v.01",
+        }
+    }
+}
+
+/// The line drawing beside a menu item. The item's text names it.
+fn menu_icon(icon: MenuIcon) -> impl IntoView {
+    view! { <svg class="menu-icon" viewBox="0 0 20 20" aria-hidden="true"><path d=icon.path() /></svg> }
+}
+
 /// The top bar with the hamburger menu, game title, and feedback button.
 #[component]
 #[allow(
@@ -196,20 +223,22 @@ pub fn TopBar(
                     }))
                 >
                     <button type="button" id=dom_ids::MENU_NEW on:click=boxed_ev(Box::new(move |_| new_puzzle()))>
+                        {menu_icon(MenuIcon::New)}
                         {say_text(i18n, "new-puzzle")}
                     </button>
                     {[
-                        (dom_ids::MENU_STATS, Screen::Stats, "stats-title"),
-                        (dom_ids::MENU_SETTINGS, Screen::Settings, "menu-settings"),
-                        (dom_ids::MENU_HOWTO, Screen::Help, "help-open"),
+                        (dom_ids::MENU_STATS, Screen::Stats, MenuIcon::Stats, "stats-title"),
+                        (dom_ids::MENU_SETTINGS, Screen::Settings, MenuIcon::Settings, "menu-settings"),
+                        (dom_ids::MENU_HOWTO, Screen::Help, MenuIcon::Help, "help-open"),
                     ]
                     .into_iter()
-                    .filter(|&(id, _, _)| {
+                    .filter(|&(id, _, _, _)| {
                         id != dom_ids::MENU_STATS || data.with_untracked(PlayerData::counts_anything)
                     })
-                    .map(|(id, target, msg)| {
+                    .map(|(id, target, icon, msg)| {
                         view! {
                             <button type="button" id=id on:click=boxed_ev(Box::new(move |_| go(target)))>
+                                {menu_icon(icon)}
                                 {say_text(i18n, msg)}
                             </button>
                         }

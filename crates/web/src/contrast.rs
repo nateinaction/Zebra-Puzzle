@@ -14,6 +14,9 @@ const CSS: &str = include_str!("../style.css");
 
 const CLUE_KINDS: [&str; 5] = ["near", "directional", "vertical", "between", "open"];
 const SHAPE_COLORS: [&str; 6] = ["red", "blue", "green", "orange", "purple", "yellow"];
+const BAND_CELL_MIX: &str = "color-mix(in srgb, var(--cellbg) 82%, var(--acc))";
+const BAND_CAND_MIX: &str = "color-mix(in srgb, var(--box) 90%, var(--acc))";
+const GLOW_WASH_MIX: &str = "rgb(var(--glow) / 0.16)";
 
 type Rgb = (u8, u8, u8);
 
@@ -62,6 +65,17 @@ fn hex(text: &str) -> Option<Rgb> {
     Some((byte(0)?, byte(2)?, byte(4)?))
 }
 
+fn rgb_triplet(text: &str) -> Option<Rgb> {
+    let mut parts = text.split_whitespace();
+    let r = parts.next()?.parse().ok()?;
+    let g = parts.next()?.parse().ok()?;
+    let b = parts.next()?.parse().ok()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    Some((r, g, b))
+}
+
 /// The text from `marker` to the next closing brace.
 fn block<'a>(marker: &str) -> &'a str {
     let start = CSS
@@ -71,7 +85,7 @@ fn block<'a>(marker: &str) -> &'a str {
     rest.split_once('}').map_or(rest, |(inside, _)| inside)
 }
 
-/// `--name: #hex;` declarations in a block.
+/// `--name: #hex;` and `--name: R G B;` declarations in a block.
 fn colors(text: &str) -> BTreeMap<String, Rgb> {
     text.split(';')
         .filter_map(|decl| {
@@ -80,9 +94,18 @@ fn colors(text: &str) -> BTreeMap<String, Rgb> {
                 .map_or(decl, |(_, d)| d)
                 .split_once(':')?;
             let name = name.trim().strip_prefix("--")?;
-            Some((name.to_string(), hex(value.trim())?))
+            let value = value.trim();
+            Some((name.to_string(), hex(value).or_else(|| rgb_triplet(value))?))
         })
         .collect()
+}
+
+fn band_cell(theme: &BTreeMap<String, Rgb>) -> Rgb {
+    mix_srgb(get(theme, "cellbg"), 0.82, get(theme, "acc"))
+}
+
+fn band_cand(theme: &BTreeMap<String, Rgb>) -> Rgb {
+    mix_srgb(get(theme, "box"), 0.90, get(theme, "acc"))
 }
 
 fn light() -> BTreeMap<String, Rgb> {
@@ -180,19 +203,24 @@ fn check(name: &str, theme: &BTreeMap<String, Rgb>) {
     }
 
     // Banded cells and candidates mix the base surface with `--acc`.
-    let band_cell = mix_srgb(get(theme, "cellbg"), 0.72, get(theme, "acc"));
-    let band_cand = mix_srgb(get(theme, "box"), 0.80, get(theme, "acc"));
-    for (surface_name, surface) in [("band-cell", band_cell), ("band-cand", band_cand)] {
-        let lit_ratio = ratio(get(theme, "lit"), surface);
-        assert!(
-            lit_ratio >= 3.0,
-            "{name}: lit against {surface_name} is {lit_ratio:.2}:1, needs 3:1"
-        );
-        let bad_ratio = ratio(get(theme, "bad"), surface);
-        assert!(
-            bad_ratio >= 3.0,
-            "{name}: bad against {surface_name} is {bad_ratio:.2}:1, needs 3:1"
-        );
+    assert!(
+        CSS.contains(BAND_CELL_MIX),
+        "style.css must wire `{BAND_CELL_MIX}`"
+    );
+    assert!(
+        CSS.contains(BAND_CAND_MIX),
+        "style.css must wire `{BAND_CAND_MIX}`"
+    );
+    let band_cell_bg = band_cell(theme);
+    let band_cand_bg = band_cand(theme);
+    for (surface_name, surface) in [("band-cell", band_cell_bg), ("band-cand", band_cand_bg)] {
+        for token in ["lit", "bad", "focus"] {
+            let r = ratio(get(theme, token), surface);
+            assert!(
+                r >= 3.0,
+                "{name}: {token} against {surface_name} is {r:.2}:1, needs 3:1"
+            );
+        }
     }
 }
 
@@ -221,11 +249,18 @@ fn check_clue_tints(name: &str, theme: &BTreeMap<String, Rgb>) {
 }
 
 fn check_shapes(name: &str, theme: &BTreeMap<String, Rgb>) {
+    assert!(
+        CSS.contains(GLOW_WASH_MIX),
+        "style.css must wire `{GLOW_WASH_MIX}`"
+    );
     let bg = get(theme, "bg");
     let answer_bg = get(theme, "answer");
     let box_bg = get(theme, "box");
     let cell_bg = get(theme, "cellbg");
-    let band_cand = mix_srgb(box_bg, 0.80, get(theme, "acc"));
+    let band_cand_bg = band_cand(theme);
+    let glow = get(theme, "glow");
+    let glow_box = mix_srgb(box_bg, 0.84, glow);
+    let glow_band = mix_srgb(band_cand_bg, 0.84, glow);
     let ok_bg = get(theme, "ok");
 
     for color in SHAPE_COLORS {
@@ -241,7 +276,9 @@ fn check_shapes(name: &str, theme: &BTreeMap<String, Rgb>) {
             ("answer", answer_bg),
             ("box", box_bg),
             ("cellbg", cell_bg),
-            ("band-cand", band_cand),
+            ("band-cand", band_cand_bg),
+            ("glow-box", glow_box),
+            ("glow-band", glow_band),
             ("ok", ok_bg),
         ] {
             let r = ratio(fill, surface);

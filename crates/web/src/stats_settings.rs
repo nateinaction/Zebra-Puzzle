@@ -51,11 +51,15 @@ const COUNTS: [Switch; 3] = [
     },
 ];
 
+/// Label id shared between the "Keep stats" switch and its dependent group.
+const STATS_LABEL: &str = "stats-toggle-label";
+
 fn row(
     i18n: I18n,
     data: RwSignal<PlayerData>,
     notice: RwSignal<Option<Notice>>,
     switch: &Switch,
+    label_id: Option<&'static str>,
 ) -> impl IntoView {
     let (id, read, write) = (switch.id, switch.read, switch.write);
     let help_id = format!("{id}-help");
@@ -69,7 +73,7 @@ fn row(
     view! {
         <div class="set-row">
             <div>
-                <label for=id>{say_text(i18n, switch.label)}</label>
+                <label for=id id=label_id>{say_text(i18n, switch.label)}</label>
                 <p class="help" id=help_id>{say_text(i18n, switch.help)}</p>
             </div>
             <input type="checkbox" id=id role="switch" aria-describedby=described_by
@@ -80,7 +84,7 @@ fn row(
 }
 
 /// The stats part of the settings page. The single counts are listed only while
-/// stats are on, since they do nothing without it.
+/// stats are on, since they do nothing without it. Each keeps its choice meanwhile.
 #[component]
 #[allow(
     clippy::must_use_candidate,
@@ -98,9 +102,11 @@ pub fn StatsSettings(
     view! {
         <section class="card" aria-labelledby="settings-stats">
             <h3 id="settings-stats">{say_text(i18n, "settings-stats")}</h3>
-            {row(i18n, data, notice, &ALL)}
+            {row(i18n, data, notice, &ALL, Some(STATS_LABEL))}
             <Show when=boxed_fn(Box::new(move || on.get()))>
-                {COUNTS.iter().map(|count| row(i18n, data, notice, count)).collect_view()}
+                <div class="set-children" role="group" aria-labelledby=STATS_LABEL>
+                    {COUNTS.iter().map(|count| row(i18n, data, notice, count, None)).collect_view()}
+                </div>
             </Show>
         </section>
     }
