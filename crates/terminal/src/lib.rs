@@ -33,9 +33,19 @@ fn name(tile: Tile) -> String {
     format!("{letter}{}", tile.index)
 }
 
-/// Category index as an uppercase letter (`0` -> `'A'`, `1` -> `'B'`, ...).
-fn category_letter(category: u8) -> char {
-    char::from(b'A'.saturating_add(category))
+/// Letters in the alphabet that names categories.
+const LETTERS: u8 = 26;
+
+/// Category index in letters, as spreadsheets name columns (`0` -> `A`,
+/// `25` -> `Z`, `26` -> `AA`, ...).
+fn category_letter(category: u8) -> String {
+    let letter = |n: u8| char::from(b'A' + n % LETTERS);
+    (category / LETTERS)
+        .checked_sub(1)
+        .map(letter)
+        .into_iter()
+        .chain([letter(category)])
+        .collect()
 }
 
 /// Human-readable status label.
@@ -190,7 +200,6 @@ pub fn format_params_error(error: ParamsError) -> String {
         ParamsError::Board(BoardError::NoPositions) => {
             "board must have at least one position".into()
         }
-        ParamsError::Board(BoardError::TooManyCategories) => "too many categories for board".into(),
         ParamsError::Board(BoardError::TooManyPositions) => "too many positions for board".into(),
         ParamsError::TooFewCategories => "board needs at least 3 categories".into(),
         ParamsError::TooFewPositions => "board needs at least 4 positions".into(),
@@ -280,16 +289,22 @@ fn render_cell(cell: &CellView) -> String {
     }
 }
 
-/// Parses a category argument: either a letter (`A`/`a` -> 0, `B`/`b` -> 1, ...)
-/// or a decimal number (`0`, `1`, ...).
+/// Parses a category argument: either letters as [`category_letter`] writes them,
+/// in either case (`A`/`a` -> 0, `AA`/`aa` -> 26, ...), or a decimal number (`0`, `1`, ...).
 fn parse_category(token: &str) -> Result<u8, String> {
-    if let [byte] = token.as_bytes() {
-        if byte.is_ascii_alphabetic() {
-            return Ok(byte.to_ascii_uppercase() - b'A');
-        }
-    }
-    token
-        .parse::<u8>()
+    let letter = |byte: u8| {
+        byte.is_ascii_alphabetic()
+            .then(|| byte.to_ascii_uppercase() - b'A')
+    };
+    let named = match *token.as_bytes() {
+        [only] => letter(only),
+        [first, second] => letter(first)
+            .zip(letter(second))
+            .and_then(|(first, second)| (first + 1).checked_mul(LETTERS)?.checked_add(second)),
+        _ => None,
+    };
+    named
+        .map_or_else(|| token.parse::<u8>(), Ok)
         .map_err(|_| format!("invalid category {token:?}: expected a letter (A, B, ...) or number"))
 }
 

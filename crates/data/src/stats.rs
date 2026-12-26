@@ -140,7 +140,7 @@ pub fn by_kind(data: &PlayerData) -> Vec<KindSums> {
         .cloned()
         .chain(data.times.by_kind.keys().filter_map(|k| kind_of_time(k)))
         .collect();
-    kinds
+    let mut out: Vec<KindSums> = kinds
         .iter()
         .filter_map(|key| {
             let (categories, positions, failure) = parse_totals_key(key)?;
@@ -154,7 +154,9 @@ pub fn by_kind(data: &PlayerData) -> Vec<KindSums> {
                 sums: sums(data, tally, &detail, &timed, failure),
             })
         })
-        .collect()
+        .collect();
+    out.sort_by_key(|k| (k.categories, k.positions, k.failure.token()));
+    out
 }
 
 /// Every kind together. There is no average or best here: times for boards of
@@ -209,6 +211,21 @@ mod tests {
         let mut data = PlayerData::default();
         data.times.enabled = true;
         data
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn by_kind_orders_boards_numerically_past_nine_categories() {
+        let data =
+            record(&PlayerData::default(), 41, 9, Failure::WarningOnly, UNAIDED).expect("ok");
+        let data = record(&data, 10, 9, Failure::WarningOnly, UNAIDED).expect("ok");
+        let data = record(&data, 4, 5, Failure::WarningOnly, UNAIDED).expect("ok");
+        let data = record(&data, 9, 9, Failure::WarningOnly, UNAIDED).expect("ok");
+        let sizes: Vec<(u8, u8)> = by_kind(&data)
+            .into_iter()
+            .map(|k| (k.categories, k.positions))
+            .collect();
+        assert_eq!(sizes, vec![(4, 5), (9, 9), (10, 9), (41, 9)]);
     }
 
     #[test]

@@ -282,7 +282,7 @@ mod tests {
         CellId { category, position }
     }
 
-    fn clue(index: u8, hidden: bool) -> Step {
+    fn clue(index: u16, hidden: bool) -> Step {
         Step::Clue { index, hidden }
     }
 

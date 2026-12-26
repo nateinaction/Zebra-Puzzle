@@ -134,23 +134,49 @@ pub fn seed_hex(seed: &[u8; 32]) -> String {
         .collect()
 }
 
-/// A move as four characters: its kind, then category, position and tile in
-/// base 36. A clear has no tile, written as 0.
+/// Digits accepted by the legacy 4-character step format (base 36, then `A`-`Z`).
+const LEGACY_DIGITS: &[u8; 62] = b"0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+
+fn undigit(c: char) -> Option<u8> {
+    let at = LEGACY_DIGITS.iter().position(|&d| char::from(d) == c)?;
+    u8::try_from(at).ok()
+}
+
+/// Parses a canonical decimal `u8`: ASCII digits only, no leading `+`, and no
+/// leading `0` except `"0"`.
+fn parse_u8(text: &str) -> Option<u8> {
+    if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    if text.len() > 1 && text.starts_with('0') {
+        return None;
+    }
+    text.parse().ok()
+}
+
+/// Parses a canonical decimal `u16`: ASCII digits only, no leading `+`, and no
+/// leading `0` except `"0"`.
+fn parse_u16(text: &str) -> Option<u16> {
+    if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    if text.len() > 1 && text.starts_with('0') {
+        return None;
+    }
+    text.parse().ok()
+}
+
+/// A move as a `;`-terminated decimal token: `C<cat>.<pos>.<tile>;`,
+/// `H<cat>.<pos>.<tile>;`, `R<cat>.<pos>.<tile>;`, or `X<cat>.<pos>;`.
+/// Scales to any `u8` board dimension without fixed-width limits.
 #[must_use]
 pub fn encode_move(action: Action) -> String {
-    let digit = |n: u8| char::from_digit(u32::from(n), 36).unwrap_or('0');
-    let (kind, cell, tile) = match action {
-        Action::Choose { cell, tile } => ('C', cell, tile),
-        Action::Hide { cell, tile } => ('H', cell, tile),
-        Action::Restore { cell, tile } => ('R', cell, tile),
-        Action::Clear { cell } => ('X', cell, 0),
-    };
-    format!(
-        "{kind}{}{}{}",
-        digit(cell.category),
-        digit(cell.position),
-        digit(tile)
-    )
+    match action {
+        Action::Choose { cell, tile } => format!("C{}.{}.{tile};", cell.category, cell.position),
+        Action::Hide { cell, tile } => format!("H{}.{}.{tile};", cell.category, cell.position),
+        Action::Restore { cell, tile } => format!("R{}.{}.{tile};", cell.category, cell.position),
+        Action::Clear { cell } => format!("X{}.{};", cell.category, cell.position),
+    }
 }
 
 /// One thing the player can take back: a move on the board, or a clue hidden or
@@ -163,39 +189,82 @@ pub enum Step {
     /// The clue with this index was hidden (`true`) or shown again.
     Clue {
         /// Index in the puzzle's clue list.
-        index: u8,
+        index: u16,
         /// Whether the step hid it.
         hidden: bool,
     },
 }
 
-/// A step as four characters: a move as [`encode_move`] writes it, or `K`
-/// (clue hidden) or `S` (clue shown) and the clue's index as three digits.
+/// A step as a `;`-terminated token: a move from [`encode_move`], or `K<index>;`
+/// (clue hidden) / `S<index>;` (clue shown).
 #[must_use]
 pub fn encode_step(step: Step) -> String {
     match step {
         Step::Move(action) => encode_move(action),
         Step::Clue { index, hidden } => {
-            format!("{}{index:03}", if hidden { 'K' } else { 'S' })
+            format!("{}{index};", if hidden { 'K' } else { 'S' })
         }
     }
 }
 
-fn decode_step(word: [char; 4]) -> Option<Step> {
+fn decode_delimited_step(token: &str) -> Option<Step> {
+    let mut chars = token.chars();
+    let kind = chars.next()?;
+    let rest = chars.as_str();
+    match kind {
+        'K' | 'S' => Some(Step::Clue {
+            index: parse_u16(rest)?,
+            hidden: kind == 'K',
+        }),
+        'X' => {
+            let (cat, pos) = rest.split_once('.')?;
+            let cell = CellId {
+                category: parse_u8(cat)?,
+                position: parse_u8(pos)?,
+            };
+            Some(Step::Move(Action::Clear { cell }))
+        }
+        'C' | 'H' | 'R' => {
+            let mut parts = rest.split('.');
+            let (Some(cat), Some(pos), Some(tile), None) =
+                (parts.next(), parts.next(), parts.next(), parts.next())
+            else {
+                return None;
+            };
+            let cell = CellId {
+                category: parse_u8(cat)?,
+                position: parse_u8(pos)?,
+            };
+            let tile = parse_u8(tile)?;
+            match kind {
+                'C' => Some(Step::Move(Action::Choose { cell, tile })),
+                'H' => Some(Step::Move(Action::Hide { cell, tile })),
+                'R' => Some(Step::Move(Action::Restore { cell, tile })),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+fn decode_legacy_step(word: [char; 4]) -> Option<Step> {
     let [kind, a, b, c] = word;
     if matches!(kind, 'K' | 'S') {
-        let index = [a, b, c].iter().collect::<String>().parse().ok()?;
+        let digits: String = [a, b, c].into_iter().collect();
+        if !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+            return None;
+        }
+        let index = digits.parse().ok()?;
         return Some(Step::Clue {
             index,
             hidden: kind == 'K',
         });
     }
-    let digit = |c: char| c.to_digit(36).and_then(|d| u8::try_from(d).ok());
     let cell = CellId {
-        category: digit(a)?,
-        position: digit(b)?,
+        category: undigit(a)?,
+        position: undigit(b)?,
     };
-    let tile = digit(c)?;
+    let tile = undigit(c)?;
     match kind {
         'C' => Some(Step::Move(Action::Choose { cell, tile })),
         'H' => Some(Step::Move(Action::Hide { cell, tile })),
@@ -205,16 +274,24 @@ fn decode_step(word: [char; 4]) -> Option<Step> {
     }
 }
 
-/// Steps written by [`encode_step`], or `None` if the text is not exactly that.
+/// Steps written by [`encode_step`] (or the legacy 4-character format from
+/// earlier builds), or `None` if the text is malformed.
 #[must_use]
 pub fn decode_steps(text: &str) -> Option<Vec<Step>> {
+    if text.is_empty() {
+        return Some(Vec::new());
+    }
+    if text.contains(';') {
+        let body = text.strip_suffix(';')?;
+        return body.split(';').map(decode_delimited_step).collect();
+    }
     let chars: Vec<char> = text.chars().collect();
     if !chars.len().is_multiple_of(4) {
         return None;
     }
     chars
         .chunks(4)
-        .map(|word| decode_step(word.try_into().ok()?))
+        .map(|word| decode_legacy_step(word.try_into().ok()?))
         .collect()
 }
 
@@ -388,14 +465,84 @@ mod tests {
             Step::Move(Action::Clear { cell: cell(1, 2) }),
         ];
         let text: String = steps.iter().map(|&s| encode_step(s)).collect();
-        assert_eq!(text, "C123H004K107R004S007X120");
+        assert_eq!(text, "C1.2.3;H0.0.4;K107;R0.0.4;S7;X1.2;");
         assert_eq!(decode_steps(&text), Some(steps.to_vec()));
+        // Legacy 4-character saves still load cleanly.
+        assert_eq!(
+            decode_steps("C123H004K107R004S007X120"),
+            Some(steps.to_vec())
+        );
         assert_eq!(decode_steps(""), Some(vec![]));
     }
 
     #[test]
+    fn steps_on_arbitrary_board_sizes_and_clue_counts_survive_a_round_trip() {
+        let steps = [
+            Step::Move(Action::Hide {
+                cell: cell(35, 8),
+                tile: 8,
+            }),
+            Step::Move(Action::Hide {
+                cell: cell(40, 8),
+                tile: 0,
+            }),
+            Step::Move(Action::Choose {
+                cell: cell(u8::MAX, 15),
+                tile: 14,
+            }),
+            Step::Move(Action::Clear {
+                cell: cell(100, 12),
+            }),
+            Step::Clue {
+                index: 1234,
+                hidden: true,
+            },
+            Step::Clue {
+                index: u16::MAX,
+                hidden: false,
+            },
+        ];
+        let text: String = steps.iter().map(|&s| encode_step(s)).collect();
+        assert_eq!(text, "H35.8.8;H40.8.0;C255.15.14;X100.12;K1234;S65535;");
+        assert_eq!(decode_steps(&text), Some(steps.to_vec()));
+        // Legacy base-62 4-char saves still load.
+        assert_eq!(
+            decode_steps("Hz88HE80K300"),
+            Some(vec![
+                Step::Move(Action::Hide {
+                    cell: cell(35, 8),
+                    tile: 8,
+                }),
+                Step::Move(Action::Hide {
+                    cell: cell(40, 8),
+                    tile: 0,
+                }),
+                Step::Clue {
+                    index: 300,
+                    hidden: true,
+                },
+            ])
+        );
+    }
+
+    #[test]
     fn damaged_steps_are_refused() {
-        for bad in ["C01", "Z012", "C0!2", "C012H0", "K0a1", "K999"] {
+        for bad in [
+            "C01",
+            "Z012",
+            "C0!2",
+            "C012H0",
+            "K0a1",
+            "C1.2.3",
+            "C1.2.3;H0",
+            "C1.2.3;;",
+            "C01.2.3;",
+            "C256.0.0;",
+            "X1.2.0;",
+            "K01;",
+            "K70000;",
+            ";",
+        ] {
             assert_eq!(decode_steps(bad), None, "{bad}");
         }
     }

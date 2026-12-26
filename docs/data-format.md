@@ -73,10 +73,11 @@ the player:
 - `zebra.moves`: `<puzzle id>|[![<count>]]<steps>`, with an optional leading `!`
   when a warning has been shown during the puzzle (so reloading cannot turn an
   aided win into an unaided win) and the number of warnings after it when there
-  was more than one, followed by four-character steps. A move is a kind
-  (`C` choose, `H` hide, `R` restore, `X` clear), then category, position and
-  tile in base 36. A clue hidden (`K`) or shown again (`S`) is followed by the
-  clue's index as three digits; undo needs these in order with the moves.
+  was more than one, followed by `;`-terminated decimal steps. A move is a kind
+  (`C` choose, `H` hide, `R` restore) followed by `<category>.<position>.<tile>;`,
+  or `X<category>.<position>;` for a clear. A clue hidden (`K`) or shown again
+  (`S`) is `<K|S><index>;`; undo needs these in order with the moves. Legacy
+  4-character saves without `;` are still accepted on read.
 - `zebra.time`: `<puzzle id>|<seconds>`, the time spent so far. It exists only
   while the timer is on.
 

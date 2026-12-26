@@ -245,6 +245,19 @@ const scenarios = [
     name: 'setup-light', viewport: phone, scheme: 'light', query: '', ready: 'h2',
   },
   {
+    name: 'setup-shortage', viewport: phone, scheme: 'light', query: '', ready: 'h2',
+    steps: async (page) => {
+      await page.locator('#menu-button').click();
+      await page.locator('#menu-settings').click();
+      await page.locator('#ts-none').click();
+      for (const id of ['ungulates', 'herbivores']) await page.locator(`#ts-${id}`).check();
+      await page.locator('#screen-back').click();
+      await page.waitForSelector('#setup-shortage');
+    },
+  },
+  { name: 'phone-most-categories', viewport: phone, scheme: 'light', query: 'c=41&p=9&o=6&seed=7' },
+  { name: 'desktop-many-categories', viewport: desktop, scheme: 'light', query: 'c=24&p=9&o=6&seed=7' },
+  {
     name: 'setup-dark', viewport: desktop, scheme: 'dark', query: '', ready: 'h2',
   },
 ];

@@ -952,7 +952,7 @@ mod tests {
             ("hat", "рядом со шляпой."),
             ("scorpion", "рядом со скорпионом."),
             ("lion", "рядом со львом."),
-            ("snake", "рядом со змеёй."),
+            ("peace sign", "рядом со знаком победы."),
             ("syringe", "рядом со шприцем."),
             ("violin", "рядом со скрипкой."),
             ("satellite", "рядом со спутником."),
@@ -1048,7 +1048,7 @@ mod tests {
         let text_names = [
             "name", "nom", "gen", "dat", "ins", "g", "a", "b", "c", "b_of", "c_of", "b_dat",
             "c_dat", "b_ins", "c_ins", "b_so", "c_so", "family", "tile", "tiles", "clues", "clue",
-            "kind", "detail", "section", "topic", "what", "time", "total",
+            "kind", "detail", "section", "topic", "what", "time", "total", "first", "second",
         ];
         let number_names = [
             "position",

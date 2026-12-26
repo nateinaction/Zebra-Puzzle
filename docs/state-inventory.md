@@ -44,6 +44,8 @@ style, a marker or a mark, not a color), **Color** or tone (never the only one),
 | Win | Text ("You solved it."), Announcement, Sound (win cue), Color (green text) |
 | Loss | Text ("The puzzle is lost.", on a banner above the board and on a notification that stays and offers a new puzzle), Announcement, Shape (a ✖ mark on the banner; the failing cell is ringed with a dashed border and a ✖ mark, and for a hide the failing candidate is outlined; no clue is marked), Sound (loss cue), Color (red border and text) |
 | Storage notice | Text (a status paragraph), Color (red) |
+| Tile sets cannot fill the board | Text (a title, how many families are needed and fit, the sets that share a tile, and the shared tile names in accessible text, on the new-puzzle form and in settings; a line on the card of each such set), Announcement (an alert on the form, a status in settings), Shape (a ⚠ mark, a thick border on the panel, a dashed border on the card), Color (red border and text) |
+| Making a large puzzle | Text (the Start button label changes to "Making your puzzle…"), `aria-disabled="true"`, Shape (dimmed button), Announcement (a status live region reading the same text) |
 | First-sight tip | Text, Shape (bordered note with a "Got it" button) |
 | Play-by-play notification | Text (it drops in from the top for two seconds, and can be swiped away), Announcement (the same words go to the live region, which is the copy assistive technology reads), Shape (a ⚠ mark on a warning) |
 

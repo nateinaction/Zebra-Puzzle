@@ -1,5 +1,5 @@
 //! Seed-spread latency runner (min, p50, p95, max, mean) for `generate` across
-//! `5x6`, `6x6`, `6x8`, and `8x8` boards at `open = 0` and
+//! `5x6`, `6x6`, `6x8`, `8x8`, `12x8`, `16x9`, `24x9`, and `41x9` boards at `open = 0` and
 //! `open = recommended_open_cap(c, p)`.
 //!
 //! Run full 32-seed spread in release mode:
@@ -19,8 +19,17 @@ use std::time::Instant;
 use zebra_core::generate::generate;
 use zebra_core::params::{recommended_open_cap, Params};
 
-/// Board sizes covered by the spread corpus: medium up to the largest supported (`8x8`).
-const SPREAD_SIZES: [(u8, u8); 4] = [(5, 6), (6, 6), (6, 8), (8, 8)];
+/// Board sizes covered by the spread corpus: medium up to the largest supported (`41x9`).
+const SPREAD_SIZES: [(u8, u8); 8] = [
+    (5, 6),
+    (6, 6),
+    (6, 8),
+    (8, 8),
+    (12, 8),
+    (16, 9),
+    (24, 9),
+    (41, 9),
+];
 /// Default seed count for `cargo bench` runs.
 const DEFAULT_BENCH_SEEDS: usize = 32;
 /// Small seed count for untimed `cargo test --benches` smoke checks in debug mode.
