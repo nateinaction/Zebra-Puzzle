@@ -185,8 +185,6 @@ setup-error-internal = Algo salió mal al crear el rompecabezas. Prueba con otro
 
 data-heading = Tus datos
 data-local-only = Tus datos se guardan solo en este dispositivo, en tu navegador. No se envía nada a ningún sitio. Borrar los datos del navegador los elimina.
-data-frozen = Mantener mi número inicial de pistas abiertas como está
-data-frozen-help = Si está apagado, el número cambia solo: baja tras una victoria sin movimientos incorrectos y sube tras una derrota.
 data-tilesets = Conjuntos de fichas
 data-tilesets-all = Seleccionar todo
 data-tilesets-none = Quitar todo
@@ -213,9 +211,6 @@ data-import-summary =
     }, { $losses ->
         [one] { $losses } derrota
        *[other] { $losses } derrotas
-    }, { $sizes ->
-        [one] { $sizes } tamaño de tablero recordado
-       *[other] { $sizes } tamaños de tablero recordados
     }, { $sets ->
         [one] { $sets } conjunto de fichas
        *[other] { $sets } conjuntos de fichas

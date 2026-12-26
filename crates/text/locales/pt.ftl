@@ -187,8 +187,6 @@ setup-error-internal = Algo deu errado ao criar o quebra-cabeça. Tente outras c
 
 data-heading = Seus dados
 data-local-only = Seus dados ficam guardados só neste dispositivo, no seu navegador. Nada é enviado para lugar nenhum. Limpar os dados do navegador os apaga.
-data-frozen = Manter como está o meu número inicial de pistas abertas
-data-frozen-help = Quando isto está desligado, o número muda sozinho: desce depois de uma vitória sem jogadas erradas e sobe depois de uma derrota.
 data-tilesets = Conjuntos de peças
 data-tilesets-all = Selecionar tudo
 data-tilesets-none = Limpar tudo
@@ -215,9 +213,6 @@ data-import-summary =
     }, { $losses ->
         [1] { $losses } derrota
        *[other] { $losses } derrotas
-    }, { $sizes ->
-        [1] { $sizes } tamanho de tabuleiro lembrado
-       *[other] { $sizes } tamanhos de tabuleiro lembrados
     }, { $sets ->
         [1] { $sets } conjunto de peças
        *[other] { $sets } conjuntos de peças

@@ -10,7 +10,7 @@
 use std::hint::black_box;
 
 use zebra_core::play::Failure;
-use zebra_data::{default_open, from_json, preview, record, to_json, GameResult, PlayerData};
+use zebra_data::{from_json, preview, record, to_json, GameResult, PlayerData};
 
 #[global_allocator]
 static ALLOC: dhat::Alloc = dhat::Alloc;
@@ -116,9 +116,6 @@ fn main() {
     }));
     rows.push(measure("data/preview".to_string(), || {
         preview(black_box(&used))
-    }));
-    rows.push(measure("data/default_open".to_string(), || {
-        default_open(black_box(&used), 4, 5)
     }));
 
     assert!(

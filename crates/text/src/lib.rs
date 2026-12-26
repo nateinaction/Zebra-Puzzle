@@ -1060,7 +1060,6 @@ mod tests {
             "min",
             "wins",
             "losses",
-            "sizes",
             "sets",
             "tips",
             "needed",
@@ -1238,7 +1237,6 @@ mod tests {
                     &[
                         ("wins", Arg::from(n)),
                         ("losses", Arg::from(n)),
-                        ("sizes", Arg::from(n)),
                         ("sets", Arg::from(n)),
                         ("tips", Arg::from(n)),
                         ("timed", Arg::from(n)),
@@ -1248,35 +1246,35 @@ mod tests {
         };
         assert_eq!(
             summary(Language::English, 1),
-            "This file holds 1 win, 1 loss, 1 remembered board size, 1 tile set and 1 dismissed tip. Timed puzzles: 1. Applying it replaces your current data."
+            "This file holds 1 win, 1 loss, 1 tile set and 1 dismissed tip. Timed puzzles: 1. Applying it replaces your current data."
         );
         assert_eq!(
             summary(Language::English, 2),
-            "This file holds 2 wins, 2 losses, 2 remembered board sizes, 2 tile sets and 2 dismissed tips. Timed puzzles: 2. Applying it replaces your current data."
+            "This file holds 2 wins, 2 losses, 2 tile sets and 2 dismissed tips. Timed puzzles: 2. Applying it replaces your current data."
         );
         assert_eq!(
             summary(Language::German, 1),
-            "Diese Datei enthält 1 Sieg, 1 Niederlage, 1 gemerkte Brettgröße, 1 Kachelsatz und 1 ausgeblendeten Tipp. Rätsel mit gemessener Zeit: 1. Wenn du sie anwendest, werden deine aktuellen Daten ersetzt."
+            "Diese Datei enthält 1 Sieg, 1 Niederlage, 1 Kachelsatz und 1 ausgeblendeten Tipp. Rätsel mit gemessener Zeit: 1. Wenn du sie anwendest, werden deine aktuellen Daten ersetzt."
         );
         assert_eq!(
             summary(Language::Portuguese, 0),
-            "Este arquivo contém 0 vitórias, 0 derrotas, 0 tamanhos de tabuleiro lembrados, 0 conjuntos de peças e 0 dicas dispensadas. Quebra-cabeças cronometrados: 0. Aplicá-lo substitui seus dados atuais."
+            "Este arquivo contém 0 vitórias, 0 derrotas, 0 conjuntos de peças e 0 dicas dispensadas. Quebra-cabeças cronometrados: 0. Aplicá-lo substitui seus dados atuais."
         );
         assert_eq!(
             summary(Language::Portuguese, 1),
-            "Este arquivo contém 1 vitória, 1 derrota, 1 tamanho de tabuleiro lembrado, 1 conjunto de peças e 1 dica dispensada. Quebra-cabeças cronometrados: 1. Aplicá-lo substitui seus dados atuais."
+            "Este arquivo contém 1 vitória, 1 derrota, 1 conjunto de peças e 1 dica dispensada. Quebra-cabeças cronometrados: 1. Aplicá-lo substitui seus dados atuais."
         );
         assert_eq!(
             summary(Language::Russian, 1),
-            "В этом файле: 1 победа, 1 поражение, 1 запомненный размер поля, 1 набор фишек, 1 скрытый совет. Решено на время: 1. Применение заменит ваши текущие данные."
+            "В этом файле: 1 победа, 1 поражение, 1 набор фишек, 1 скрытый совет. Решено на время: 1. Применение заменит ваши текущие данные."
         );
         assert_eq!(
             summary(Language::Russian, 2),
-            "В этом файле: 2 победы, 2 поражения, 2 запомненных размера поля, 2 набора фишек, 2 скрытых совета. Решено на время: 2. Применение заменит ваши текущие данные."
+            "В этом файле: 2 победы, 2 поражения, 2 набора фишек, 2 скрытых совета. Решено на время: 2. Применение заменит ваши текущие данные."
         );
         assert_eq!(
             summary(Language::Russian, 5),
-            "В этом файле: 5 побед, 5 поражений, 5 запомненных размеров поля, 5 наборов фишек, 5 скрытых советов. Решено на время: 5. Применение заменит ваши текущие данные."
+            "В этом файле: 5 побед, 5 поражений, 5 наборов фишек, 5 скрытых советов. Решено на время: 5. Применение заменит ваши текущие данные."
         );
     }
 

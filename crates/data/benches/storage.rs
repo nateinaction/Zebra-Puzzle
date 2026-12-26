@@ -18,7 +18,7 @@ use std::hint::black_box;
 
 use criterion::{criterion_group, criterion_main, Criterion};
 use zebra_core::play::Failure;
-use zebra_data::{default_open, from_json, preview, record, to_json, GameResult, PlayerData};
+use zebra_data::{from_json, preview, record, to_json, GameResult, PlayerData};
 
 /// A player with a result recorded for every size and failure setting the
 /// game offers, which is as full as the totals get.
@@ -69,9 +69,6 @@ fn storage(c: &mut Criterion) {
         });
     });
     group.bench_function("preview", |b| b.iter(|| preview(black_box(&used))));
-    group.bench_function("default_open", |b| {
-        b.iter(|| default_open(black_box(&used), 4, 5));
-    });
     group.finish();
 }
 

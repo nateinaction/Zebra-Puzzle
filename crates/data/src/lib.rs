@@ -1,4 +1,4 @@
-//! Player data: settings, the adaptive default, tile set choices, totals and
+//! Player data: settings, tile set choices, totals and
 //! dismissed tips, warnings met along the way and, once the player asks for a
 //! timer, play times. [`stats`] sums the finished puzzles up for the stats page.
 //!
@@ -130,16 +130,6 @@ pub struct Settings {
     pub sound_on: bool,
     /// Volume from 0 to 100.
     pub volume: u8,
-}
-
-/// Difficulty section: the adaptive default for the next puzzle.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Difficulty {
-    /// Given positions to start with, by board size (`"4x5"`).
-    pub open_by_size: BTreeMap<String, u8>,
-    /// When true the default never changes by itself.
-    pub frozen: bool,
 }
 
 /// Tile set choices section.
@@ -291,8 +281,6 @@ pub const ENGAGEMENT: [EngagementFeature; 1] = [("timer", |data| data.times.enab
 pub struct PlayerData {
     /// Settings.
     pub settings: Settings,
-    /// The adaptive default.
-    pub difficulty: Difficulty,
     /// Tile set choices.
     pub tile_sets: TileSets,
     /// Totals.
@@ -357,10 +345,6 @@ impl Default for PlayerData {
                 language: None,
                 sound_on: true,
                 volume: 60,
-            },
-            difficulty: Difficulty {
-                open_by_size: BTreeMap::new(),
-                frozen: false,
             },
             tile_sets: TileSets {
                 enabled: all_tile_sets(),
@@ -434,6 +418,17 @@ fn parse_size_key(key: &str) -> Option<(u8, u8)> {
     dimensions_ok(c, p).then_some((c, p))
 }
 
+pub(crate) fn retired_open_entry_error(key: &str, open: u8) -> Option<String> {
+    let Some((c, p)) = parse_size_key(key) else {
+        return Some(format!("board size \"{key}\""));
+    };
+    let cap = recommended_open_cap(c, p);
+    if open > cap {
+        return Some(format!("{open} open clues for {key} is above {cap}"));
+    }
+    None
+}
+
 /// Whether `key` reads `<size>/<open clues>/<failure>` with canonical numbers
 /// and values in range for that board size.
 fn time_key_ok(key: &str) -> bool {
@@ -501,15 +496,6 @@ fn validate(data: &PlayerData) -> Result<(), DataError> {
     if data.settings.volume > 100 {
         return bad(format!("volume {} is above 100", data.settings.volume));
     }
-    for (key, &open) in &data.difficulty.open_by_size {
-        let Some((c, p)) = parse_size_key(key) else {
-            return bad(format!("board size \"{key}\""));
-        };
-        let cap = recommended_open_cap(c, p);
-        if open > cap {
-            return bad(format!("{open} given positions for {key} is above {cap}"));
-        }
-    }
     let known_sets = all_tile_sets();
     let mut seen_sets = BTreeSet::new();
     for id in &data.tile_sets.enabled {
@@ -563,7 +549,13 @@ pub fn from_json(text: &str) -> Result<PlayerData, DataError> {
         return Err(DataError::WrongFormat(doc.format));
     }
     version_ok("settings", doc.settings.0)?;
-    version_ok("difficulty", doc.difficulty.0)?;
+    let retired_difficulty_error = match doc.difficulty {
+        Some((version, invalid)) => {
+            version_ok("difficulty", version)?;
+            invalid
+        }
+        None => None,
+    };
     version_ok("tile_sets", doc.tile_sets.0)?;
     version_ok("totals", doc.totals.0)?;
     version_ok("tips", doc.tips.0)?;
@@ -589,9 +581,11 @@ pub fn from_json(text: &str) -> Result<PlayerData, DataError> {
         None => Stats::default(),
     };
     validate_tile_sets_raw(&doc.tile_sets.1.enabled)?;
+    if let Some(reason) = retired_difficulty_error {
+        return Err(DataError::Invalid(reason));
+    }
     let data = PlayerData {
         settings: doc.settings.1,
-        difficulty: doc.difficulty.1,
         tile_sets: TileSets {
             enabled: migrate_tile_sets(doc.tile_sets.1.enabled),
         },
@@ -612,8 +606,6 @@ pub struct Preview {
     pub wins: u32,
     /// Total losses.
     pub losses: u32,
-    /// Board sizes with a remembered default.
-    pub sizes: usize,
     /// Enabled tile sets.
     pub tile_sets: usize,
     /// Dismissed tips.
@@ -635,7 +627,6 @@ pub fn preview(data: &PlayerData) -> Preview {
     Preview {
         wins,
         losses,
-        sizes: data.difficulty.open_by_size.len(),
         tile_sets: data.tile_sets.enabled.len(),
         tips: data.tips.dismissed.len(),
         timed: data
@@ -650,17 +641,6 @@ fn size_key(categories: u8, positions: u8) -> String {
     format!("{categories}x{positions}")
 }
 
-/// The given positions to offer for a board: the stored default, or half the
-/// cap for a size not played yet.
-#[must_use]
-pub fn default_open(data: &PlayerData, categories: u8, positions: u8) -> u8 {
-    data.difficulty
-        .open_by_size
-        .get(&size_key(categories, positions))
-        .copied()
-        .unwrap_or_else(|| recommended_open_cap(categories, positions) / 2)
-}
-
 /// How a puzzle ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GameResult {
@@ -673,9 +653,7 @@ pub enum GameResult {
     Loss,
 }
 
-/// Records a finished puzzle: updates the totals, if they are being kept, and,
-/// unless frozen, steps the default. Only an unaided Win lowers the default (a harder next puzzle);
-/// a Loss raises it by one, up to the cap. An aided Win changes nothing.
+/// Records a finished puzzle: updates the totals, if they are being kept.
 /// Abandoning a puzzle is simply never recorded.
 ///
 /// # Errors
@@ -703,20 +681,6 @@ pub fn record(
         match result {
             GameResult::Win { .. } => tally.wins = tally.wins.saturating_add(1),
             GameResult::Loss => tally.losses = tally.losses.saturating_add(1),
-        }
-    }
-    if !data.difficulty.frozen {
-        let current = default_open(data, categories, positions);
-        let cap = recommended_open_cap(categories, positions);
-        let stepped = match result {
-            GameResult::Win { unaided: true } => Some(current.saturating_sub(1).min(cap)),
-            GameResult::Win { unaided: false } => None,
-            GameResult::Loss => Some(current.saturating_add(1).min(cap)),
-        };
-        if let Some(open) = stepped {
-            next.difficulty
-                .open_by_size
-                .insert(size_key(categories, positions), open);
         }
     }
     Ok(next)
@@ -820,8 +784,8 @@ pub fn record_time(
 #[cfg(test)]
 mod tests {
     use super::{
-        default_open, from_json, preview, record, record_details, record_time, time_key, to_json,
-        DataError, Detail, GameResult, PlayerData, Stats, Tally, TimeTally, ENGAGEMENT, FORMAT,
+        from_json, preview, record, record_details, record_time, time_key, to_json, DataError,
+        Detail, GameResult, PlayerData, Stats, Tally, TimeTally, ENGAGEMENT, FORMAT,
     };
     use zebra_core::play::Failure;
 
@@ -845,66 +809,66 @@ mod tests {
 
     #[test]
     #[wasm_bindgen_test::wasm_bindgen_test]
-    fn only_an_unaided_win_lowers_the_default() {
-        let start = PlayerData::default();
-        let base = default_open(&start, 4, 5);
-        assert_eq!(base, 3);
-        let aided = record(
-            &start,
-            4,
-            5,
-            Failure::WarningOnly,
-            GameResult::Win { unaided: false },
-        )
-        .expect("valid");
-        assert_eq!(default_open(&aided, 4, 5), base);
-        let unaided = record(
-            &start,
-            4,
-            5,
-            Failure::WarningOnly,
-            GameResult::Win { unaided: true },
-        )
-        .expect("valid");
-        assert_eq!(default_open(&unaided, 4, 5), base - 1);
-    }
+    fn the_retired_difficulty_section_is_read_past_and_written_empty() {
+        let mut chosen = PlayerData::default();
+        chosen.settings.sound_on = false;
+        chosen.settings.volume = 35;
+        chosen.tips.dismissed.push("first-board".into());
+        chosen.times.enabled = true;
+        chosen.stats.wrong_moves = false;
+        let populated = finish(&chosen, GameResult::Win { unaided: true }, 0, 75);
+        let serialized = to_json(&populated).expect("json");
 
-    #[test]
-    #[wasm_bindgen_test::wasm_bindgen_test]
-    fn a_loss_raises_the_default_up_to_the_cap() {
-        let mut data = PlayerData::default();
-        for _ in 0..20 {
-            data = record(&data, 4, 5, Failure::LossOnFail, GameResult::Loss).expect("valid");
-        }
-        assert_eq!(default_open(&data, 4, 5), 7);
-        assert_eq!(
-            data.totals.by_kind["4x5/loss"],
-            Tally {
-                wins: 0,
-                losses: 20
-            }
+        let empty = "\"open_by_size\": {},\n        \"frozen\": false";
+        assert_eq!(serialized.matches(empty).count(), 1);
+        let with = |data: &str| serialized.replace(empty, data);
+        // What a player had there (up to the board's cap) is dropped, and the rest is untouched.
+        let used = with("\"open_by_size\": { \"4x5\": 7 }, \"frozen\": true");
+        assert_eq!(from_json(&used), Ok(populated.clone()));
+        // A file without the section is fine too.
+        let section = format!(
+            "    \"difficulty\": {{\n      \"version\": 1,\n      \"data\": {{\n        {empty}\n      }}\n    }},\n"
         );
-    }
-
-    #[test]
-    #[wasm_bindgen_test::wasm_bindgen_test]
-    fn a_win_never_goes_below_zero_and_a_frozen_default_never_moves() {
-        let mut data = PlayerData::default();
-        for _ in 0..10 {
-            data = record(
-                &data,
-                3,
-                4,
-                Failure::Quiet,
-                GameResult::Win { unaided: true },
-            )
-            .expect("valid");
+        let without = serialized.replace(&section, "");
+        assert!(!without.contains("difficulty"));
+        assert_eq!(from_json(&without), Ok(populated));
+        // It is still held to its shape, keys, range and version.
+        for bad in [
+            "\"open_by_size\": {}",
+            "\"open_by_size\": { \"4x5\": \"2\" }, \"frozen\": true",
+            "\"open_by_size\": {}, \"frozen\": true, \"extra\": 1",
+        ] {
+            assert!(
+                matches!(from_json(&with(bad)), Err(DataError::Malformed(_))),
+                "{bad}"
+            );
         }
-        assert_eq!(default_open(&data, 3, 4), 0);
-        data.difficulty.frozen = true;
-        let after = record(&data, 3, 4, Failure::Quiet, GameResult::Loss).expect("valid");
-        assert_eq!(default_open(&after, 3, 4), 0);
-        assert_eq!(after.totals.by_kind["3x4/quiet"].losses, 1);
+        for invalid in [
+            "\"open_by_size\": { \"4x5\": 8 }, \"frozen\": false",
+            "\"open_by_size\": { \"nonsense\": 1 }, \"frozen\": false",
+            "\"open_by_size\": { \"+4x5\": 1 }, \"frozen\": false",
+            "\"open_by_size\": { \"04x5\": 1 }, \"frozen\": false",
+            "\"open_by_size\": { \"4x05\": 1 }, \"frozen\": false",
+        ] {
+            assert!(
+                matches!(from_json(&with(invalid)), Err(DataError::Invalid(_))),
+                "{invalid}"
+            );
+        }
+        let newer = serialized.replace(
+            &section,
+            &section.replace("\"version\": 1", "\"version\": 2").replace(
+                empty,
+                "\"open_by_size\": { \"future\": 99 }, \"frozen\": false",
+            ),
+        );
+        assert_eq!(
+            from_json(&newer),
+            Err(DataError::UnknownVersion {
+                section: "difficulty",
+                found: 2
+            })
+        );
     }
 
     #[test]
@@ -964,10 +928,6 @@ mod tests {
     #[test]
     #[wasm_bindgen_test::wasm_bindgen_test]
     fn import_checks_keys_and_ranges() {
-        let mut data = PlayerData::default();
-        data.difficulty.open_by_size.insert("4x5".into(), 99);
-        let text = to_json(&data).expect("json");
-        assert!(matches!(from_json(&text), Err(DataError::Invalid(_))));
         let mut data = PlayerData::default();
         data.totals
             .by_kind
@@ -1048,8 +1008,6 @@ mod tests {
             let detail = detail.unwrap_or_default();
             assert_eq!(detail.unaided_wins, u32::from(on(4)), "wrong moves {bits}");
             assert_eq!(detail.best_seconds, on(8).then_some(70), "best {bits}");
-            // The next puzzle's difficulty is not a stat, so it moves regardless.
-            assert_eq!(default_open(&after, 4, 5), 2, "difficulty {bits}");
             // Counts that are off cannot make the rest unreadable.
             assert_eq!(from_json(&to_json(&after).expect("json")), Ok(after));
         }
@@ -1064,8 +1022,6 @@ mod tests {
         chosen.stats.wrong_moves = false;
         chosen.times.enabled = true;
         chosen.tips.dismissed.push("first-board".into());
-        chosen.difficulty.open_by_size.insert("4x5".into(), 4);
-        chosen.difficulty.frozen = true;
         let played = finish(&chosen, GameResult::Win { unaided: true }, 0, 60);
         assert_ne!(played, chosen);
         assert_eq!(played.without_stats(), chosen);
@@ -1220,14 +1176,6 @@ mod tests {
     fn import_refuses_non_canonical_size_and_totals_keys() {
         for size in ["+4x5", "4x+5", "04x5", "4x05", "+4x05", "4x5 ", " 4x5"] {
             let mut data = PlayerData::default();
-            data.difficulty.open_by_size.insert(size.into(), 1);
-            let text = to_json(&data).expect("json");
-            assert!(
-                matches!(from_json(&text), Err(DataError::Invalid(_))),
-                "difficulty {size:?}"
-            );
-
-            let mut data = PlayerData::default();
             data.totals
                 .by_kind
                 .insert(format!("{size}/warning"), Tally::default());
@@ -1326,21 +1274,6 @@ mod tests {
             Err(DataError::Invalid(_))
         ));
         assert!(record_time(&data, 3, 4, 12, Failure::WarningOnly, 10).is_ok());
-
-        // A crafted u8::MAX stored open count never overflows on Loss or stays above cap.
-        let mut maxed = PlayerData::default();
-        maxed.difficulty.open_by_size.insert("4x5".into(), u8::MAX);
-        let after_loss = record(&maxed, 4, 5, Failure::Quiet, GameResult::Loss).expect("valid");
-        assert_eq!(default_open(&after_loss, 4, 5), 7);
-        let after_win = record(
-            &maxed,
-            4,
-            5,
-            Failure::Quiet,
-            GameResult::Win { unaided: true },
-        )
-        .expect("valid");
-        assert_eq!(default_open(&after_win, 4, 5), 7);
     }
 
     #[test]
