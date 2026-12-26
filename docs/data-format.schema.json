@@ -41,6 +41,7 @@
           }
         },
         "difficulty": {
+          "description": "Retired: written empty for older builds and ignored when read; optional on import.",
           "type": "object",
           "additionalProperties": false,
           "required": [
@@ -231,6 +232,7 @@
           }
         },
         "frozen": {
+          "description": "Retired: written false and ignored when read.",
           "type": "boolean"
         }
       }

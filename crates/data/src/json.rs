@@ -14,8 +14,9 @@ use crate::{
 pub(crate) struct ParsedDocument {
     pub(crate) format: String,
     pub(crate) settings: (u8, Settings),
-    /// Only the version of the retired section, if the file has it.
-    pub(crate) difficulty: Option<u8>,
+    /// Version of the retired section, if the file has it, and the first
+    /// invalid `open_by_size` entry seen while reading past it.
+    pub(crate) difficulty: Option<(u8, Option<String>)>,
     pub(crate) tile_sets: (u8, TileSets),
     pub(crate) totals: (u8, Totals),
     pub(crate) tips: (u8, Tips),
@@ -601,21 +602,29 @@ impl<'a> Parser<'a> {
     }
 
     /// The retired section that held a starting number of open clues for each
-    /// board size. Files the game wrote have it, so its shape is still checked,
-    /// but nothing in it is kept.
-    fn parse_retired_difficulty(&mut self) -> Result<(), DataError> {
+    /// board size. Files the game wrote have it, so its shape, keys and range
+    /// are still checked, while nothing in it is kept.
+    fn parse_retired_difficulty(&mut self) -> Result<Option<String>, DataError> {
         let mut open_by_size = None;
         let mut frozen = None;
+        let mut invalid = None;
         self.parse_object(&mut |p, key| match key.as_str() {
             "open_by_size" => {
-                p.parse_object(&mut |p, _| p.parse_u8().map(|_| ()))?;
+                p.parse_object(&mut |p, k| {
+                    let v = p.parse_u8()?;
+                    if invalid.is_none() {
+                        invalid = crate::retired_open_entry_error(&k, v);
+                    }
+                    Ok(())
+                })?;
                 set_once(&mut open_by_size, ())
             }
             "frozen" => set_once(&mut frozen, p.parse_bool()?),
             _ => Err(malformed("unknown field in difficulty")),
         })?;
         req(open_by_size, "open_by_size")?;
-        req(frozen, "frozen").map(|_| ())
+        req(frozen, "frozen")?;
+        Ok(invalid)
     }
 
     fn parse_tile_sets(&mut self) -> Result<TileSets, DataError> {
@@ -814,7 +823,7 @@ pub(crate) fn decode_document(text: &str) -> Result<ParsedDocument, DataError> {
                 }
                 "difficulty" => {
                     let v = p.parse_section(Parser::parse_retired_difficulty)?;
-                    set_once(&mut difficulty, v.0)
+                    set_once(&mut difficulty, v)
                 }
                 "tile_sets" => {
                     let v = p.parse_section(Parser::parse_tile_sets)?;

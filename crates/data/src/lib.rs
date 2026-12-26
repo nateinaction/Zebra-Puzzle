@@ -18,7 +18,7 @@ pub mod stats;
 use serde::{Deserialize, Serialize};
 use zebra_core::grid::Board;
 use zebra_core::language::Language;
-use zebra_core::params::{MIN_CATEGORIES, MIN_POSITIONS};
+use zebra_core::params::{recommended_open_cap, MIN_CATEGORIES, MIN_POSITIONS};
 use zebra_core::play::Failure;
 
 /// The `format` field of an exported file.
@@ -418,6 +418,17 @@ fn parse_size_key(key: &str) -> Option<(u8, u8)> {
     dimensions_ok(c, p).then_some((c, p))
 }
 
+pub(crate) fn retired_open_entry_error(key: &str, open: u8) -> Option<String> {
+    let Some((c, p)) = parse_size_key(key) else {
+        return Some(format!("board size \"{key}\""));
+    };
+    let cap = recommended_open_cap(c, p);
+    if open > cap {
+        return Some(format!("{open} open clues for {key} is above {cap}"));
+    }
+    None
+}
+
 /// Whether `key` reads `<size>/<open clues>/<failure>` with canonical numbers
 /// and values in range for that board size.
 fn time_key_ok(key: &str) -> bool {
@@ -538,9 +549,13 @@ pub fn from_json(text: &str) -> Result<PlayerData, DataError> {
         return Err(DataError::WrongFormat(doc.format));
     }
     version_ok("settings", doc.settings.0)?;
-    if let Some(version) = doc.difficulty {
-        version_ok("difficulty", version)?;
-    }
+    let retired_difficulty_error = match doc.difficulty {
+        Some((version, invalid)) => {
+            version_ok("difficulty", version)?;
+            invalid
+        }
+        None => None,
+    };
     version_ok("tile_sets", doc.tile_sets.0)?;
     version_ok("totals", doc.totals.0)?;
     version_ok("tips", doc.tips.0)?;
@@ -566,6 +581,9 @@ pub fn from_json(text: &str) -> Result<PlayerData, DataError> {
         None => Stats::default(),
     };
     validate_tile_sets_raw(&doc.tile_sets.1.enabled)?;
+    if let Some(reason) = retired_difficulty_error {
+        return Err(DataError::Invalid(reason));
+    }
     let data = PlayerData {
         settings: doc.settings.1,
         tile_sets: TileSets {
@@ -792,20 +810,29 @@ mod tests {
     #[test]
     #[wasm_bindgen_test::wasm_bindgen_test]
     fn the_retired_difficulty_section_is_read_past_and_written_empty() {
+        let mut chosen = PlayerData::default();
+        chosen.settings.sound_on = false;
+        chosen.settings.volume = 35;
+        chosen.tips.dismissed.push("first-board".into());
+        chosen.times.enabled = true;
+        chosen.stats.wrong_moves = false;
+        let populated = finish(&chosen, GameResult::Win { unaided: true }, 0, 75);
+        let serialized = to_json(&populated).expect("json");
+
         let empty = "\"open_by_size\": {},\n        \"frozen\": false";
-        assert_eq!(json().matches(empty).count(), 1);
-        let with = |data: &str| json().replace(empty, data);
+        assert_eq!(serialized.matches(empty).count(), 1);
+        let with = |data: &str| serialized.replace(empty, data);
         // What a player had there is dropped, and the rest is untouched.
         let used = with("\"open_by_size\": { \"4x5\": 2 }, \"frozen\": true");
-        assert_eq!(from_json(&used), Ok(PlayerData::default()));
+        assert_eq!(from_json(&used), Ok(populated.clone()));
         // A file without the section is fine too.
         let section = format!(
             "    \"difficulty\": {{\n      \"version\": 1,\n      \"data\": {{\n        {empty}\n      }}\n    }},\n"
         );
-        let without = json().replace(&section, "");
+        let without = serialized.replace(&section, "");
         assert!(!without.contains("difficulty"));
-        assert_eq!(from_json(&without), Ok(PlayerData::default()));
-        // It is still held to its shape and its version.
+        assert_eq!(from_json(&without), Ok(populated));
+        // It is still held to its shape, keys, range and version.
         for bad in [
             "\"open_by_size\": {}",
             "\"open_by_size\": { \"4x5\": \"2\" }, \"frozen\": true",
@@ -816,9 +843,24 @@ mod tests {
                 "{bad}"
             );
         }
-        let newer = json().replace(
+        for invalid in [
+            "\"open_by_size\": { \"4x5\": 99 }, \"frozen\": false",
+            "\"open_by_size\": { \"nonsense\": 1 }, \"frozen\": false",
+            "\"open_by_size\": { \"+4x5\": 1 }, \"frozen\": false",
+            "\"open_by_size\": { \"04x5\": 1 }, \"frozen\": false",
+            "\"open_by_size\": { \"4x05\": 1 }, \"frozen\": false",
+        ] {
+            assert!(
+                matches!(from_json(&with(invalid)), Err(DataError::Invalid(_))),
+                "{invalid}"
+            );
+        }
+        let newer = serialized.replace(
             &section,
-            &section.replace("\"version\": 1", "\"version\": 2"),
+            &section.replace("\"version\": 1", "\"version\": 2").replace(
+                empty,
+                "\"open_by_size\": { \"future\": 99 }, \"frozen\": false",
+            ),
         );
         assert_eq!(
             from_json(&newer),

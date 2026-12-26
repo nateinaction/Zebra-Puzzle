@@ -77,7 +77,7 @@ pub const SIZE_PRESETS: [SizePreset; 3] = [
     },
 ];
 
-/// The given positions the form offers until the player picks a number.
+/// The open clues the form offers until the player picks a number.
 #[must_use]
 pub fn suggested_open(categories: u8, positions: u8) -> u8 {
     open_cap(categories, positions) / 2

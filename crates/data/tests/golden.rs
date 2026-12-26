@@ -316,6 +316,19 @@ mod schema_validation {
             "default export failed schema validation"
         );
 
+        let mut without_difficulty = default_val;
+        if let Some(sections) = without_difficulty
+            .pointer_mut("/sections")
+            .and_then(Value::as_object_mut)
+        {
+            sections.remove("difficulty");
+        }
+        assert_eq!(
+            validate_against_schema(&schema, &without_difficulty),
+            Vec::<String>::new(),
+            "export without retired difficulty section failed schema validation"
+        );
+
         let mut populated = record(
             &PlayerData::default(),
             4,

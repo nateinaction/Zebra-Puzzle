@@ -607,7 +607,10 @@ test('a win or a loss does not move the open clues offered next', async ({ page 
     return page.locator('#open').inputValue();
   };
   assert.equal(await offered(), '2');
-  await loseAndRead(page);
+  const rows = await loseAndRead(page);
+  assert.equal(await offered(), '2');
+  await playSolution(page, rows, 'warning');
+  await page.getByText('You solved it.').first().waitFor();
   assert.equal(await offered(), '2');
 });
 
