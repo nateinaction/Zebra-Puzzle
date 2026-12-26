@@ -499,32 +499,33 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
 }
 
 /* ---------------------------------------------------------------------------
-   Pointing at things: crisp rings, no blur. A mouse shows them on hover. A finger
+   Pointing at things: a crisp ring with a soft glow. A mouse shows them on hover. A finger
    has no hover, so touch shows them on what is pressed or has its popup open.
    --------------------------------------------------------------------------- */
 .cand, .clue, .popover button { transition: box-shadow 0.18s ease-out; }
 /* The tile being acted on. The ring is drawn inside it, so nothing clips it. */
-.cand:active, .cand[data-open="true"] { box-shadow: inset 0 0 0 3px var(--acc), inset 0 0 0 99px rgb(var(--glow) / 0.16); }
-.clue:active:not(:has(.popover)) { border-color: var(--acc); box-shadow: 0 0 0 1px var(--acc); }
+.cand:active, .cand[data-open="true"] { box-shadow: inset 0 0 0 3px var(--acc), inset 0 0 12px 4px rgb(var(--glow) / 0.5), inset 0 0 0 99px rgb(var(--glow) / 0.16); }
+.clue:active:not(:has(.popover)) { border-color: var(--acc); box-shadow: 0 0 0 1px var(--acc), 0 0 14px 2px rgb(var(--glow) / 0.6); }
 
 /* The row and the column of the cell pointed at are lanes: a faint wash between
-   two rails that fades with distance. The lane covers the gaps, so it is unbroken. */
+   two glowing rails that fades with distance. The lane covers the gaps, so it is unbroken. */
+.cell { --flat: inset 0 14px 12px -10px rgb(var(--glow) / 0.75), inset 0 -14px 12px -10px rgb(var(--glow) / 0.75); --tall: inset 14px 0 12px -10px rgb(var(--glow) / 0.75), inset -14px 0 12px -10px rgb(var(--glow) / 0.75); }
 .cell::before { content: ""; position: absolute; inset: -2px; pointer-events: none; z-index: 1; opacity: 0; transition: opacity 0.18s ease-out; border: 0 solid var(--acc); background: rgb(var(--glow) / 0.09); --d: to right; mask-image: linear-gradient(var(--d), rgb(0 0 0 / var(--n)), rgb(0 0 0 / var(--f))); }
 .cell[data-glow="4"] { --n: 1; --f: 0.6; }
 .cell[data-glow="3"] { --n: 0.6; --f: 0.4; }
 .cell[data-glow="2"] { --n: 0.4; --f: 0.25; }
 .cell[data-glow="1"] { --n: 0.25; --f: 0.12; }
-.cell[data-band^="row"]::before { border-width: 2px 0; }
-.cell[data-band^="col"]::before { border-width: 0 2px; }
+.cell[data-band^="row"]::before { border-width: 2px 0; box-shadow: var(--flat); }
+.cell[data-band^="col"]::before { border-width: 0 2px; box-shadow: var(--tall); }
 .cell[data-band="row-rev"]::before { --d: to left; }
 .cell[data-band="col"]::before { --d: to bottom; }
 .cell[data-band="col-rev"]::before { --d: to top; }
-.cell[data-band="both"]::before { border-width: 2px; background: none; mask-image: none; }
+.cell[data-band="both"]::before { border-width: 2px; background: none; mask-image: none; box-shadow: 0 0 14px 2px rgb(var(--glow) / 0.6), inset 0 0 12px 1px rgb(var(--glow) / 0.55); }
 /* The lanes meet the ring at its square corners, and run out to nothing at the board's edge. */
 .cell[data-band="row"]:last-child, .rowhead + .cell[data-band="row-rev"], .row:last-child .cell[data-band="col"], .row:first-child .cell[data-band="col-rev"] { --f: 0; }
 @media (orientation: portrait) {
-  .cell[data-band^="row"]::before { border-width: 0 2px; }
-  .cell[data-band^="col"]::before { border-width: 2px 0; }
+  .cell[data-band^="row"]::before { border-width: 0 2px; box-shadow: var(--tall); }
+  .cell[data-band^="col"]::before { border-width: 2px 0; box-shadow: var(--flat); }
   .cell[data-band="row"]::before { --d: to bottom; }
   .cell[data-band="row-rev"]::before { --d: to top; }
   .cell[data-band="col"]::before { --d: to right; }
@@ -536,11 +537,11 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
 
 @media (hover: hover) {
   .cell:not([data-glow="0"])::before { opacity: 1; }
-  .cand:not([data-status="ruled-out"], [data-open="true"]):hover { box-shadow: inset 0 0 0 2px var(--acc), inset 0 0 0 99px rgb(var(--glow) / 0.16); }
+  .cand:not([data-status="ruled-out"], [data-open="true"]):hover { box-shadow: inset 0 0 0 2px var(--acc), inset 0 0 12px 4px rgb(var(--glow) / 0.5), inset 0 0 0 99px rgb(var(--glow) / 0.16); }
   /* A lit tile or clue keeps its own ring; the pointer's goes beside it. */
   .cand[data-lit="true"]:not([data-status="ruled-out"], [data-open="true"]):hover { box-shadow: inset 0 0 0 3px var(--lit), inset 0 0 0 5px var(--acc); }
-  .clue:not(:has(.popover)):hover { border-color: var(--acc); box-shadow: 0 0 0 1px var(--acc), 0 4px 12px rgb(var(--glow) / 0.3); }
-  .clue[data-lit="true"]:not(:has(.popover)):hover { border-color: var(--lit); box-shadow: 0 0 0 2px var(--lit), 0 0 0 4px var(--acc); }
+  .clue:not(:has(.popover)):hover { border-color: var(--acc); box-shadow: 0 0 0 1px var(--acc), 0 0 14px 2px rgb(var(--glow) / 0.6); }
+  .clue[data-lit="true"]:not(:has(.popover)):hover { border-color: var(--lit); box-shadow: 0 0 0 2px var(--lit), 0 0 0 4px var(--acc), 0 0 14px 4px rgb(var(--glow) / 0.6); }
   .page button:not(:disabled, [aria-disabled="true"], [aria-pressed="true"]):hover, .page .button:hover, .popover button:hover, .ts-card:hover, .note button:hover, .menu button:hover, .dock-bar button:hover:not(:disabled), .dock-turn:hover, #menu-button:hover, #feedback-button:hover, .status-actions button:hover { box-shadow: inset 0 0 0 99px color-mix(in srgb, var(--fg) 8%, transparent); }
 }
 
