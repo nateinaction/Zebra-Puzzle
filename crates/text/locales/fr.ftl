@@ -243,6 +243,11 @@ setup-error-tiles = Un plateau de { $needed } catégories a besoin d'autant de f
 tileset-short-title = Ces jeux de tuiles ne peuvent pas remplir le plateau
 tileset-clash = Les jeux qui partagent une tuile ne sont jamais sur le même plateau :
 tileset-pair = { $first } et { $second }
+tileset-clash-more =
+    { $count ->
+        [one] Et { $count } autre paire
+       *[other] Et { $count } autres paires
+    }
 tileset-not-with = Pas sur un plateau avec : { $sets }
 tileset-enable-all = Activer tous les jeux
 tileset-choose = Choisir les jeux de tuiles

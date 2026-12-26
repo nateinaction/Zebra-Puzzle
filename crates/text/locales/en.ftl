@@ -226,6 +226,11 @@ setup-error-tiles = A board with { $needed } categories needs { $needed } famili
 tileset-short-title = These tile sets cannot fill the board
 tileset-clash = Sets that share a tile are never on the same board:
 tileset-pair = { $first } and { $second }
+tileset-clash-more =
+    { $count ->
+        [one] And { $count } more pair
+       *[other] And { $count } more pairs
+    }
 tileset-not-with = Not on a board with { $sets }
 tileset-enable-all = Turn on every set
 tileset-choose = Choose tile sets

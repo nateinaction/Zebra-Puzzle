@@ -238,6 +238,11 @@ setup-error-tiles = Un tablero con { $needed } categorías necesita otras tantas
 tileset-short-title = Estos conjuntos de fichas no pueden llenar el tablero
 tileset-clash = Los conjuntos que comparten una ficha nunca están en el mismo tablero:
 tileset-pair = { $first } y { $second }
+tileset-clash-more =
+    { $count ->
+        [one] Y { $count } par más
+       *[other] Y { $count } pares más
+    }
 tileset-not-with = No en un tablero con: { $sets }
 tileset-enable-all = Activar todos los conjuntos
 tileset-choose = Elegir conjuntos de fichas

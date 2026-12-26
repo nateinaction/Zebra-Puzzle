@@ -8,10 +8,12 @@ use zebra_core::params::MIN_CATEGORIES;
 use zebra_core::tiles::{
     builtin_ids, builtin_sets, clashing_sets, largest_board, max_positions, Art, SetClash,
 };
+use zebra_data::{all_tile_sets, PlayerData};
 use zebra_text::Arg;
 
 use crate::art::art_view;
 use crate::i18n::I18n;
+use crate::storage::{commit, Notice};
 use crate::ui::say_text;
 
 /// The most pairs the panel lists; past that the reason is clear enough.
@@ -99,6 +101,77 @@ pub fn shortage(enabled: &[String], categories: u8) -> Option<Shortage> {
     })
 }
 
+/// Parses a categories text field using the single shared rule across screens.
+#[must_use]
+pub fn parse_categories(text: &str) -> Option<u8> {
+    text.trim().parse::<u8>().ok()
+}
+
+/// Turns every built-in tile set on or off and saves the player's data.
+pub fn set_all_sets(data: RwSignal<PlayerData>, notice: RwSignal<Option<Notice>>, on: bool) {
+    let mut next = data.get_untracked();
+    next.tile_sets.enabled = if on { all_tile_sets() } else { Vec::new() };
+    commit(data, notice, next);
+}
+
+/// Shared reactive view of how big a board the enabled tile sets can fill, and
+/// whether they fall short of the currently chosen category count.
+#[derive(Clone, Copy)]
+pub struct TileAvailability {
+    wanted_categories: RwSignal<Option<u8>>,
+    short: Memo<Option<Shortage>>,
+    most_categories: Memo<u8>,
+    most_positions: Memo<u8>,
+}
+
+impl TileAvailability {
+    /// Builds the shared memos against `data` for an initial category count.
+    #[must_use]
+    pub fn new(data: RwSignal<PlayerData>, initial_categories: Option<u8>) -> Self {
+        let wanted_categories = RwSignal::new(initial_categories);
+        let short = Memo::new(move |_| {
+            let wanted = wanted_categories.get()?;
+            data.with(|d| shortage(&d.tile_sets.enabled, wanted))
+        });
+        let max_cats = Memo::new(move |_| data.with(|d| most_categories(&d.tile_sets.enabled)));
+        let max_pos = Memo::new(move |_| data.with(|d| most_positions(&d.tile_sets.enabled)));
+        Self {
+            wanted_categories,
+            short,
+            most_categories: max_cats,
+            most_positions: max_pos,
+        }
+    }
+
+    /// Updates the target category count from a parsed number.
+    pub fn set_wanted_categories(self, categories: Option<u8>) {
+        self.wanted_categories.set(categories);
+    }
+
+    /// Parses a raw form text input and updates the target category count.
+    pub fn set_wanted_from_text(self, text: &str) {
+        self.wanted_categories.set(parse_categories(text));
+    }
+
+    /// Active tile shortage for the target category count, if any.
+    #[must_use]
+    pub const fn short(self) -> Memo<Option<Shortage>> {
+        self.short
+    }
+
+    /// Maximum categories the currently enabled tile sets can fill.
+    #[must_use]
+    pub const fn most_categories(self) -> Memo<u8> {
+        self.most_categories
+    }
+
+    /// Maximum positions the currently enabled tile sets can fill.
+    #[must_use]
+    pub const fn most_positions(self) -> Memo<u8> {
+        self.most_positions
+    }
+}
+
 /// The message id of a set's name.
 #[must_use]
 pub fn name_key(id: &str) -> String {
@@ -161,10 +234,17 @@ pub fn shortage_view(i18n: I18n, short: &Shortage) -> impl IntoView {
             }
         })
         .collect_view();
+    let extra = short.clashes.len().saturating_sub(MAX_LISTED);
+    let more = (extra > 0).then(|| {
+        view! {
+            <p class="help">{i18n.say("tileset-clash-more", &[("count", Arg::from(extra))])}</p>
+        }
+    });
     let explained = (!short.clashes.is_empty()).then(|| {
         view! {
             <p>{say_text(i18n, "tileset-clash")}</p>
             <ul>{pairs}</ul>
+            {more}
         }
     });
     view! {
@@ -227,6 +307,21 @@ mod tests {
         let short = shortage(&sets(&["music"]), 4).expect("one is too few");
         assert!(short.clashes.is_empty());
         assert_eq!(shortage(&[], 4).map(|s| s.available), Some(0));
+    }
+
+    #[test]
+    fn many_clashes_leave_a_positive_overflow_count_past_max_listed() {
+        let short = shortage(&all_tile_sets(), 42).expect("42 exceeds 41");
+        assert!(short.clashes.len() > super::MAX_LISTED);
+    }
+
+    #[test]
+    fn parse_categories_trims_valid_numbers_and_returns_none_for_blank_input() {
+        assert_eq!(super::parse_categories("4"), Some(4));
+        assert_eq!(super::parse_categories(" 12 "), Some(12));
+        assert_eq!(super::parse_categories(""), None);
+        assert_eq!(super::parse_categories("   "), None);
+        assert_eq!(super::parse_categories("abc"), None);
     }
 
     #[test]

@@ -242,6 +242,12 @@ setup-error-tiles = Число категорий на поле — { $needed },
 tileset-short-title = Этих наборов фишек не хватает для поля
 tileset-clash = Наборы с общей фишкой никогда не бывают на одном поле:
 tileset-pair = { $first } и { $second }
+tileset-clash-more =
+    { $count ->
+        [one] И ещё { $count } пара
+        [few] И ещё { $count } пары
+       *[other] И ещё { $count } пар
+    }
 tileset-not-with = Не на одном поле с: { $sets }
 tileset-enable-all = Включить все наборы
 tileset-choose = Выбрать наборы фишек

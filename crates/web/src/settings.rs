@@ -45,8 +45,6 @@ pub fn SettingsScreen(
     notice: RwSignal<Option<Notice>>,
     /// The screen being shown, so Back can return to the puzzle.
     screen: RwSignal<Screen>,
-    /// The categories field of the new-puzzle form, which the tile sets must fill.
-    categories: RwSignal<String>,
     /// Called after the data is erased, so the shell can drop what it holds.
     on_erase: Callback<()>,
 ) -> impl IntoView {
@@ -199,7 +197,7 @@ pub fn SettingsScreen(
             <StatsSettings i18n data notice />
             <section class="card" aria-labelledby="settings-tilesets">
                 <h3 id="settings-tilesets">{say_text(i18n, "data-tilesets")}</h3>
-                <TilePicker i18n data notice categories />
+                <TilePicker i18n data notice />
             </section>
             <DataPanel i18n data notice on_erase />
         </main>

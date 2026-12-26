@@ -240,6 +240,11 @@ setup-error-tiles = Um tabuleiro com { $needed } categorias precisa da mesma qua
 tileset-short-title = Estes conjuntos de peças não conseguem preencher o tabuleiro
 tileset-clash = Conjuntos que têm uma peça em comum nunca ficam no mesmo tabuleiro:
 tileset-pair = { $first } e { $second }
+tileset-clash-more =
+    { $count ->
+        [one] E mais { $count } par
+       *[other] E mais { $count } pares
+    }
 tileset-not-with = Não em um tabuleiro com: { $sets }
 tileset-enable-all = Ligar todos os conjuntos
 tileset-choose = Escolher conjuntos de peças

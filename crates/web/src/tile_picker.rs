@@ -3,14 +3,14 @@
 
 use leptos::prelude::*;
 use zebra_core::tiles::{builtin_sets, TileSet};
-use zebra_data::{all_tile_sets, PlayerData};
+use zebra_data::PlayerData;
 use zebra_text::Arg;
 
 use crate::art::art_view;
 use crate::dom_ids::TILE_SETS_ALL;
 use crate::i18n::I18n;
 use crate::storage::{commit, Notice};
-use crate::tile_shortage::{most_categories, name_key, shortage, shortage_view, Shortage};
+use crate::tile_shortage::{name_key, set_all_sets, shortage_view, Shortage, TileAvailability};
 use crate::ui::{bool_attr, boxed_ev, boxed_fn, say_text};
 
 /// How many of a set's tiles its card shows.
@@ -232,25 +232,16 @@ pub fn TilePicker(
     data: RwSignal<PlayerData>,
     /// The storage notice.
     notice: RwSignal<Option<Notice>>,
-    /// The categories field of the new-puzzle form, which the sets must fill.
-    categories: RwSignal<String>,
 ) -> impl IntoView {
-    let short = Memo::new(move |_| {
-        let wanted = categories
-            .with(|c| c.trim().parse::<u8>().ok())
-            .unwrap_or(4);
-        data.with(|d| shortage(&d.tile_sets.enabled, wanted))
-    });
-    let most = Memo::new(move |_| data.with(|d| most_categories(&d.tile_sets.enabled)));
+    let availability =
+        use_context::<TileAvailability>().unwrap_or_else(|| TileAvailability::new(data, Some(4)));
+    let short = availability.short();
+    let most = availability.most_categories();
     let groups = GROUPS
         .iter()
         .map(|group| group_view(i18n, data, notice, short, group))
         .collect_view();
-    let set_all = move |on: bool| {
-        let mut next = data.get_untracked();
-        next.tile_sets.enabled = if on { all_tile_sets() } else { Vec::new() };
-        commit(data, notice, next);
-    };
+    let set_all = move |on: bool| set_all_sets(data, notice, on);
     view! {
         <p class="help">{say_text(i18n, "tileset-help")}</p>
         <div class="ts-head ts-total">

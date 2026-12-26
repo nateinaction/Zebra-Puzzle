@@ -247,6 +247,11 @@ setup-error-tiles = Ein Brett mit { $needed } Kategorien braucht ebenso viele Fa
 tileset-short-title = Diese Kachelsätze können das Brett nicht füllen
 tileset-clash = Sätze mit einer gemeinsamen Kachel kommen nie auf dasselbe Brett:
 tileset-pair = { $first } und { $second }
+tileset-clash-more =
+    { $count ->
+        [one] Und { $count } weiteres Paar
+       *[other] Und { $count } weitere Paare
+    }
 tileset-not-with = Nicht auf einem Brett mit: { $sets }
 tileset-enable-all = Alle Sätze einschalten
 tileset-choose = Kachelsätze auswählen

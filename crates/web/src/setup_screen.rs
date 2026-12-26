@@ -6,7 +6,7 @@ use zebra_core::generate::GenerateError;
 use zebra_core::params::{MIN_CATEGORIES, MIN_POSITIONS};
 use zebra_core::play::Failure;
 
-use zebra_data::{all_tile_sets, default_open, PlayerData};
+use zebra_data::{default_open, PlayerData};
 
 use crate::config::random_seed;
 use crate::dom::{after_paint, focus_soon};
@@ -16,10 +16,10 @@ use crate::setup::{
     build, open_cap, presets, stepped, validate_inputs, Planned, SetupError, SizePreset,
     SIZE_PRESETS,
 };
-use crate::storage::{commit, load_setup, save_setup, Notice, SavedSetup};
+use crate::storage::{load_setup, save_setup, Notice, SavedSetup};
 use crate::teach::Topic;
 use crate::teach_view::HelpButton;
-use crate::tile_shortage::{most_categories, most_positions, shortage, shortage_view};
+use crate::tile_shortage::{set_all_sets, shortage_view, TileAvailability};
 use crate::ui::{bool_attr, boxed_ev, boxed_fn, say_text};
 use zebra_text::Arg;
 
@@ -40,17 +40,31 @@ fn size_glyph(size: SizePreset) -> impl IntoView {
 /// take long enough to notice, so the page says so first.
 const QUICK_CATEGORIES: u8 = 8;
 
+/// Descriptor for a numeric board-size stepper field.
+#[derive(Clone, Copy)]
+struct SizeField {
+    id: &'static str,
+    label: &'static str,
+    min: u8,
+    max: Signal<u8>,
+    most: &'static str,
+}
+
 /// A size field: a number the player can type, between a button for one fewer
 /// and one for one more, with a line saying what the most is.
 fn size_field(
     i18n: I18n,
-    id: &'static str,
-    label: &'static str,
-    min: u8,
-    (max, most): (Signal<u8>, &'static str),
+    spec: SizeField,
     value: RwSignal<String>,
     changed: impl Fn() + Copy + Send + Sync + 'static,
 ) -> impl IntoView {
+    let SizeField {
+        id,
+        label,
+        min,
+        max,
+        most,
+    } = spec;
     let number = move || value.with(|v| v.trim().parse::<u8>().ok());
     let step = move |up: bool, name: &'static str, sign: &'static str| {
         // The most can be too few for any board, or fewer than what was typed.
@@ -114,8 +128,6 @@ pub fn SetupScreen(
     notice: RwSignal<Option<Notice>>,
     /// The open explanation, shared across the page.
     help: RwSignal<Option<Topic>>,
-    /// The categories field, shared with the tile set picker.
-    categories: RwSignal<String>,
     /// Opens the settings page at the tile sets.
     on_settings: Callback<()>,
     /// Starts the generated puzzle in-app without reloading the page.
@@ -123,7 +135,7 @@ pub fn SetupScreen(
 ) -> impl IntoView {
     let say = move |id: &str, args: &[(&str, Arg<'_>)]| i18n.say(id, args);
     let saved = load_setup();
-    categories.set(
+    let categories = RwSignal::new(
         saved
             .as_ref()
             .map_or("4".to_string(), |s| s.categories.clone()),
@@ -133,6 +145,9 @@ pub fn SetupScreen(
             .as_ref()
             .map_or("5".to_string(), |s| s.positions.clone()),
     );
+    let availability =
+        use_context::<TileAvailability>().unwrap_or_else(|| TileAvailability::new(data, None));
+    availability.set_wanted_from_text(&categories.get_untracked());
     let (c0, p0) = (
         categories.get_untracked().trim().parse::<u8>().unwrap_or(4),
         positions.get_untracked().trim().parse::<u8>().unwrap_or(5),
@@ -151,23 +166,20 @@ pub fn SetupScreen(
         let p = positions.get().trim().parse::<u8>().unwrap_or(5);
         (c, p)
     };
-    let short = Memo::new(move |_| {
-        let wanted = categories.with(|c| c.trim().parse::<u8>().ok())?;
-        data.with(|d| shortage(&d.tile_sets.enabled, wanted))
-    });
-    let most = Memo::new(move |_| data.with(|d| most_categories(&d.tile_sets.enabled)));
-    let most_pos = Memo::new(move |_| data.with(|d| most_positions(&d.tile_sets.enabled)));
+    let short = availability.short();
+    let most = availability.most_categories();
+    let most_pos = availability.most_positions();
     let starting = RwSignal::new(false);
-    let enable_all = move || {
-        let mut next = data.get_untracked();
-        next.tile_sets.enabled = all_tile_sets();
-        commit(data, notice, next);
-    };
+    let enable_all = move || set_all_sets(data, notice, true);
     let refresh_open = move || {
         if !open_touched.get_untracked() {
             let (c, p) = numbers();
             open.set(data.with_untracked(|d| default_open(d, c, p)).to_string());
         }
+    };
+    let on_categories_changed = move || {
+        availability.set_wanted_from_text(&categories.get_untracked());
+        refresh_open();
     };
     let cap = move || {
         let (c, p) = numbers();
@@ -188,6 +200,7 @@ pub fn SetupScreen(
     let apply_size_preset = move |chosen: SizePreset| {
         categories.set(chosen.categories.to_string());
         positions.set(chosen.positions.to_string());
+        availability.set_wanted_categories(Some(chosen.categories));
         open_touched.set(false);
         open.set(
             data.with_untracked(|d| default_open(d, chosen.categories, chosen.positions))
@@ -431,8 +444,30 @@ pub fn SetupScreen(
                             .collect_view()}
                     </div>
                     <div class="size-fields">
-                        {size_field(i18n, "categories", "setup-categories", MIN_CATEGORIES, (most.into(), "setup-categories-most"), categories, refresh_open)}
-                        {size_field(i18n, "positions", "setup-positions", MIN_POSITIONS, (most_pos.into(), "setup-positions-most"), positions, refresh_open)}
+                        {size_field(
+                            i18n,
+                            SizeField {
+                                id: "categories",
+                                label: "setup-categories",
+                                min: MIN_CATEGORIES,
+                                max: most.into(),
+                                most: "setup-categories-most",
+                            },
+                            categories,
+                            on_categories_changed,
+                        )}
+                        {size_field(
+                            i18n,
+                            SizeField {
+                                id: "positions",
+                                label: "setup-positions",
+                                min: MIN_POSITIONS,
+                                max: most_pos.into(),
+                                most: "setup-positions-most",
+                            },
+                            positions,
+                            refresh_open,
+                        )}
                     </div>
                 </fieldset>
                 <fieldset>

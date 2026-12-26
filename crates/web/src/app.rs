@@ -35,6 +35,7 @@ use crate::stats_view::StatsScreen;
 use crate::storage::{self, Notice};
 use crate::teach::{Topic, NOTE_BOARD, NOTE_WARNING};
 use crate::teach_view::{Explainer, HelpPage, Note};
+use crate::tile_shortage::{parse_categories, TileAvailability};
 use crate::timer::Reading;
 use crate::timer_view::TimerView;
 use crate::toast::{Toaster, Toasts};
@@ -181,9 +182,9 @@ pub fn App() -> impl IntoView {
         .map(|s| diagnostic_board(&s.config));
     let initial_categories = initial_board
         .as_ref()
-        .map(|b| b.categories.to_string())
-        .or_else(|| storage::load_setup().map(|s| s.categories))
-        .unwrap_or_else(|| "4".to_string());
+        .map(|b| b.categories)
+        .or_else(|| storage::load_setup().and_then(|s| parse_categories(&s.categories)))
+        .or(Some(4));
     let active_board = RwSignal::new(initial_board);
     let page = RwSignal::new(initial_page);
     let pending = StoredValue::new(initial_pending);
@@ -193,13 +194,14 @@ pub fn App() -> impl IntoView {
         next_gen.set_value(n);
         n
     };
-    let categories = RwSignal::new(initial_categories);
+    let tile_availability = TileAvailability::new(data, initial_categories);
+    provide_context(tile_availability);
     let on_settings = Callback::new(move |()| {
         screen.set(Screen::Settings);
         crate::dom::focus_soon(dom_ids::TILE_SETS_ALL.to_string());
     });
     let on_start = Callback::new(move |planned: Planned| {
-        categories.set(planned.config.categories.to_string());
+        tile_availability.set_wanted_categories(Some(planned.config.categories));
         active_board.set(Some(diagnostic_board(&planned.config)));
         let setup = Setup {
             play: Play::new(planned.puzzle, planned.config.failure),
@@ -233,7 +235,7 @@ pub fn App() -> impl IntoView {
         }
     });
     let on_restart = Callback::new(move |fresh: Setup| {
-        categories.set(fresh.config.categories.to_string());
+        tile_availability.set_wanted_categories(Some(fresh.config.categories));
         active_board.set(Some(diagnostic_board(&fresh.config)));
         pending.set_value(Some(Ok(fresh)));
         screen.set(Screen::Play);
@@ -274,6 +276,7 @@ pub fn App() -> impl IntoView {
                 let enabled = data.with_untracked(|d| d.tile_sets.enabled.clone());
                 match setup(i18n, &enabled) {
                     Ok(s) => {
+                        tile_availability.set_wanted_categories(Some(s.config.categories));
                         active_board.set(Some(diagnostic_board(&s.config)));
                         pending.set_value(Some(Ok(s)));
                         screen.set(Screen::Play);
@@ -307,7 +310,7 @@ pub fn App() -> impl IntoView {
                 key=|p| *p
                 children=move |current| match current {
                     Page::Setup(_) => {
-                        EitherOf3::A(view! { <SetupScreen i18n data notice help=open categories on_settings on_start /> })
+                        EitherOf3::A(view! { <SetupScreen i18n data notice help=open on_settings on_start /> })
                     }
                     Page::Game(_) => match pending.try_update_value(Option::take).flatten() {
                         Some(Ok(setup)) => EitherOf3::B(view! {
@@ -315,7 +318,7 @@ pub fn App() -> impl IntoView {
                         }),
                         Some(Err(e)) => EitherOf3::C(view! { <p role="alert">{e}</p> }),
                         None => {
-                            EitherOf3::A(view! { <SetupScreen i18n data notice help=open categories on_settings on_start /> })
+                            EitherOf3::A(view! { <SetupScreen i18n data notice help=open on_settings on_start /> })
                         }
                     },
                     Page::Error(_) => {
@@ -336,7 +339,7 @@ pub fn App() -> impl IntoView {
             }
             key=|s| *s
             children=move |overlay| match overlay {
-                Screen::Settings => EitherOf3::A(view! { <SettingsScreen i18n data notice screen categories on_erase /> }),
+                Screen::Settings => EitherOf3::A(view! { <SettingsScreen i18n data notice screen on_erase /> }),
                 Screen::Stats => EitherOf3::B(view! { <StatsScreen i18n data screen /> }),
                 Screen::Help | Screen::Play => EitherOf3::C(view! { <HelpPage i18n screen /> }),
             }
