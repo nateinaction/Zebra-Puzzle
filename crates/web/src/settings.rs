@@ -66,6 +66,7 @@ pub fn SettingsScreen(
         let on = event_target_checked(&ev);
         update(data, notice, |d| d.settings.sound_on = on);
     };
+    let sound_on = Memo::new(move |_| data.with(|d| d.settings.sound_on));
     let volume_display = RwSignal::new(data.with_untracked(|d| d.settings.volume));
     Effect::new(move |_| {
         volume_display.set(data.with(|d| d.settings.volume));
@@ -170,20 +171,25 @@ pub fn SettingsScreen(
             <section class="card" aria-labelledby="settings-play">
                 <h3 id="settings-play">{say_text(i18n, "settings-play")}</h3>
                 <div class="set-row">
-                    <label for="sound-toggle">{say_text(i18n, "sound-label")}</label>
+                    <label for="sound-toggle" id="sound-toggle-label">{say_text(i18n, "sound-label")}</label>
                     <input type="checkbox" id="sound-toggle" role="switch"
-                        prop:checked=boxed_fn(Box::new(move || data.with(|d| d.settings.sound_on)))
+                        prop:checked=boxed_fn(Box::new(move || sound_on.get()))
                         on:change=boxed_ev(Box::new(toggle_sound)) />
                 </div>
-                <div class="set-row volume-row">
-                    <label for="volume">{say_text(i18n, "volume-label")}</label>
-                    <input type="range" id="volume" min="0" max="100" step="5"
-                        prop:value=boxed_fn(Box::new(move || volume_display.get().to_string()))
-                        aria-valuetext=boxed_fn(Box::new(volume_text))
-                        on:input=boxed_ev(Box::new(preview_volume))
-                        on:change=boxed_ev(Box::new(set_volume)) />
-                    <output for="volume" id=dom_ids::VOLUME_VALUE class="volume-value">{boxed_fn(Box::new(volume_text))}</output>
-                </div>
+                // Volume does nothing without sound, so it is listed only while sound is on.
+                <Show when=boxed_fn(Box::new(move || sound_on.get()))>
+                    <div class="set-children" role="group" aria-labelledby="sound-toggle-label">
+                        <div class="set-row volume-row">
+                            <label for="volume">{say_text(i18n, "volume-label")}</label>
+                            <input type="range" id="volume" min="0" max="100" step="5"
+                                prop:value=boxed_fn(Box::new(move || volume_display.get().to_string()))
+                                aria-valuetext=boxed_fn(Box::new(volume_text))
+                                on:input=boxed_ev(Box::new(preview_volume))
+                                on:change=boxed_ev(Box::new(set_volume)) />
+                            <output for="volume" id=dom_ids::VOLUME_VALUE class="volume-value">{boxed_fn(Box::new(volume_text))}</output>
+                        </div>
+                    </div>
+                </Show>
                 <div class="set-row">
                     <div>
                         <label for="frozen">{say_text(i18n, "data-frozen")}</label>

@@ -16,6 +16,7 @@ style, a marker or a mark, not a color), **Color** or tone (never the only one),
 | Open cell | Text (accessible name "…: N candidates"), Shape (thin solid border, candidates shown), Announcement on detail request (`i`) |
 | Answered cell | Text (name "…: tile."), Shape (thick border, the tile shown; its name is in the accessible name, not on screen), Color (light blue fill), Announcement when chosen |
 | Open clue (given) cell | Text (name "…: tile, open clue."), Shape (double border), Color (grey fill) |
+| Popup open (answered cell) | Text (the popup is a dialog named by the tile), Shape (a ring round the cell and rails along its row and column), focus moves to the popup |
 
 ## Candidates inside an open cell
 
@@ -24,6 +25,7 @@ style, a marker or a mark, not a color), **Color** or tone (never the only one),
 | Candidate | Text (name "tile, candidate"), Shape (solid border, full strength) |
 | Hidden | Text (name "tile, hidden"), Shape (dashed border, struck through), Color (dimmed) |
 | Used elsewhere (ruled out) | Text (name "tile, used elsewhere in this category"), Shape (dotted border and a × mark), `aria-disabled`, Color (dimmed) |
+| Popup open | Text (the popup is a dialog named by the tile), Shape (a ring on the tile and round its cell, and rails along its row and column), focus moves to the popup |
 
 ## Clues
 
@@ -31,8 +33,8 @@ style, a marker or a mark, not a color), **Color** or tone (never the only one),
 |---|---|
 | Normal | Text (sentence as the name), Shape (picture with arrows), the kind's name in the group heading, Color (tint per kind) |
 | Crossed out | Text (the word "used"; the clue popup button reads "Uncross"), Shape (a line through), Color (dimmed) |
-| Highlighted | Text (the clue popup button reads "Remove highlight"), Shape (a ring on the card and a ring and fill on its tiles on the board), Color (yellow fill) |
-| Popup open | Text (the popup is a dialog named by the clue's sentence), `aria-expanded` on the card |
+| Highlighted | Text (the clue popup button reads "Remove highlight"), Shape (a ring on the card and fill on its tiles, plus a ring and fill on its tiles on the board), Color (yellow fill) |
+| Popup open | Text (the popup is a dialog named by the clue's sentence), `aria-expanded` on the card, Shape (a ring round the card) |
 | Changed by the latest undo (also a candidate or an answered cell) | Text (a notification says what was undone), Announcement (the same words), Shape (a dashed ring and a ↶ mark in the corner), Color (purple) |
 | Marked by a warning | Text (the word "broken"), Shape (dashed border and outline), Color (red border and outline) |
 
@@ -56,6 +58,7 @@ style, a marker or a mark, not a color), **Color** or tone (never the only one),
 | Focus | Shape (a 3 px outline), the browser's own focus order, Announcement where the page moves focus |
 | Pressed toggle (clue view, setup presets) | Text (the label), `aria-pressed`, Shape/Color (filled and outlined when on) |
 | Switch and tile-set card (sound, frozen default, statistics switches, tile sets) | Text (the label), native checkbox `checked` state (with `role="switch"` on switches), Shape (thumb position on switches; ticked checkbox on tile sets), Color (filled when on) |
+| Settings under a switch (volume under sound, each count under "Keep stats") | Text (their labels, grouped under the switch's name), Shape (indented on a line below the switch); not shown while the switch is off, and each keeps its value |
 | Clue filter | Text (the label beside the word "Filters"; on upright phones, in the accessible name while the clue's sign is shown on screen), `aria-pressed`, Shape (a checkbox, ticked when on; dashed border when off on upright phones), Color (clue tint when on) |
 | Asking before data is removed | Text (a question as the title of a dialog, and what will be gone), Shape (the dialog over a dimmed page), focus moves to Cancel |
 | Page arrow of the clues | Text (accessible name), Shape (an arrow; it is there only when there is a page that way) |

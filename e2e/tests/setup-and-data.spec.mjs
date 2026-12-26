@@ -221,6 +221,27 @@ test('the volume slider leaves room for its label in every language on a narrow 
   }
 });
 
+test('settings under a switch are its group, go when it is off, and come back as they were', async ({ page }) => {
+  await openFreshSettings(page);
+  const sound = page.getByRole('group', { name: 'Sound', exact: true });
+  const stats = page.getByRole('group', { name: 'Keep stats', exact: true });
+  await sound.locator('#volume').fill('25');
+  await stats.locator('#wrong-toggle').uncheck();
+  await stats.locator('#timer-toggle').check();
+  await page.locator('#sound-toggle').uncheck();
+  await page.locator('#stats-toggle').uncheck();
+  assert.equal(await page.locator('#volume, #results-toggle, #wrong-toggle, #timer-toggle').count(), 0);
+  await page.reload();
+  await openSettings(page);
+  assert.equal(await page.locator('#volume, #results-toggle, #wrong-toggle, #timer-toggle').count(), 0);
+  await page.locator('#sound-toggle').check();
+  await page.locator('#stats-toggle').check();
+  assert.equal(await sound.locator('#volume').inputValue(), '25');
+  assert.equal(await page.locator('#volume-value').textContent(), '25%');
+  const on = await stats.getByRole('switch').evaluateAll((all) => all.map((el) => [el.id, el.checked]));
+  assert.deepEqual(on, [['results-toggle', true], ['wrong-toggle', false], ['timer-toggle', true]]);
+});
+
 test('a group of tile sets is turned on and off together, and a card anywhere turns its set', async ({ page }) => {
   await openFreshSettings(page);
   const food = page.locator('.ts-group', { has: page.locator('#tsg-food') });
@@ -416,8 +437,9 @@ test('every setting and the stats survive export, erase and import', async ({ pa
   await page.locator('#lang').selectOption('en');
   await page.locator('#theme').selectOption('dark');
   await page.locator('#clue-view-words').click();
-  await page.locator('#sound-toggle').uncheck();
+  // Volume is only on the page while sound is on.
   await page.locator('#volume').fill('25');
+  await page.locator('#sound-toggle').uncheck();
   await page.locator('#frozen').check();
   await page.locator('#wrong-toggle').uncheck();
   await page.locator('#timer-toggle').check();
@@ -441,6 +463,8 @@ test('every setting and the stats survive export, erase and import', async ({ pa
   await page.getByText('Your data was replaced.').waitFor();
   assert.equal(await page.locator('#data-feedback').textContent(), '');
   assert.deepEqual(await read(), chosen);
+  await page.locator('#sound-toggle').check();
+  assert.equal(await page.inputValue('#volume'), '25');
   await closeScreen(page);
   await openStats(page);
   assert.equal(await page.locator('#stats-overall').textContent(), before);
