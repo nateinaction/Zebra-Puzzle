@@ -343,6 +343,8 @@ test('clearing and erasing ask first, and only a clear yes removes anything', as
       await focused(id);
     }
     await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'detached' });
+    await focused(opener);
   }
   await page.locator('#erase').click();
   await page.locator('#confirm-yes').click();

@@ -822,8 +822,8 @@ mod tests {
         let empty = "\"open_by_size\": {},\n        \"frozen\": false";
         assert_eq!(serialized.matches(empty).count(), 1);
         let with = |data: &str| serialized.replace(empty, data);
-        // What a player had there is dropped, and the rest is untouched.
-        let used = with("\"open_by_size\": { \"4x5\": 2 }, \"frozen\": true");
+        // What a player had there (up to the board's cap) is dropped, and the rest is untouched.
+        let used = with("\"open_by_size\": { \"4x5\": 7 }, \"frozen\": true");
         assert_eq!(from_json(&used), Ok(populated.clone()));
         // A file without the section is fine too.
         let section = format!(
@@ -844,7 +844,7 @@ mod tests {
             );
         }
         for invalid in [
-            "\"open_by_size\": { \"4x5\": 99 }, \"frozen\": false",
+            "\"open_by_size\": { \"4x5\": 8 }, \"frozen\": false",
             "\"open_by_size\": { \"nonsense\": 1 }, \"frozen\": false",
             "\"open_by_size\": { \"+4x5\": 1 }, \"frozen\": false",
             "\"open_by_size\": { \"04x5\": 1 }, \"frozen\": false",
