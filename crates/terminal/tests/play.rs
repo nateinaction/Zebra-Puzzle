@@ -289,6 +289,23 @@ fn commands_parse_with_letter_or_numeric_categories_and_repl_commands() {
 }
 
 #[test]
+fn categories_after_z_are_named_with_two_letters() {
+    let at = |category| {
+        Ok(Command::Action(Action::Clear {
+            cell: CellId {
+                category,
+                position: 0,
+            },
+        }))
+    };
+    assert_eq!(parse("clear z 0"), at(25));
+    assert_eq!(parse("clear AA 0"), at(26));
+    assert_eq!(parse("clear ao 0"), at(40));
+    assert!(parse("clear zz 0").is_err());
+    assert!(parse("clear aaa 0").is_err());
+}
+
+#[test]
 fn cli_args_accept_dimensions_canonical_params_hex_and_web_query() {
     let expected = Params::new(4, 5, 2, [0xab; 32]).expect("valid params");
     let hex_params: String = expected

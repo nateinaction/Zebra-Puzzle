@@ -25,7 +25,7 @@ enum TimelineItem {
     /// A board turn owned by `zebra_core::session::Session`.
     BoardMove,
     /// A clue hidden (`true`) or shown again (`false`).
-    Clue { index: u8, hidden: bool },
+    Clue { index: u16, hidden: bool },
 }
 
 /// What taking back the latest step reverted.
@@ -36,7 +36,7 @@ pub enum UndoneStep {
     /// A clue visibility toggle.
     Clue {
         /// Index of the clue in the puzzle's clue list.
-        index: u8,
+        index: u16,
         /// Whether the undone step had hidden (`true`) or shown (`false`) it.
         hidden: bool,
     },
@@ -312,7 +312,7 @@ impl WebSession {
     }
 
     /// Records a clue hide/show toggle on the timeline.
-    pub fn record_clue(&mut self, index: u8, hidden: bool) {
+    pub fn record_clue(&mut self, index: u16, hidden: bool) {
         self.push_timeline(TimelineItem::Clue { index, hidden });
     }
 
@@ -746,9 +746,12 @@ mod tests {
         assert!(!step.forced.is_empty());
 
         // Invalid clue index or duplicate move is rejected on hydrate.
-        assert!(WebSession::hydrate(start.clone(), clue_count, "K255").is_none());
+        assert!(WebSession::hydrate(start.clone(), clue_count, "K255;").is_none());
         let (_, steps) = crate::storage::decode_moves_payload(&encoded);
-        let first_hide = steps.get(4..8).expect("4-char hide step after K000");
+        let first_hide = steps
+            .split_inclusive(';')
+            .nth(1)
+            .expect("hide step after K0;");
         assert!(first_hide.starts_with('H'));
         let dup = format!("{first_hide}{first_hide}");
         assert!(WebSession::hydrate(start, clue_count, &dup).is_none());

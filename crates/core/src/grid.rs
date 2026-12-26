@@ -1,9 +1,9 @@
 //! Board dimensions, tiles and filled grids.
 
-/// Largest number of categories or positions the format can describe.
-///
-/// Provisional: the real ceiling is set from measured generation time.
-pub const MAX_DIMENSION: u8 = 8;
+/// Most positions a board can have: one bit per position in a `u16` bitmask.
+/// Playable boards are further bounded by how many tiles the enabled tile
+/// families hold.
+pub const MAX_POSITIONS: u8 = 16;
 
 /// The size of a board: how many categories and how many positions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -19,9 +19,7 @@ pub enum BoardError {
     NoCategories,
     /// A board needs at least one position.
     NoPositions,
-    /// More categories than [`MAX_DIMENSION`].
-    TooManyCategories,
-    /// More positions than [`MAX_DIMENSION`].
+    /// More positions than [`MAX_POSITIONS`].
     TooManyPositions,
 }
 
@@ -29,7 +27,8 @@ impl Board {
     /// Builds a board size.
     ///
     /// # Errors
-    /// Returns a [`BoardError`] when either dimension is zero or too large.
+    /// Returns a [`BoardError`] when either dimension is zero or `positions`
+    /// exceeds [`MAX_POSITIONS`].
     pub const fn new(categories: u8, positions: u8) -> Result<Self, BoardError> {
         if categories == 0 {
             return Err(BoardError::NoCategories);
@@ -37,10 +36,7 @@ impl Board {
         if positions == 0 {
             return Err(BoardError::NoPositions);
         }
-        if categories > MAX_DIMENSION {
-            return Err(BoardError::TooManyCategories);
-        }
-        if positions > MAX_DIMENSION {
+        if positions > MAX_POSITIONS {
             return Err(BoardError::TooManyPositions);
         }
         Ok(Self {
@@ -59,6 +55,12 @@ impl Board {
     #[must_use]
     pub const fn positions(self) -> u8 {
         self.positions
+    }
+
+    /// Every position, one bit each.
+    #[must_use]
+    pub(crate) const fn all_positions(self) -> u16 {
+        u16::MAX >> (u16::BITS - self.positions as u32)
     }
 }
 
@@ -109,12 +111,12 @@ impl Grid {
             if row.len() != usize::from(board.positions()) {
                 return Err(GridError::WrongRowLength { category });
             }
-            let mut seen = 0u8;
+            let mut seen = 0u16;
             for &tile in row {
                 if tile >= board.positions() {
                     return Err(GridError::NotAPermutation { category });
                 }
-                let bit = 1u8 << tile;
+                let bit = 1u16 << tile;
                 if seen & bit != 0 {
                     return Err(GridError::NotAPermutation { category });
                 }

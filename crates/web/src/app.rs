@@ -12,7 +12,7 @@ use zebra_core::generate::{generate, GenerateError};
 use zebra_core::grid::Tile;
 use zebra_core::params::Params;
 use zebra_core::play::{Action, Outcome, Play, Status};
-use zebra_core::tiles::{builtin_sets, draw_families, Family, Name};
+use zebra_core::tiles::{builtin_sets, draw_families_for_board, Family, Name};
 use zebra_data::{time_key, ClueView, PlayerData};
 use zebra_text::Arg;
 
@@ -28,13 +28,14 @@ use crate::i18n::{initial_language, I18n, Texts};
 use crate::log::DiagnosticBoard;
 use crate::session::{self, lost_at, step_cue, UndoneStep};
 use crate::settings::SettingsScreen;
-use crate::setup::{family_key, Planned};
+use crate::setup::{family_key, Planned, SetupError};
 use crate::setup_screen::SetupScreen;
 use crate::sound::{self, Cue};
 use crate::stats_view::StatsScreen;
 use crate::storage::{self, Notice};
 use crate::teach::{Topic, NOTE_BOARD, NOTE_WARNING};
 use crate::teach_view::{Explainer, HelpPage, Note};
+use crate::tile_shortage::{parse_categories, TileAvailability};
 use crate::timer::Reading;
 use crate::timer_view::TimerView;
 use crate::toast::{Toaster, Toasts};
@@ -49,7 +50,7 @@ struct Setup {
     families: Vec<Family>,
 }
 
-fn setup(enabled: &[String]) -> Result<Setup, String> {
+fn setup(i18n: I18n, enabled: &[String]) -> Result<Setup, String> {
     let query = web_sys::window()
         .ok_or("no window")?
         .location()
@@ -63,6 +64,17 @@ fn setup(enabled: &[String]) -> Result<Setup, String> {
         config.seed,
     )
     .map_err(|e| format!("{e:?}"))?;
+    let key = family_key(&config.seed);
+    let sets = builtin_sets();
+    let ids: Vec<&str> = enabled.iter().map(String::as_str).collect();
+    let families = draw_families_for_board(sets, &ids, config.categories, config.positions, key)
+        .map_err(|e| {
+            let (id, args) = SetupError::Tiles(e).message(config.categories, config.positions);
+            i18n.say(id, &args)
+        })?
+        .into_iter()
+        .map(|f| f.family.clone())
+        .collect();
     let puzzle =
         crate::perf::measure_scope("zebra:generate", || generate(&params)).map_err(|e| {
             // The settings, not the seed or anything the player chose.
@@ -77,14 +89,6 @@ fn setup(enabled: &[String]) -> Result<Setup, String> {
             }
             format!("{e:?}")
         })?;
-    let key = family_key(&config.seed);
-    let sets = builtin_sets();
-    let ids: Vec<&str> = enabled.iter().map(String::as_str).collect();
-    let families = draw_families(sets, &ids, config.categories, key)
-        .map_err(|e| format!("{e:?}"))?
-        .into_iter()
-        .map(|f| f.family.clone())
-        .collect();
     Ok(Setup {
         play: Play::new(puzzle, config.failure),
         config,
@@ -167,7 +171,7 @@ pub fn App() -> impl IntoView {
     {
         (Page::Setup(1), None)
     } else {
-        match setup(&enabled) {
+        match setup(i18n, &enabled) {
             Ok(s) => (Page::Game(1), Some(Ok(s))),
             Err(e) => (Page::Error(1), Some(Err(e))),
         }
@@ -176,6 +180,11 @@ pub fn App() -> impl IntoView {
         .as_ref()
         .and_then(|res| res.as_ref().ok())
         .map(|s| diagnostic_board(&s.config));
+    let initial_categories = initial_board
+        .as_ref()
+        .map(|b| b.categories)
+        .or_else(|| storage::load_setup().and_then(|s| parse_categories(&s.categories)))
+        .or(Some(4));
     let active_board = RwSignal::new(initial_board);
     let page = RwSignal::new(initial_page);
     let pending = StoredValue::new(initial_pending);
@@ -185,7 +194,14 @@ pub fn App() -> impl IntoView {
         next_gen.set_value(n);
         n
     };
+    let tile_availability = TileAvailability::new(data, initial_categories);
+    provide_context(tile_availability);
+    let on_settings = Callback::new(move |()| {
+        screen.set(Screen::Settings);
+        crate::dom::focus_soon(dom_ids::TILE_SETS_ALL.to_string());
+    });
     let on_start = Callback::new(move |planned: Planned| {
+        tile_availability.set_wanted_categories(Some(planned.config.categories));
         active_board.set(Some(diagnostic_board(&planned.config)));
         let setup = Setup {
             play: Play::new(planned.puzzle, planned.config.failure),
@@ -219,6 +235,7 @@ pub fn App() -> impl IntoView {
         }
     });
     let on_restart = Callback::new(move |fresh: Setup| {
+        tile_availability.set_wanted_categories(Some(fresh.config.categories));
         active_board.set(Some(diagnostic_board(&fresh.config)));
         pending.set_value(Some(Ok(fresh)));
         screen.set(Screen::Play);
@@ -257,8 +274,9 @@ pub fn App() -> impl IntoView {
                 screen.set(if help { Screen::Help } else { Screen::Play });
             } else {
                 let enabled = data.with_untracked(|d| d.tile_sets.enabled.clone());
-                match setup(&enabled) {
+                match setup(i18n, &enabled) {
                     Ok(s) => {
+                        tile_availability.set_wanted_categories(Some(s.config.categories));
                         active_board.set(Some(diagnostic_board(&s.config)));
                         pending.set_value(Some(Ok(s)));
                         screen.set(Screen::Play);
@@ -292,7 +310,7 @@ pub fn App() -> impl IntoView {
                 key=|p| *p
                 children=move |current| match current {
                     Page::Setup(_) => {
-                        EitherOf3::A(view! { <SetupScreen i18n data notice help=open on_start /> })
+                        EitherOf3::A(view! { <SetupScreen i18n data notice help=open on_settings on_start /> })
                     }
                     Page::Game(_) => match pending.try_update_value(Option::take).flatten() {
                         Some(Ok(setup)) => EitherOf3::B(view! {
@@ -300,7 +318,7 @@ pub fn App() -> impl IntoView {
                         }),
                         Some(Err(e)) => EitherOf3::C(view! { <p role="alert">{e}</p> }),
                         None => {
-                            EitherOf3::A(view! { <SetupScreen i18n data notice help=open on_start /> })
+                            EitherOf3::A(view! { <SetupScreen i18n data notice help=open on_settings on_start /> })
                         }
                     },
                     Page::Error(_) => {
@@ -512,7 +530,7 @@ fn Game(
         });
     };
     let toggle_clue = move |index: usize| {
-        let Ok(step_index) = u8::try_from(index) else {
+        let Ok(step_index) = u16::try_from(index) else {
             tracing::error!(index, "more clues than a step can name");
             return;
         };

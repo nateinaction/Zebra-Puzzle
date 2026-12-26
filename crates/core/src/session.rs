@@ -7,9 +7,9 @@ use crate::play::{Action, Failure, Outcome, Play, Status, View};
 use crate::puzzle::Puzzle;
 
 /// Maximum number of player turns kept in either the undo or redo stack.
-/// On the largest board (8x8 = 64 cells, 8 tiles each), 512 covers every
-/// possible hide and answer with ample headroom while keeping memory bounded.
-pub const MAX_HISTORY: usize = 512;
+/// On the largest board (41x9 = 369 cells, 9 tiles each), 4096 covers every
+/// possible hide and answer while keeping memory bounded.
+pub const MAX_HISTORY: usize = 4096;
 
 /// A choice automatically applied because the player's move left it forced.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

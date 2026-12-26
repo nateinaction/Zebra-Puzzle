@@ -172,13 +172,13 @@ test('tile set choices persist and decide which families are drawn', async ({ pa
   await page.getByRole('button', { name: 'Start' }).click();
   await page.waitForSelector('[role=grid]');
   const themed = (await page.locator('.rowhead').allTextContents()).join('|');
-  for (const word of ['Music', 'Sports', 'Health']) assert.ok(themed.includes(word), themed);
+  for (const word of ['Instruments', 'Sports', 'Health']) assert.ok(themed.includes(word), themed);
   // With no set on, there is nothing to draw.
   await openFreshSettings(page);
   await page.locator('#ts-none').click();
   await closeScreen(page);
   await page.getByRole('button', { name: 'Start' }).click();
-  await page.getByText(/Enable more tile sets/).waitFor();
+  await page.locator('#setup-shortage').getByText('These tile sets cannot fill the board').waitFor();
 });
 
 test('Settings holds tile sets and Your data, off the setup form, and is easy to touch', async ({ page }) => {
@@ -452,13 +452,23 @@ test('sets that share an emoji are never on one board, so they cannot fill it to
   for (const id of ['farm', 'ungulates', 'herbivores']) await page.locator(`#ts-${id}`).check();
   await closeScreen(page);
   await page.fill('#categories', '3');
+  // The form says so before Start is pressed, and names the sets and what they share.
+  const panel = page.locator('#setup-shortage');
+  await panel.waitFor();
+  assert.match(await panel.innerText(), /can be played together/);
+  assert.match(await panel.innerText(), /Ungulates and Herbivores/);
   await page.getByRole('button', { name: 'Start' }).click();
-  await page.getByText(/can be played together/).waitFor();
-  await openSettings(page);
+  await page.waitForFunction(() => document.activeElement?.id === 'setup-shortage');
+  assert.equal(await page.locator('[role=grid]').count(), 0);
+  await page.locator('#shortage-choose').click();
+  await page.waitForFunction(() => document.activeElement?.id === 'ts-all');
+  assert.match(await page.locator('.ts-card[for="ts-ungulates"] .ts-clash').innerText(), /Herbivores/);
   // Adding sets that share nothing with them makes a board possible.
   await page.locator('#ts-music').check();
   await page.locator('#ts-sports').check();
+  assert.equal(await page.locator('.ts-clash').count(), 0);
   await closeScreen(page);
+  await panel.waitFor({ state: 'detached' });
   await page.getByRole('button', { name: 'Start' }).click();
   await page.waitForSelector('[role=grid]');
   const heads = (await page.locator('.rowhead').allTextContents()).join('|');
@@ -466,9 +476,78 @@ test('sets that share an emoji are never on one board, so they cannot fill it to
   assert.ok(overlapping.length <= 1, heads);
 });
 
+test('the most categories follows the tile sets, up to all forty-one', async ({ page }) => {
+  await openFreshSettings(page);
+  await page.locator('#ts-none').click();
+  for (const id of ['music', 'sports', 'office', 'health', 'ungulates', 'herbivores']) await page.locator(`#ts-${id}`).check();
+  // Ungulates and herbivores share tiles, so the six sets fill five categories.
+  await page.locator('#ts-most').getByText('up to 5 categories').waitFor();
+  await closeScreen(page);
+  await page.locator('#categories-most').getByText('Up to 5').waitFor();
+  await page.fill('#categories', '4');
+  const more = page.getByRole('button', { name: 'Categories: one more' });
+  await more.click();
+  // The button stops at the most a board can have, and keeps the focus.
+  assert.equal(await more.getAttribute('aria-disabled'), 'true');
+  await more.press('Enter');
+  assert.equal(await page.inputValue('#categories'), '5');
+  // One more than the sets can fill brings up the panel, and all sets clear it.
+  await page.fill('#categories', '41');
+  await page.locator('#shortage-all').click();
+  await page.locator('#setup-shortage').waitFor({ state: 'detached' });
+  await page.locator('#categories-most').getByText('Up to 41').waitFor();
+  await page.fill('#positions', '8');
+  await page.getByRole('button', { name: 'Positions: one more' }).click();
+  assert.equal(await page.inputValue('#positions'), '9');
+  // Generation can finish faster than a post-click waitFor polls, so observe the
+  // submit button's synchronous transition before clicking Start.
+  const sawMaking = page.evaluate(() => new Promise((resolve) => {
+    const button = document.querySelector('button[type="submit"]');
+    if (!button) return resolve(false);
+    const check = () => {
+      if (button.textContent?.trim() === 'Making your puzzle…' && button.getAttribute('aria-disabled') === 'true') {
+        observer.disconnect();
+        resolve(true);
+      }
+    };
+    const observer = new MutationObserver(check);
+    observer.observe(button, { childList: true, subtree: true, characterData: true, attributes: true });
+    check();
+  }));
+  await page.getByRole('button', { name: 'Start' }).click();
+  await page.waitForSelector('[role=grid]', { timeout: 20_000 });
+  assert.equal(await sawMaking, true);
+  assert.equal(await page.locator('.rowhead').count(), 41);
+  assert.equal(await page.locator('[id^="cell-40-"]').count(), 9);
+  // A move survives a reload, so the last category is saved and read back.
+  // Retried, since one hide in a new puzzle may be the wrong move that is refused.
+  const last = page.locator('.cand[id^="cand-40-"][data-status=candidate]:visible');
+  let hidden = '';
+  for (let i = 0; i < 8 && !hidden; i += 1) {
+    const id = await last.nth(i).getAttribute('id');
+    await page.locator(`#${id}`).click();
+    await page.locator('.popover [data-act=hide]').click();
+    if (await page.locator(`#${id}[data-status=hidden]`).count()) hidden = id;
+  }
+  assert.ok(hidden, 'a candidate of the last category can be hidden');
+  await page.waitForFunction(() => (localStorage.getItem('zebra.moves') ?? '').includes('H40.'));
+  await page.reload();
+  await page.locator(`#${hidden}[data-status=hidden]`).waitFor({ timeout: 20_000 });
+});
+
+test('one tap turns every set on when the board cannot be filled', async ({ page }) => {
+  await openFreshSettings(page);
+  await page.locator('#ts-none').click();
+  await closeScreen(page);
+  await page.locator('#shortage-all').click();
+  await page.locator('#setup-shortage').waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: 'Start' }).click();
+  await page.waitForSelector('[role=grid]');
+});
+
 test('the new sets are offered, and jellyfish turns up even in the smallest sea boards', async ({ page }) => {
   await openFreshSettings(page);
-  const wanted = ['plants', 'weather', 'weapons', 'birds', 'occupations', 'flags', 'bugs', 'farm', 'wildlife', 'ungulates', 'herbivores', 'carnivores', 'mythical', 'halloween', 'christmas', 'winter', 'astronomy', 'moon-phases', 'vegetables', 'drinks', 'desserts', 'breakfast', 'handheld', 'sports', 'music', 'technology', 'health'];
+  const wanted = ['plants', 'weather', 'weapons', 'birds', 'occupations', 'flags', 'bugs', 'farm', 'wildlife', 'ungulates', 'herbivores', 'carnivores', 'mythical', 'halloween', 'christmas', 'winter', 'astronomy', 'moon-phases', 'vegetables', 'drinks', 'desserts', 'breakfast', 'handheld', 'sports', 'music', 'technology', 'health', 'faces', 'cat-faces', 'hands', 'night-out', 'amusement-park', 'office', 'street-signs'];
   for (const id of wanted) assert.equal(await page.locator(`#ts-${id}`).count(), 1, id);
   assert.equal(await page.locator('#ts-nature').count(), 0);
   await page.locator('#ts-none').click();
@@ -591,7 +670,7 @@ test('importing a backup with another language updates the Settings page live wi
   assert.equal(await page.evaluate(() => document.documentElement.lang), 'en');
   assert.equal(await page.locator('#data h3').textContent(), 'Your data');
   assert.match(await page.locator('label[for="ts-shapes"]').textContent(), /Colored shapes/);
-  assert.match(await page.locator('label[for="ts-music"]').textContent(), /Music/);
+  assert.match(await page.locator('label[for="ts-music"]').textContent(), /Instruments/);
 
   const href = await page.locator('#download').getAttribute('href');
   const doc = JSON.parse(decodeURIComponent(href.split(',')[1]));
@@ -605,7 +684,7 @@ test('importing a backup with another language updates the Settings page live wi
   assert.equal(await page.locator('#data h3').textContent(), 'Tus datos');
   assert.equal(await page.locator('#screen-back').textContent(), 'Volver al rompecabezas');
   assert.match(await page.locator('label[for="ts-shapes"]').textContent(), /Formas de colores/);
-  assert.match(await page.locator('label[for="ts-music"]').textContent(), /Música/);
+  assert.match(await page.locator('label[for="ts-music"]').textContent(), /Instrumentos/);
 
   // Erasing also restores the browser default language immediately without reloading.
   await page.locator('#erase').click();

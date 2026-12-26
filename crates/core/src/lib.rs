@@ -14,6 +14,7 @@ pub mod puzzle;
 pub mod session;
 pub mod solver;
 mod tile_data;
+mod tile_mask;
 pub mod tiles;
 pub mod verify;
 

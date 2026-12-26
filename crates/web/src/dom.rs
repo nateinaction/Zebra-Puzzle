@@ -53,6 +53,13 @@ pub fn focus_id(id: &str) {
     }
 }
 
+/// Runs `work` once the page has drawn what has already changed, for work that
+/// will hold the page up.
+pub fn after_paint(work: impl FnOnce() + 'static) {
+    // The frame callback runs before that frame is drawn, the timer after it.
+    request_animation_frame(move || set_timeout(work, Duration::ZERO));
+}
+
 /// Focus once the DOM has caught up with the state change.
 pub fn focus_soon(id: String) {
     set_timeout(move || focus_id(&id), Duration::from_millis(0));

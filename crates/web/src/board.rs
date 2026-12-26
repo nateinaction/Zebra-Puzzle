@@ -149,6 +149,7 @@ pub fn Board(
     let hover = RwSignal::new(None::<(usize, usize)>);
     // Horizontal scroll-edge fade cues for `.board-wrap` on wider boards.
     let wrap_ref = NodeRef::<leptos::html::Div>::new();
+    let stage_ref = NodeRef::<leptos::html::Div>::new();
     let scroll_cue = RwSignal::new((false, false));
     let update_scroll_cue = move || {
         let next = wrap_ref
@@ -204,6 +205,22 @@ pub fn Board(
     // Candidates sit in a roughly square block inside each cell.
     let columns = candidate_columns(positions);
     let candidate_rows = positions.div_ceil(columns);
+    // Set dynamic layout properties via CSSOM (allowed by strict `style-src 'self'`,
+    // unlike inline `style` attributes) so the stylesheet never hardcodes size limits.
+    Effect::new(move |_| {
+        if let Some(el) = stage_ref.get() {
+            let style = web_sys::HtmlElement::style(&el);
+            for (prop, value) in [
+                ("--bcats", categories),
+                ("--bcols", columns),
+                ("--brows", candidate_rows),
+            ] {
+                if let Err(e) = style.set_property(prop, &value.to_string()) {
+                    tracing::warn!(prop, error = ?e, "could not set board layout property");
+                }
+            }
+        }
+    });
 
     let highlighted_clue = Memo::new(move |_| {
         highlight
@@ -716,6 +733,7 @@ pub fn Board(
             <div class="board-wrap" node_ref=wrap_ref on:scroll=boxed_ev(Box::new(move |_| update_scroll_cue()))>
                 <div
                     class="board-stage"
+                    node_ref=stage_ref
                     data-cats=categories
                     data-n=positions
                     data-cols=columns

@@ -87,12 +87,13 @@ const ARTIST: &str = "\u{1F9D1}\u{200D}\u{1F3A8}";
 const PILOT: &str = "\u{1F9D1}\u{200D}\u{2708}\u{FE0F}";
 const PHOENIX: &str = "\u{1F426}\u{200D}\u{1F525}";
 const POLAR_BEAR: &str = "\u{1F43B}\u{200D}\u{2744}\u{FE0F}";
+const DIZZY_FACE: &str = "\u{1F635}\u{200D}\u{1F4AB}";
 const FLAG_JAPAN: &str = "\u{1F1EF}\u{1F1F5}";
 const FLAG_BRAZIL: &str = "\u{1F1E7}\u{1F1F7}";
 const FLAG_FRANCE: &str = "\u{1F1EB}\u{1F1F7}";
 const FLAG_GERMANY: &str = "\u{1F1E9}\u{1F1EA}";
 const FLAG_CANADA: &str = "\u{1F1E8}\u{1F1E6}";
-const FLAG_MEXICO: &str = "\u{1F1F2}\u{1F1FD}";
+const FLAG_UNITED_KINGDOM: &str = "\u{1F1EC}\u{1F1E7}";
 const FLAG_INDIA: &str = "\u{1F1EE}\u{1F1F3}";
 const FLAG_SPAIN: &str = "\u{1F1EA}\u{1F1F8}";
 const FLAG_UNITED_STATES: &str = "\u{1F1FA}\u{1F1F8}";
@@ -175,7 +176,7 @@ const EMOJI: &[EmojiRow] = &[
     ("🪼", ["jellyfish", "medusa|f", "méduse|f", "Qualle|f", "água-viva|f", "медуза|f||медузы||медузой"]),
     ("🐟", ["fish", "pez|m", "poisson|m", "Fisch|m", "peixe|m", "рыба|f||рыбы||рыбой"]),
     ("🐙", ["octopus", "pulpo|m", "pieuvre|f", "Oktopus|m", "polvo|m", "осьминог|m||осьминога||осьминогом"]),
-    ("🐢", ["turtle", "tortuga|f", "tortue|f", "Schildkröte|f", "tartaruga|f", "черепаха|f||черепахи||черепахой"]),
+    ("🦑", ["squid", "calamar|m", "calmar|m", "Kalmar|m", "lula|f", "кальмар|m||кальмара||кальмаром"]),
     ("🐬", ["dolphin", "delfín|m", "dauphin|m", "Delfin|m", "golfinho|m", "дельфин|m||дельфина||дельфином"]),
     ("🦀", ["crab", "cangrejo|m", "crabe|m", "Krabbe|f", "caranguejo|m", "краб|m||краба||крабом"]),
     ("🦈", ["shark", "tiburón|m", "requin|m", "Hai|m", "tubarão|m", "акула|f||акулы||акулой"]),
@@ -228,7 +229,7 @@ const EMOJI: &[EmojiRow] = &[
     (FLAG_GERMANY, ["flag of Germany", "bandera de Alemania|f", "drapeau de l'Allemagne|m", "Flagge Deutschlands|f", "bandeira da Alemanha|f", "флаг Германии|m||флага Германии||флагом Германии"]),
     (FLAG_CANADA, ["flag of Canada", "bandera de Canadá|f", "drapeau du Canada|m", "Flagge Kanadas|f", "bandeira do Canadá|f", "флаг Канады|m||флага Канады||флагом Канады"]),
     (FLAG_UNITED_STATES, ["flag of the United States", "bandera de Estados Unidos|f", "drapeau des États-Unis|m", "Flagge der Vereinigten Staaten|f", "bandeira dos Estados Unidos|f", "флаг США|m||флага США||флагом США"]),
-    (FLAG_MEXICO, ["flag of Mexico", "bandera de México|f", "drapeau du Mexique|m", "Flagge Mexikos|f", "bandeira do México|f", "флаг Мексики|m||флага Мексики||флагом Мексики"]),
+    (FLAG_UNITED_KINGDOM, ["flag of the United Kingdom", "bandera del Reino Unido|f", "drapeau du Royaume-Uni|m", "Flagge des Vereinigten Königreichs|f", "bandeira do Reino Unido|f", "флаг Великобритании|m||флага Великобритании||флагом Великобритании"]),
     (FLAG_INDIA, ["flag of India", "bandera de la India|f", "drapeau de l'Inde|m", "Flagge Indiens|f", "bandeira da Índia|f", "флаг Индии|m||флага Индии||флагом Индии"]),
     (FLAG_SPAIN, ["flag of Spain", "bandera de España|f", "drapeau de l'Espagne|m", "Flagge Spaniens|f", "bandeira da Espanha|f", "флаг Испании|m||флага Испании||флагом Испании"]),
     // Bugs
@@ -268,8 +269,9 @@ const EMOJI: &[EmojiRow] = &[
     ("🐗", ["boar", "jabalí|m", "sanglier|m", "Wildschwein|n", "javali|m", "кабан|m||кабана||кабаном"]),
     ("🐃", ["water buffalo", "búfalo|m", "buffle|m", "Wasserbüffel|m", "búfalo|m", "буйвол|m||буйвола||буйволом"]),
     // Carnivores
-    ("🐊", ["crocodile", "cocodrilo|m", "crocodile|m", "Krokodil|n", "crocodilo|m", "крокодил|m||крокодила||крокодилом"]),
-    ("🐍", ["snake", "serpiente|f", "serpent|m", "Schlange|f", "cobra|f", "змея|f||змеи||змеёй"]),
+    ("🦭", ["seal", "foca|f", "phoque|m", "Robbe|f", "foca|f", "тюлень|m||тюленя||тюленем"]),
+    ("🦦", ["otter", "nutria|f", "loutre|f", "Otter|m", "lontra|f", "выдра|f||выдры||выдрой"]),
+    ("🦡", ["badger", "tejón|m", "blaireau|m", "Dachs|m", "texugo|m", "барсук|m||барсука||барсуком"]),
     ("🐆", ["leopard", "leopardo|m", "léopard|m", "Leopard|m|||Leoparden", "leopardo|m", "леопард|m||леопарда||леопардом"]),
     // Mythical creatures
     ("🦄", ["unicorn", "unicornio|m", "licorne|f", "Einhorn|n", "unicórnio|m", "единорог|m||единорога||единорогом"]),
@@ -386,15 +388,15 @@ const EMOJI: &[EmojiRow] = &[
     ("🏉", ["rugby ball", "balón de rugby|m", "ballon de rugby|m", "Rugbyball|m", "bola de rugby|f", "мяч для регби|m||мяча для регби||мячом для регби"]),
     ("🏓", ["ping-pong ball", "pelota de ping-pong|f", "balle de ping-pong|f", "Tischtennisball|m", "bola de pingue-pongue|f", "мяч для пинг-понга|m||мяча для пинг-понга||мячом для пинг-понга"]),
     ("🎱", ["billiard ball", "bola de billar|f", "boule de billard|f", "Billardkugel|f", "bola de bilhar|f", "бильярдный шар|m||бильярдного шара||бильярдным шаром"]),
-    // Music
+    // Instruments
     ("🎸", ["guitar", "guitarra|f", "guitare|f", "Gitarre|f", "guitarra|f", "гитара|f||гитары||гитарой"]),
     ("🎹", ["piano", "piano|m", "piano|m", "Klavier|n", "piano|m", "пианино|n"]),
     ("🥁", ["drum", "tambor|m", "tambour|m", "Trommel|f", "tambor|m", "барабан|m||барабана||барабаном"]),
     ("🎺", ["trumpet", "trompeta|f", "trompette|f", "Trompete|f", "trompete|f", "труба|f||трубы||трубой"]),
     ("🎻", ["violin", "violín|m", "violon|m", "Geige|f", "violino|m", "скрипка|f||скрипки||скрипкой"]),
     ("🎷", ["saxophone", "saxofón|m", "saxophone|m", "Saxophon|n", "saxofone|m", "саксофон|m||саксофона||саксофоном"]),
-    ("🎤", ["microphone", "micrófono|m", "microphone|m", "Mikrofon|n", "microfone|m", "микрофон|m||микрофона||микрофоном"]),
-    ("🎵", ["musical note", "nota musical|f", "note de musique|f", "Note|f", "nota musical|f", "нота|f||ноты||нотой"]),
+    ("🪕", ["banjo", "banjo|m", "banjo|m", "Banjo|n", "banjo|m", "банджо|n"]),
+    ("🪘", ["conga drum", "conga|f", "conga|f", "Conga|f", "conga|f", "конга|f||конги||конгой"]),
     ("🪗", ["accordion", "acordeón|m", "accordéon|m'", "Akkordeon|n", "acordeão|m", "аккордеон|m||аккордеона||аккордеоном"]),
     // Technology
     ("💻", ["laptop", "portátil|m", "ordinateur portable|m'", "Laptop|m", "notebook|m", "ноутбук|m||ноутбука||ноутбуком"]),
@@ -416,6 +418,76 @@ const EMOJI: &[EmojiRow] = &[
     ("🦴", ["bone", "hueso|m", "os|m'", "Knochen|m", "osso|m", "кость|f||кости||костью"]),
     ("❤️", ["heart", "corazón|m", "cœur|m", "Herz|n|||Herzen", "coração|m", "сердце|n||сердца||сердцем"]),
     ("🧠", ["brain", "cerebro|m", "cerveau|m", "Gehirn|n", "cérebro|m", "мозг|m||мозга||мозгом"]),
+    // Faces
+    ("😍", ["heart-eyes face", "cara enamorada|f", "visage amoureux|m", "verliebtes Gesicht|n|verliebte Gesicht||verliebten Gesicht", "rosto apaixonado|m", "влюблённое лицо|n||влюблённого лица||влюблённым лицом"]),
+    ("😎", ["sunglasses face", "cara con gafas de sol|f", "visage à lunettes de soleil|m", "Gesicht mit Sonnenbrille|n", "rosto de óculos escuros|m", "лицо в тёмных очках|n||лица в тёмных очках||лицом в тёмных очках"]),
+    ("😡", ["angry face", "cara enfadada|f", "visage en colère|m", "wütendes Gesicht|n|wütende Gesicht||wütenden Gesicht", "rosto zangado|m", "сердитое лицо|n||сердитого лица||сердитым лицом"]),
+    ("😴", ["sleeping face", "cara dormida|f", "visage endormi|m", "schlafendes Gesicht|n|schlafende Gesicht||schlafenden Gesicht", "rosto adormecido|m", "спящее лицо|n||спящего лица||спящим лицом"]),
+    ("😱", ["screaming face", "cara de terror|f", "visage terrifié|m", "schreiendes Gesicht|n|schreiende Gesicht||schreienden Gesicht", "rosto apavorado|m", "кричащее лицо|n||кричащего лица||кричащим лицом"]),
+    ("🤔", ["thinking face", "cara pensativa|f", "visage pensif|m", "nachdenkliches Gesicht|n|nachdenkliche Gesicht||nachdenklichen Gesicht", "rosto pensativo|m", "задумчивое лицо|n||задумчивого лица||задумчивым лицом"]),
+    ("😂", ["laughing face", "cara de risa|f", "visage rieur|m", "lachendes Gesicht|n|lachende Gesicht||lachenden Gesicht", "rosto risonho|m", "смеющееся лицо|n||смеющегося лица||смеющимся лицом"]),
+    ("🤓", ["nerd face", "cara de empollón|f", "visage de geek|m", "Strebergesicht|n", "rosto de nerd|m", "лицо ботаника|n||лица ботаника||лицом ботаника"]),
+    ("😇", ["angel face", "cara de ángel|f", "visage d'ange|m", "Engelsgesicht|n", "rosto de anjo|m", "лицо ангела|n||лица ангела||лицом ангела"]),
+    // Cat faces
+    ("😻", ["heart-eyes cat", "gato enamorado|m", "chat amoureux|m", "verliebte Katze|f|||verliebten Katze", "gato apaixonado|m", "влюблённая кошка|f||влюблённой кошки||влюблённой кошкой"]),
+    ("🙀", ["scared cat", "gato asustado|m", "chat effrayé|m", "erschrockene Katze|f|||erschrockenen Katze", "gato assustado|m", "испуганная кошка|f||испуганной кошки||испуганной кошкой"]),
+    ("😿", ["crying cat", "gato lloroso|m", "chat en pleurs|m", "weinende Katze|f|||weinenden Katze", "gato choroso|m", "плачущая кошка|f||плачущей кошки||плачущей кошкой"]),
+    ("😾", ["grumpy cat", "gato enfadado|m", "chat grincheux|m", "wütende Katze|f|||wütenden Katze", "gato zangado|m", "сердитая кошка|f||сердитой кошки||сердитой кошкой"]),
+    ("😹", ["laughing cat", "gato risueño|m", "chat rieur|m", "lachende Katze|f|||lachenden Katze", "gato risonho|m", "смеющаяся кошка|f||смеющейся кошки||смеющейся кошкой"]),
+    ("😽", ["kissing cat", "gato besucón|m", "chat qui embrasse|m", "küssende Katze|f|||küssenden Katze", "gato beijoqueiro|m", "целующая кошка|f||целующей кошки||целующей кошкой"]),
+    ("😼", ["smirking cat", "gato burlón|m", "chat narquois|m", "grinsende Katze|f|||grinsenden Katze", "gato maroto|m", "ухмыляющаяся кошка|f||ухмыляющейся кошки||ухмыляющейся кошкой"]),
+    ("😺", ["smiling cat", "gato sonriente|m", "chat souriant|m", "lächelnde Katze|f|||lächelnden Katze", "gato sorridente|m", "улыбающаяся кошка|f||улыбающейся кошки||улыбающейся кошкой"]),
+    ("😸", ["beaming cat", "gato radiante|m", "chat radieux|m", "strahlende Katze|f|||strahlenden Katze", "gato radiante|m", "сияющая кошка|f||сияющей кошки||сияющей кошкой"]),
+    // Hand gestures
+    ("👍", ["thumbs up", "pulgar arriba|m", "pouce levé|m", "Daumen hoch|m", "polegar para cima|m", "большой палец вверх|m||большого пальца вверх||большим пальцем вверх"]),
+    ("✌️", ["peace sign", "signo de la victoria|m", "signe de la victoire|m", "Victory-Zeichen|n", "sinal da vitória|m", "знак победы|m||знака победы||знаком победы"]),
+    ("👌", ["OK sign", "gesto de OK|m", "signe OK|m", "OK-Zeichen|n", "sinal de OK|m", "жест «окей»|m||жеста «окей»||жестом «окей»"]),
+    ("✊", ["fist", "puño|m", "poing|m", "Faust|f", "punho|m", "кулак|m||кулака||кулаком"]),
+    ("🤘", ["rock sign", "gesto de rock|m", "signe du rock|m", "Metal-Zeichen|n", "sinal do rock|m", "жест рокера|m||жеста рокера||жестом рокера"]),
+    ("👋", ["waving hand", "mano que saluda|f", "main qui salue|f", "winkende Hand|f|||winkenden Hand", "mão acenando|f", "машущая рука|f||машущей руки||машущей рукой"]),
+    ("☝️", ["pointing finger", "dedo índice|m", "index|m'", "Zeigefinger|m", "dedo indicador|m", "указательный палец|m||указательного пальца||указательным пальцем"]),
+    ("🤙", ["shaka sign", "gesto shaka|m", "signe shaka|m", "Shaka-Zeichen|n", "sinal de hang loose|m", "жест «шака»|m||жеста «шака»||жестом «шака»"]),
+    ("👎", ["thumbs down", "pulgar abajo|m", "pouce baissé|m", "Daumen runter|m", "polegar para baixo|m", "большой палец вниз|m||большого пальца вниз||большим пальцем вниз"]),
+    // Night out
+    ("🪩", ["disco ball", "bola de discoteca|f", "boule à facettes|f", "Discokugel|f", "bola de discoteca|f", "диско-шар|m||диско-шара||диско-шаром"]),
+    ("🥂", ["champagne toast", "brindis|m", "coupe de champagne|f", "Sektglas|n", "brinde|m", "бокал шампанского|m||бокала шампанского||бокалом шампанского"]),
+    ("🥴", ["drunk face", "cara de borracho|f", "visage ivre|m", "betrunkenes Gesicht|n|betrunkene Gesicht||betrunkenen Gesicht", "rosto bêbado|m", "пьяное лицо|n||пьяного лица||пьяным лицом"]),
+    ("🤢", ["queasy face", "cara de náuseas|f", "visage nauséeux|m", "grünes Gesicht|n|grüne Gesicht||grünen Gesicht", "rosto enjoado|m", "позеленевшее лицо|n||позеленевшего лица||позеленевшим лицом"]),
+    ("🤮", ["puking face", "cara de vómito|f", "visage qui vomit|m", "kotzendes Gesicht|n|kotzende Gesicht||kotzenden Gesicht", "rosto vomitando|m", "блюющее лицо|n||блюющего лица||блюющим лицом"]),
+    (DIZZY_FACE, ["dizzy face", "cara mareada|f", "visage étourdi|m", "schwindliges Gesicht|n|schwindlige Gesicht||schwindligen Gesicht", "rosto tonto|m", "одуревшее лицо|n||одуревшего лица||одуревшим лицом"]),
+    ("🚕", ["taxi", "taxi|m", "taxi|m", "Taxi|n", "táxi|m", "такси|n"]),
+    ("🛌", ["bed", "cama|f", "lit|m", "Bett|n", "cama|f", "кровать|f||кровати||кроватью"]),
+    ("🤕", ["hungover face", "cara de resaca|f", "visage bandé|m", "verkatertes Gesicht|n|verkaterte Gesicht||verkaterten Gesicht", "rosto de ressaca|m", "лицо с похмелья|n||лица с похмелья||лицом с похмелья"]),
+    // Amusement park
+    ("🎢", ["roller coaster", "montaña rusa|f", "grand huit|m", "Achterbahn|f", "montanha-russa|f", "горка|f||горки||горкой"]),
+    ("🎡", ["Ferris wheel", "noria|f", "grande roue|f", "Riesenrad|n", "roda-gigante|f", "колесо обозрения|n||колеса обозрения||колесом обозрения"]),
+    ("🎠", ["carousel", "tiovivo|m", "manège|m", "Karussell|n", "carrossel|m", "карусель|f||карусели||каруселью"]),
+    ("🎪", ["circus tent", "carpa de circo|f", "chapiteau|m", "Zirkuszelt|n", "tenda de circo|f", "цирковой шатёр|m||циркового шатра||цирковым шатром"]),
+    ("🎟️", ["ticket", "entrada|f", "ticket|m", "Eintrittskarte|f", "ingresso|m", "билет|m||билета||билетом"]),
+    ("🍿", ["popcorn", "cubo de palomitas|m", "pop-corn|m", "Popcorn|n", "pipoca|f", "попкорн|m||попкорна||попкорном"]),
+    ("🤡", ["clown", "payaso|m", "clown|m", "Clown|m", "palhaço|m", "клоун|m||клоуна||клоуном"]),
+    ("🎯", ["target", "diana|f", "cible|f", "Zielscheibe|f", "alvo|m", "мишень|f||мишени||мишенью"]),
+    ("🎆", ["firework", "fuego artificial|m", "feu d'artifice|m", "Feuerwerk|n", "fogo de artifício|m", "фейерверк|m||фейерверка||фейерверком"]),
+    // Office
+    ("📎", ["paperclip", "clip|m", "trombone|m", "Büroklammer|f", "clipe de papel|m", "скрепка|f||скрепки||скрепкой"]),
+    ("🖨️", ["printer", "impresora|f", "imprimante|f'", "Drucker|m", "impressora|f", "принтер|m||принтера||принтером"]),
+    ("📌", ["pushpin", "chincheta|f", "punaise|f", "Reißzwecke|f", "tachinha|f", "кнопка|f||кнопки||кнопкой"]),
+    ("📁", ["folder", "carpeta|f", "dossier|m", "Ordner|m", "pasta|f", "папка|f||папки||папкой"]),
+    ("💼", ["briefcase", "maletín|m", "mallette|f", "Aktenkoffer|m", "maleta|f", "портфель|m||портфеля||портфелем"]),
+    ("📊", ["bar chart", "gráfico|m", "graphique|m", "Balkendiagramm|n", "gráfico|m", "диаграмма|f||диаграммы||диаграммой"]),
+    ("📅", ["calendar", "calendario|m", "calendrier|m", "Kalender|m", "calendário|m", "календарь|m||календаря||календарём"]),
+    ("🗑️", ["wastebasket", "papelera|f", "corbeille|f", "Papierkorb|m", "lixeira|f", "корзина|f||корзины||корзиной"]),
+    ("🪑", ["chair", "silla|f", "chaise|f", "Stuhl|m", "cadeira|f", "стул|m||стула||стулом"]),
+    // Street signs
+    ("🛑", ["stop sign", "señal de stop|f", "panneau stop|m", "Stoppschild|n", "placa de pare|f", "знак «стоп»|m||знака «стоп»||знаком «стоп»"]),
+    ("🚦", ["traffic light", "semáforo|m", "feu tricolore|m", "Ampel|f", "semáforo|m", "светофор|m||светофора||светофором"]),
+    ("🚧", ["roadblock", "barrera de obras|f", "barrière de chantier|f", "Absperrung|f", "barreira de obras|f", "дорожное ограждение|n||дорожного ограждения||дорожным ограждением"]),
+    ("⚠️", ["warning sign", "señal de advertencia|f", "panneau d'avertissement|m", "Warnschild|n", "placa de advertência|f", "предупреждающий знак|m||предупреждающего знака||предупреждающим знаком"]),
+    ("🚸", ["children crossing sign", "señal de cruce escolar|f", "panneau de passage d'enfants|m", "Kinderschild|n", "placa de travessia escolar|f", "знак «дети»|m||знака «дети»||знаком «дети»"]),
+    ("🅿️", ["parking sign", "señal de aparcamiento|f", "panneau de parking|m", "Parkschild|n", "placa de estacionamento|f", "знак парковки|m||знака парковки||знаком парковки"]),
+    ("🚏", ["bus stop", "parada de autobús|f", "arrêt de bus|m'", "Bushaltestelle|f", "ponto de ônibus|m", "автобусная остановка|f||автобусной остановки||автобусной остановкой"]),
+    ("🚳", ["no bicycles sign", "señal de bicicletas prohibidas|f", "panneau interdit aux vélos|m", "Fahrradverbotsschild|n", "placa de proibido bicicletas|f", "знак «без велосипедов»|m||знака «без велосипедов»||знаком «без велосипедов»"]),
+    ("⛔", ["no entry sign", "señal de prohibido el paso|f", "panneau sens interdit|m", "Einfahrtsverbotsschild|n", "placa de entrada proibida|f", "знак «въезд запрещён»|m||знака «въезд запрещён»||знаком «въезд запрещён»"]),
 ];
 
 /// The themed emoji sets, in the order a player sees them. Each is one family
@@ -429,20 +501,19 @@ const THEMES: &[(&str, &[&str])] = &[
     ("plants", &["🌳", "🌸", "🍄", "🌵", "🌻", "🍀", "🌴", "🌷", "🌹"]),
     ("weather", &["☀️", "☁️", "🌧️", "⛈️", "❄️", "🌈", "🌪️", "💨", "⚡"]),
     ("objects", &["📚", "🔑", "🎈", "🏆", "💡", "✏️", "⏰", "🧸", "🎒"]),
-    ("sea", &["🪼", "🐟", "🐙", "🐢", "🐬", "🦀", "🦈", "🐳", "🦞"]),
+    ("sea", &["🪼", "🐟", "🐙", "🦑", "🐬", "🦀", "🦈", "🐳", "🦞"]),
     ("clothes", &["👕", "👖", "🧢", "👟", "🧦", "🧤", "👒", "🧣", "👗"]),
     ("weapons", &["🗡️", "🏹", "⚔️", "🛡️", "💣", "🔱", "🪃", "🔫", "🪓"]),
     ("birds", &["🦆", "🦉", "🦜", "🦩", "🐧", "🦚", "🦢", "🕊️", "🦅"]),
     ("occupations", &[FIREFIGHTER, COOK, ASTRONAUT, DOCTOR, FARMER, TEACHER, MECHANIC, ARTIST, PILOT]),
-    // A board draws from the front, eight at most, so Mexico comes last: at tile
-    // size its three upright bands are hard to tell from France's.
-    ("flags", &[FLAG_JAPAN, FLAG_BRAZIL, FLAG_UNITED_STATES, FLAG_FRANCE, FLAG_CANADA, FLAG_GERMANY, FLAG_INDIA, FLAG_SPAIN, FLAG_MEXICO]),
+    // No two may look alike at tile size, which rules out Mexico and Italy beside France.
+    ("flags", &[FLAG_JAPAN, FLAG_BRAZIL, FLAG_UNITED_STATES, FLAG_FRANCE, FLAG_CANADA, FLAG_GERMANY, FLAG_INDIA, FLAG_SPAIN, FLAG_UNITED_KINGDOM]),
     ("bugs", &["🦋", "🐝", "🐞", "🐜", "🕷️", "🐛", "🦗", "🦂", "🐌"]),
     ("farm", &["🐄", "🐖", "🐑", "🐔", "🐐", "🐴", "🦆", "🦃", "🐓"]),
     ("wildlife", &["🦁", "🐯", "🐘", "🦒", "🦓", "🦍", "🐺", "🦘", "🦛"]),
     ("ungulates", &["🐴", "🦌", "🐪", "🦙", "🦒", "🦓", "🦏", "🐗", "🐃"]),
     ("herbivores", &["🐘", "🦒", "🦓", "🐄", "🐑", "🦌", "🐰", "🐼", "🐪"]),
-    ("carnivores", &["🦁", "🐯", "🐺", "🦈", "🐊", "🐍", "🐆", "🦉", "🦅"]),
+    ("carnivores", &["🦁", "🐯", "🐺", "🐆", "🦭", "🦦", POLAR_BEAR, "🦊", "🦡"]),
     ("mythical", &["🦄", "🧟", "🧞", "🧛", "🐉", "🧜", PHOENIX, "🧚", "🧙"]),
     ("halloween", &["🎃", "👻", "🦇", "🕸️", "💀", "🍬", "🧹", "🕯️", "🔮"]),
     ("christmas", &["🎄", "🎅", "🧝", "⛄", "🎁", "🔔", "🦌", "🌟", "👼"]),
@@ -455,9 +526,17 @@ const THEMES: &[(&str, &[&str])] = &[
     ("breakfast", &["🍳", "🥓", "🥞", "🧇", "🥐", "🍞", "🍌", "🍯", "🧈"]),
     ("handheld", &["🌭", "🌮", "🌯", "🥪", "🥙", "🥨", "🥟", "🍙", "🍗"]),
     ("sports", &["⚽", "🏀", "🏈", "⚾", "🎾", "🏐", "🏉", "🏓", "🎱"]),
-    ("music", &["🎸", "🎹", "🥁", "🎺", "🎻", "🎷", "🎤", "🎵", "🪗"]),
+    ("music", &["🎸", "🎹", "🥁", "🎺", "🎻", "🎷", "🪗", "🪕", "🪘"]),
     ("technology", &["💻", "📱", "⌨️", "🖱️", "🎮", "📷", "🔋", "🤖", "📺"]),
     ("health", &["💊", "💉", "🩺", "🩹", "🌡️", "🦷", "🦴", "❤️", "🧠"]),
+    ("faces", &["😍", "😎", "😡", "😴", "😱", "🤔", "😂", "🤓", "😇"]),
+    ("cat-faces", &["😻", "🙀", "😿", "😾", "😹", "😽", "😼", "😺", "😸"]),
+    ("hands", &["👍", "✌️", "👌", "✊", "🤘", "👋", "☝️", "🤙", "👎"]),
+    // Told in order, from the first dance to the morning after.
+    ("night-out", &["🪩", "🥂", "🥴", "🤢", "🤮", DIZZY_FACE, "🚕", "🛌", "🤕"]),
+    ("amusement-park", &["🎢", "🎡", "🎠", "🎪", "🎟️", "🍿", "🤡", "🎯", "🎆"]),
+    ("office", &["📎", "🖨️", "📌", "📁", "💼", "📊", "📅", "🗑️", "🪑"]),
+    ("street-signs", &["🛑", "🚦", "🚧", "⚠️", "🚸", "🅿️", "🚏", "🚳", "⛔"]),
 ];
 
 /// Identifiers of every built-in tile set, in display order: themed emoji sets
@@ -497,6 +576,13 @@ pub(crate) const BUILTIN_IDS: &[&str] = &[
     "music",
     "technology",
     "health",
+    "faces",
+    "cat-faces",
+    "hands",
+    "night-out",
+    "amusement-park",
+    "office",
+    "street-signs",
     "shapes",
 ];
 
@@ -527,7 +613,7 @@ pub(crate) fn emoji_sets() -> Vec<TileSet> {
 
 /// A shape and its noun in every language, as name specs.
 #[rustfmt::skip]
-const SHAPES: [(Shape, Specs); 8] = [
+const SHAPES: [(Shape, Specs); 9] = [
     (Shape::Circle, ["circle", "círculo|m", "cercle|m", "Kreis|m", "círculo|m", "круг|m||круга||кругом"]),
     (Shape::Square, ["square", "cuadrado|m", "carré|m", "Quadrat|n", "quadrado|m", "квадрат|m||квадрата||квадратом"]),
     (Shape::Triangle, ["triangle", "triángulo|m", "triangle|m", "Dreieck|n", "triângulo|m", "треугольник|m||треугольника||треугольником"]),
@@ -536,6 +622,7 @@ const SHAPES: [(Shape, Specs); 8] = [
     (Shape::Hexagon, ["hexagon", "hexágono|m", "hexagone|m'", "Sechseck|n", "hexágono|m", "шестиугольник|m||шестиугольника||шестиугольником"]),
     (Shape::Star, ["star", "estrella|f", "étoile|f'", "Stern|m", "estrela|f", "звезда|f||звезды||звездой"]),
     (Shape::Cross, ["cross", "cruz|f", "croix|f", "Kreuz|n", "cruz|f", "крест|m||креста||крестом"]),
+    (Shape::Semicircle, ["semicircle", "semicírculo|m", "demi-cercle|m", "Halbkreis|m", "semicírculo|m", "полукруг|m||полукруга||полукругом"]),
 ];
 
 /// How a color is said in each language.

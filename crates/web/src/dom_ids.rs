@@ -15,6 +15,11 @@ pub const MENU_HOWTO: &str = "menu-howto";
 /// Back button shown on secondary screens (settings, stats, help).
 pub const SCREEN_BACK: &str = "screen-back";
 
+/// Panel on the new-puzzle form saying the enabled tile sets cannot fill it.
+pub const SETUP_SHORTAGE: &str = "setup-shortage";
+/// Button in the tile set picker that turns every set on.
+pub const TILE_SETS_ALL: &str = "ts-all";
+
 /// Primary action button inside the board tile/cell popover.
 pub const POP_PRIMARY: &str = "pop-primary";
 /// Primary action button inside a clue card's popover.

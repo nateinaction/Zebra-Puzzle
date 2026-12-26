@@ -1,6 +1,6 @@
 //! Tile art: emoji, or a shape in a color.
 
-use leptos::either::{Either, EitherOf3};
+use leptos::either::{Either, EitherOf4};
 use leptos::prelude::*;
 use zebra_core::grid::Tile;
 use zebra_core::tiles::{Art, Color, Family, Shape};
@@ -29,8 +29,11 @@ pub fn tile_art(families: StoredValue<Vec<Family>>, tile: Tile) -> impl IntoView
 fn shape_view(shape: Shape, color: Color) -> impl IntoView {
     let class = shape_class(color);
     let body = match shape {
-        Shape::Circle => EitherOf3::A(view! { <circle cx="12" cy="12" r="9" /> }),
-        Shape::Square => EitherOf3::B(view! { <rect x="3" y="3" width="18" height="18" /> }),
+        Shape::Circle => EitherOf4::A(view! { <circle cx="12" cy="12" r="9" /> }),
+        Shape::Square => EitherOf4::B(view! { <rect x="3" y="3" width="18" height="18" /> }),
+        Shape::Semicircle => {
+            EitherOf4::D(view! { <path d="M1.5,17.5 A10.5,10.5 0 0 1 22.5,17.5 Z" /> })
+        }
         polygon => {
             let points = match polygon {
                 Shape::Triangle => "12,3 21,20 3,20",
@@ -41,9 +44,9 @@ fn shape_view(shape: Shape, color: Color) -> impl IntoView {
                     "12,2 14.9,8.6 22,9.3 16.6,14 18.2,21 12,17.3 5.8,21 7.4,14 2,9.3 9.1,8.6"
                 }
                 Shape::Cross => "9,2 15,2 15,9 22,9 22,15 15,15 15,22 9,22 9,15 2,15 2,9 9,9",
-                Shape::Circle | Shape::Square => "",
+                Shape::Circle | Shape::Square | Shape::Semicircle => "",
             };
-            EitherOf3::C(view! { <polygon points=points /> })
+            EitherOf4::C(view! { <polygon points=points /> })
         }
     };
     view! { <svg class=class viewBox="0 0 24 24" aria-hidden="true">{body}</svg> }

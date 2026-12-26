@@ -6,7 +6,7 @@ status: accepted
 
 **Every tile's art is either a single system emoji (text) or a shape from a fixed in-game list plus a color. No images, custom SVGs, URLs, or bundled emoji fonts are permitted, including in future custom tile sets.**
 
-Built-in sets consist of 34 selectable emoji themes (each with at least 9 distinct emoji, avoiding bleeding-edge Unicode code points that render as tofu) plus 6 colored-shape families whose shapes are unique within each family so tiles remain distinguishable without color (ADR 0001). When starting a puzzle, `draw_families` runs a bounded search over enabled sets so two families that share an emoji can never appear on the same board (#15, PRs #63, #83, #112).
+Built-in sets consist of 41 selectable emoji themes (each with at least 9 distinct emoji, avoiding bleeding-edge Unicode code points that render as tofu) plus 6 colored-shape families whose shapes are unique within each family so tiles remain distinguishable without color (ADR 0001). When starting a puzzle, `draw_families` runs a bounded search over enabled sets so two families that share an emoji can never appear on the same board (#15, PRs #63, #83, #112).
 
 ## Considered Options
 
@@ -17,7 +17,7 @@ Built-in sets consist of 34 selectable emoji themes (each with at least 9 distin
 
 - **Cross-OS visual differences are accepted:** system emoji fonts differ across platforms, so visual regression maintains separate `darwin` and `linux` baselines (`docs/visual-regression.md`).
 - **Safe future custom sets:** because tile art is a closed data enum with strict validation and size caps, importing a custom tile set later requires no HTML/SVG sanitization and cannot trigger network requests.
-- **Board-size availability depends on enabled sets:** if a player enables too few non-overlapping families for a chosen category count, setup refuses clearly with how many families fit.
+- **Board-size availability depends on enabled sets:** if a player enables too few non-overlapping families for a chosen category count, the new-puzzle form says so before Start is pressed: how many families fit, and which enabled sets share which emoji (visually and in accessible text). Both the most categories and most positions a board can have are derived dynamically from the enabled sets as they change, with no hardcoded tile-set ceiling in the engine; adding new non-clashing sets or larger families automatically raises the available board sizes.
 
 ## How we check
 
