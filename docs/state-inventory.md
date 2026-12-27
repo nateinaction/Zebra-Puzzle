@@ -36,13 +36,12 @@ style, a marker or a mark, not a color), **Color** or tone (never the only one),
 | Highlighted | Text (the clue popup button reads "Remove highlight"), Shape (a ring on the card and fill on its tiles, plus a ring and fill on its tiles on the board), Color (yellow fill) |
 | Popup open | Text (the popup is a dialog named by the clue's sentence), `aria-expanded` on the card, Shape (a ring round the card) |
 | Changed by the latest undo (also a candidate or an answered cell) | Text (a notification says what was undone), Announcement (the same words), Shape (a dashed ring and a ↶ mark in the corner), Color (purple) |
-| Marked by a warning | Text (the word "broken"), Shape (dashed border and outline), Color (red border and outline) |
 
 ## Outcomes and feedback
 
 | State | Channels |
 |---|---|
-| Warning (wrong move refused) | Text (a generic notification; the marked clue card says "broken"), Announcement (the same generic notification), Shape (a ⚠ mark on the notification; dashed border and outline on the marked clue), Sound (wrong cue), Color (red border and outline) |
+| Warning (wrong move refused) | Text (a generic notification), Announcement (the same generic notification), Shape (a ⚠ mark on the notification), Sound (wrong cue), Color (red border on the notification) |
 | Win | Text ("You solved it."), Announcement, Sound (win cue), Color (green text) |
 | Loss | Text ("The puzzle is lost.", on a banner above the board and on a notification that stays and offers a new puzzle), Announcement, Shape (a ✖ mark on the banner; the failing cell is ringed with a dashed border and a ✖ mark, and for a hide the failing candidate is outlined; no clue is marked), Sound (loss cue), Color (red border and text) |
 | Storage notice | Text (a status paragraph), Color (red) |
@@ -69,7 +68,7 @@ style, a marker or a mark, not a color), **Color** or tone (never the only one),
 | Cue | Paired with |
 |---|---|
 | Correct | The "chosen for" or "hidden" message and its announcement |
-| Wrong | The warning message, its announcement and the marked clue |
+| Wrong | The warning message and its announcement |
 | Win / Loss | The status line, its announcement |
 
 Under the Quiet failure setting no cue marks a single move, since that would

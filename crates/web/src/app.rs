@@ -426,7 +426,6 @@ fn Game(
     Effect::new(move |_| {
         clues_used.with(|marks| puzzle_id.with_value(|id| storage::save_marks(id, marks)));
     });
-    let broken = RwSignal::new(None::<usize>);
     let failed = RwSignal::new(initial_failed);
     let highlight = RwSignal::new(None::<usize>);
     let clue_pop = RwSignal::new(None::<usize>);
@@ -563,7 +562,6 @@ fn Game(
 
     let report_outcome = move |action: Action, outcome: Outcome, auto: bool| match outcome {
         Outcome::Applied => {
-            broken.set(None);
             // The player's own move is announced to a screen reader but not
             // shown: they just did it. A move the game made for them is shown.
             if auto {
@@ -572,17 +570,12 @@ fn Game(
                 announcer.announce(describe(action));
             }
         }
-        Outcome::Warning { broken: clue } => {
-            broken.set(clue);
-            if clue.is_some() {
-                reveal.set(clue);
-            }
-            // Generic on purpose: naming the clue would give the answer away.
+        Outcome::Warning { .. } => {
+            // Generic on purpose (ADR 0009): neither name nor mark the broken clue.
             show(say("warning-unknown", &[]), true);
         }
         Outcome::Refused(_) => show(say("announce-refused", &[]), false),
         Outcome::Won => {
-            broken.set(None);
             show(say("won", &[]), false);
         }
         Outcome::Lost { .. } => {
@@ -633,7 +626,6 @@ fn Game(
             }
             UndoneStep::Move(_) => {
                 play.set(session.with_value(|s| s.play().clone()));
-                broken.set(None);
                 failed.set(None);
                 highlight.set(None);
             }
@@ -812,8 +804,8 @@ fn Game(
             />
             <p class="code">{say_text(i18n, "puzzle-code")}": " {code}</p>
             <LiveRegion announcer />
-            <ClueDock clues=dock_clues used=clues_used broken highlight mode=clue_mode on_screen popup=clue_pop reveal can_undo=can_undo.into() on_undo=Callback::new(move |()| undo()) i18n>
-                <clues::Panel items=clue_items families mode=clue_mode used=clues_used broken highlight popup=clue_pop undone=undone_clue on_toggle=Callback::new(toggle_clue) i18n open />
+            <ClueDock clues=dock_clues used=clues_used highlight mode=clue_mode on_screen popup=clue_pop reveal can_undo=can_undo.into() on_undo=Callback::new(move |()| undo()) i18n>
+                <clues::Panel items=clue_items families mode=clue_mode used=clues_used highlight popup=clue_pop undone=undone_clue on_toggle=Callback::new(toggle_clue) i18n open />
             </ClueDock>
         </main>
     }

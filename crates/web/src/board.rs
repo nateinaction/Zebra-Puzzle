@@ -24,8 +24,9 @@ use crate::dom::{
 };
 use crate::dom_ids;
 use crate::game::{
-    self, candidate_columns, candidate_id, cell_id, first_playable_candidate, parse_id, reach_attr,
-    scroll_edges, step_candidate, step_cell, tile_status, Focused, Step, TileStatus,
+    self, candidate_columns, candidate_id, candidate_lit, cell_id, first_playable_candidate,
+    parse_id, reach_attr, scroll_edges, step_candidate, step_cell, tile_status, Focused, Step,
+    TileStatus,
 };
 use crate::i18n::I18n;
 use crate::ui::{bool_attr, boxed_ev, boxed_fn, say_text};
@@ -512,7 +513,9 @@ pub fn Board(
                         class="cand"
                         tabindex="-1"
                         data-status=boxed_fn(Box::new(move || status.get().attr()))
-                        data-lit=boxed_fn(Box::new(move || bool_attr(tile_lit.is_some_and(|m| m.get()))))
+                        data-lit=boxed_fn(Box::new(move || {
+                            bool_attr(candidate_lit(status.get(), tile_lit.is_some_and(|m| m.get())))
+                        }))
                         data-open=boxed_fn(Box::new(move || bool_attr(popover.get() == Some(Pop { r, c, t: Some(t) }))))
                         data-failed=boxed_fn(Box::new(move || bool_attr(failed.get() == Some((r, c, Some(t))))))
                         data-undone=boxed_fn(Box::new(move || bool_attr(undone.with(|u| game::undone_at(u, r, c, Some(t))))))
