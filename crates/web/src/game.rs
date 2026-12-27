@@ -35,6 +35,13 @@ pub fn tile_status(cell: &CellView, tile: u8) -> TileStatus {
     }
 }
 
+/// Whether a candidate button wears the clue highlight. Only open candidates
+/// are lit; hidden and ruled-out candidates stay unhighlighted.
+#[must_use]
+pub const fn candidate_lit(status: TileStatus, tile_lit: bool) -> bool {
+    matches!(status, TileStatus::Candidate) && tile_lit
+}
+
 /// Which element has focus on the board.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Focused {
@@ -355,6 +362,17 @@ mod tests {
         assert_eq!(tile_status(&cell, 1), TileStatus::Candidate);
         assert_eq!(tile_status(&cell, 2), TileStatus::Hidden);
         assert_eq!(tile_status(&cell, 3), TileStatus::RuledOut);
+    }
+
+    #[test]
+    fn only_open_candidates_wear_the_clue_highlight() {
+        use super::candidate_lit;
+        assert!(candidate_lit(TileStatus::Candidate, true));
+        assert!(!candidate_lit(TileStatus::Candidate, false));
+        assert!(!candidate_lit(TileStatus::Hidden, true));
+        assert!(!candidate_lit(TileStatus::Hidden, false));
+        assert!(!candidate_lit(TileStatus::RuledOut, true));
+        assert!(!candidate_lit(TileStatus::RuledOut, false));
     }
 
     #[test]

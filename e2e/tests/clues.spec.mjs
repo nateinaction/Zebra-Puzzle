@@ -84,6 +84,84 @@ test('a clue opens a popup to cross it out or light its tiles, by keyboard too',
   assert.equal(await page.locator('.cand[data-lit=true], .cell[data-lit=true]').count(), 0);
 });
 
+test('highlighting a clue lights open candidates only, never hidden or ruled-out ones', async ({ page }) => {
+  await page.goto(`/?${settings}&failure=quiet`);
+  await page.waitForSelector('.clue');
+  const first = page.locator('.clue').first();
+  await clueAction(page, first, 'Highlight');
+
+  // Find a highlighted tile that appears as an open candidate in at least two cells.
+  const litIds = await page.locator('.cand[data-lit=true][data-status=candidate]').evaluateAll((els) => els.map((e) => e.id));
+  const byTile = new Map();
+  for (const id of litIds) {
+    const [, r, , t] = id.split('-');
+    const key = `${r}-${t}`;
+    const list = byTile.get(key) ?? [];
+    list.push(id);
+    byTile.set(key, list);
+  }
+  const pair = [...byTile.values()].find((ids) => ids.length >= 2);
+  assert.ok(pair, `expected a highlighted tile in at least two open cells, got ${litIds}`);
+  const [hideId, openId] = pair;
+
+  const styleOf = (id) => page.locator(`#${id}`).evaluate((el) => {
+    const s = getComputedStyle(el);
+    return {
+      status: el.getAttribute('data-status'),
+      lit: el.getAttribute('data-lit'),
+      bg: s.backgroundColor,
+      shadow: s.boxShadow,
+    };
+  });
+
+  const beforeOpen = await styleOf(openId);
+  assert.equal(beforeOpen.lit, 'true');
+  assert.notEqual(beforeOpen.shadow, 'none');
+
+  // Hiding the tile in one cell removes its highlight while leaving the open candidate lit.
+  await page.locator(`#${hideId}`).click({ button: 'right' });
+  await page.mouse.move(0, 0);
+  await page.waitForFunction((id) => {
+    const el = document.getElementById(id);
+    return el?.getAttribute('data-status') === 'hidden' && getComputedStyle(el).boxShadow === 'none';
+  }, hideId);
+
+  const hiddenStyle = await styleOf(hideId);
+  const openStyle = await styleOf(openId);
+  assert.equal(hiddenStyle.status, 'hidden');
+  assert.equal(hiddenStyle.lit, 'false');
+  assert.equal(hiddenStyle.shadow, 'none');
+  assert.notEqual(hiddenStyle.bg, openStyle.bg);
+  assert.equal(openStyle.status, 'candidate');
+  assert.equal(openStyle.lit, 'true');
+  assert.equal(openStyle.bg, beforeOpen.bg);
+  assert.equal(await page.locator('.cand[data-status=hidden][data-lit=true], .cand[data-status=ruled-out][data-lit=true]').count(), 0);
+
+  // Removing and re-applying the highlight keeps the hidden candidate unhighlighted.
+  await clueAction(page, first, 'Remove highlight');
+  await clueAction(page, first, 'Highlight');
+  await page.mouse.move(0, 0);
+  await page.waitForFunction((id) => getComputedStyle(document.getElementById(id)).boxShadow !== 'none', openId);
+  const stillHidden = await styleOf(hideId);
+  const litAgain = await styleOf(openId);
+  assert.equal(stillHidden.lit, 'false');
+  assert.equal(stillHidden.shadow, 'none');
+  assert.notEqual(stillHidden.bg, litAgain.bg);
+  assert.equal(litAgain.lit, 'true');
+
+  // Restoring the hidden candidate while the clue is highlighted lights it up again.
+  await page.locator(`#${hideId}`).click({ button: 'right' });
+  await page.mouse.move(0, 0);
+  await page.waitForFunction((id) => {
+    const el = document.getElementById(id);
+    return el?.getAttribute('data-status') === 'candidate' && getComputedStyle(el).boxShadow !== 'none';
+  }, hideId);
+  const restored = await styleOf(hideId);
+  assert.equal(restored.lit, 'true');
+  assert.equal(restored.bg, litAgain.bg);
+  assert.notEqual(restored.shadow, 'none');
+});
+
 test('only one popup is open at a time, whether it belongs to a clue or a candidate', async ({ page }) => {
   await page.goto(`/?${settings}&failure=warning`);
   await page.waitForSelector('.clue');
@@ -345,11 +423,11 @@ phoneTest('page indicator, filter counts, Show all, and clearing highlights work
   assert.equal(await page.locator('.cand[data-lit=true]').count(), 0);
 });
 
-phoneTest('warnings reveal broken clues across filters and pages, and undo reveals filtered-out clues', async ({ page }) => {
+phoneTest('warnings leave clue filters and pages alone, and undo reveals filtered-out clues', async ({ page }) => {
   await page.goto(`/?${allKinds}`);
   await page.locator('#dock-next').waitFor();
 
-  // Find a wrong candidate that triggers a warning and marks a broken clue.
+  // Find a wrong candidate that triggers a warning without marking any clue.
   let wrongCandId = null;
   const openIds = await page.locator('[data-state=open]').evaluateAll((els) => els.map((e) => e.id));
   for (const cellId of openIds) {
@@ -363,29 +441,14 @@ phoneTest('warnings reveal broken clues across filters and pages, and undo revea
       if ((await cand.getAttribute('data-status')) !== 'candidate') continue;
       await cand.click();
       await page.locator('#pop-primary').click();
-      if (await page.locator('.clue[data-broken=true]').count()) {
+      if (await page.locator('.toast.warn').count()) {
         wrongCandId = candId;
         break;
       }
     }
   }
   assert.ok(wrongCandId, 'found a wrong candidate that triggers a warning');
-  const broken = page.locator('.clue[data-broken=true]');
-  const brokenId = await broken.getAttribute('id');
-  const brokenKind = await broken.getAttribute('data-kind');
-  // The warning itself should have navigated to the broken clue's page.
-  await page.locator(`#${brokenId}[data-cur][data-broken=true]`).waitFor();
-
-  // Page away from the broken clue, then trigger the warning again: the dock turns back to its page.
-  if (await page.locator('#dock-next').isVisible()) {
-    await page.locator('#dock-next').click();
-  } else if (await page.locator('#dock-previous').isVisible()) {
-    await page.locator('#dock-previous').click();
-  }
-  await page.waitForFunction((id) => !document.getElementById(id)?.hasAttribute('data-cur'), brokenId);
-  await page.locator(`#${wrongCandId}`).click();
-  await page.locator('#pop-primary').click();
-  await page.locator(`#${brokenId}[data-cur][data-broken=true]`).waitFor();
+  assert.equal(await page.locator('.clue[data-broken=true]').count(), 0);
 
   const kindNames = {
     near: 'Next to',
@@ -393,16 +456,30 @@ phoneTest('warnings reveal broken clues across filters and pages, and undo revea
     vertical: 'Same position',
     between: 'Between',
   };
-  // Filter out the broken clue's kind, then trigger the warning again: the dock re-enables it and shows it.
-  const kindBtn = page.getByRole('button', { name: kindNames[brokenKind], exact: true });
-  await kindBtn.click();
-  assert.equal(await kindBtn.getAttribute('aria-pressed'), 'false');
-  await page.waitForFunction((id) => !document.getElementById(id)?.hasAttribute('data-cur'), brokenId);
+  // Hide a clue, turn off a kind filter, and turn to page 2; a warning must not touch any of them.
+  const firstClue = page.locator('.clue[data-cur]').first();
+  await clueAction(page, firstClue, 'Hide');
+  const betweenBtn = page.getByRole('button', { name: 'Between', exact: true });
+  await betweenBtn.click();
+  assert.equal(await betweenBtn.getAttribute('aria-pressed'), 'false');
+  const hiddenBtn = page.getByRole('button', { name: 'Hidden clues' });
+  assert.equal(await hiddenBtn.getAttribute('aria-pressed'), 'false');
+  if (await page.locator('#dock-next').isVisible()) {
+    await page.locator('#dock-next').click();
+    await page.locator('#dock-previous').waitFor();
+  }
+  const pageBefore = await page.locator('.clue[data-cur]').evaluateAll((els) => els.map((e) => e.id));
 
   await page.locator(`#${wrongCandId}`).click();
   await page.locator('#pop-primary').click();
-  await page.locator(`#${brokenId}[data-cur][data-broken=true]`).waitFor();
-  assert.equal(await kindBtn.getAttribute('aria-pressed'), 'true');
+  await page.locator('.toast.warn').first().waitFor();
+  assert.equal(await page.locator('.clue[data-broken=true]').count(), 0);
+  assert.equal(await betweenBtn.getAttribute('aria-pressed'), 'false');
+  assert.equal(await hiddenBtn.getAttribute('aria-pressed'), 'false');
+  assert.deepEqual(
+    await page.locator('.clue[data-cur]').evaluateAll((els) => els.map((e) => e.id)),
+    pageBefore,
+  );
 
   // Undoing a clue toggle when its kind filter is off re-enables that filter and reveals the clue.
   const target = page.locator('.clue[data-cur]').first();

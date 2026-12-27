@@ -339,24 +339,26 @@ test('switching failure setting on the same seed does not leak moves, marks, or 
   }
 });
 
-test('a warning highlights the clue without quoting it', async ({ page }) => {
+test('a warning refuses the wrong move without marking or naming a broken clue', async ({ page }) => {
   const rows = await loseAndRead(page);
   await page.goto(`/?${settings}&failure=warning`);
   await page.waitForSelector('[role=grid]');
   const cell = page.locator('[data-state=open]').first();
-  const [, r, c] = (await cell.getAttribute('id')).split('-').map(Number);
+  const cellId = await cell.getAttribute('id');
+  const [, r, c] = cellId.split('-').map(Number);
   const wrong = rows[r].find((_, i) => i !== c);
   await cell.locator(`button[aria-label^="${wrong},"]`).click();
   await page.locator('#pop-primary').click();
-  const text = await page.locator('.toast.warn').textContent();
-  const marked = page.locator('.clue[data-broken=true]');
-  await marked.first().waitFor();
-  assert.equal(await marked.count(), 1);
-  // The warning is generic, so it never gives the clue away; the card says
-  // "broken" in words.
-  const sentence = await marked.locator('[role=img]').getAttribute('aria-label');
-  assert.ok(!text.includes(sentence), `${text} should not quote ${sentence}`);
-  assert.equal(await marked.locator('.flag', { hasText: 'broken' }).isVisible(), true);
+  const toast = page.locator('.toast.warn');
+  await toast.waitFor();
+  const text = await toast.textContent();
+  assert.match(text, /not right/);
+  // The move was refused, and no clue is marked as broken (ADR 0009).
+  assert.equal(await page.locator(`#${cellId}`).getAttribute('data-state'), 'open');
+  assert.equal(await page.locator('.clue[data-broken=true]').count(), 0);
+  assert.equal(await page.locator('.clue .flag').count(), 0);
+  const sentences = await page.$$eval('.clue [role=img]', (els) => els.map((e) => e.getAttribute('aria-label')));
+  assert.ok(sentences.every((s) => !text.includes(s)), `${text} should not quote any clue`);
 });
 
 test('an answered cell can be reset to its candidates, even if one candidate is left', async ({ page }) => {

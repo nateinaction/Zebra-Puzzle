@@ -209,13 +209,14 @@ phoneTest('on an upright phone empty-state notices never cover Show all and 10+ 
   assert.ok(overflow <= 0, `page overflows horizontally by ${overflow}px on 10+ page indicator`);
 });
 
-phoneTest('on an upright phone a broken clue keeps dock height fixed without clipping or emptying the page', async ({ page }) => {
+phoneTest('on an upright phone a warning keeps dock height fixed without marking any clue or overflowing', async ({ page }) => {
   for (const viewport of [{ width: 320, height: 568 }, { width: 430, height: 932 }]) {
     const name = `${viewport.width}x${viewport.height}`;
     await page.setViewportSize(viewport);
     await page.goto('/?c=6&p=6&o=4&seed=7&failure=warning');
     await page.waitForSelector('.clue[data-cur]');
     const initialDock = await box(page, '.clue-dock');
+    const initialCur = await page.locator('.clue[data-cur]').count();
 
     let triggered = false;
     const openIds = await page.locator('[data-state=open]').evaluateAll((els) => els.map((e) => e.id));
@@ -230,24 +231,19 @@ phoneTest('on an upright phone a broken clue keeps dock height fixed without cli
         if ((await cand.getAttribute('data-status')) !== 'candidate') continue;
         await cand.click();
         await page.locator('#pop-primary').click();
-        if (await page.locator('.clue[data-broken=true]').count()) {
+        if (await page.locator('.toast.warn').count()) {
           triggered = true;
           break;
         }
       }
     }
-    assert.ok(triggered, `${name}: triggered a warning that marks a broken clue`);
-    await page.locator('.clue[data-cur][data-broken=true]').waitFor();
-    const flagBox = await box(page, '.clue[data-cur][data-broken=true] .flag');
-    const panelBox = await box(page, '.clue-panel');
-    assert.ok(
-      flagBox.y >= panelBox.y && flagBox.y + flagBox.height <= panelBox.y + panelBox.height + 1,
-      `${name}: broken badge sits inside .clue-panel`,
-    );
+    assert.ok(triggered, `${name}: triggered a warning`);
+    assert.equal(await page.locator('.clue[data-broken=true]').count(), 0, `${name}: warning marks no broken clue`);
+    assert.equal(await page.locator('.clue .flag').count(), 0, `${name}: warning renders no broken badge`);
     const cut = await page.locator('.clue-panel').evaluate((e) => e.scrollHeight > e.clientHeight || e.scrollWidth > e.clientWidth);
-    assert.equal(cut, false, `${name}: broken clue caused .clue-panel overflow/clipping`);
-    assert.equal((await box(page, '.clue-dock')).height, initialDock.height, `${name}: broken clue changed dock height`);
-    assert.ok((await page.locator('.clue[data-cur]').count()) > 1, `${name}: broken clue kept sibling clues on the page`);
+    assert.equal(cut, false, `${name}: warning caused .clue-panel overflow/clipping`);
+    assert.equal((await box(page, '.clue-dock')).height, initialDock.height, `${name}: warning changed dock height`);
+    assert.equal(await page.locator('.clue[data-cur]').count(), initialCur, `${name}: warning kept the same clues on the page`);
   }
 });
 

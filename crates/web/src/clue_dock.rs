@@ -273,17 +273,12 @@ fn clear_timeout_slot(slot: StoredValue<Option<TimeoutHandle>>) {
 }
 
 /// The clues that pass the filters, and what the page holds, kept up to date as
-/// the filters, hidden clues, broken clue flag, and window change. A clue put
-/// in `reveal` has its filters enabled if needed and is brought onto the page.
-#[allow(
-    clippy::too_many_arguments,
-    reason = "reactive signals for the clue dock's layout dependencies"
-)]
+/// the filters, hidden clues, and window change. A clue put in `reveal` has its
+/// filters enabled if needed and is brought onto the page.
 fn track_page(
     clues: &[(usize, Kind)],
     pager: RwSignal<Pager>,
     used: RwSignal<Vec<bool>>,
-    broken: RwSignal<Option<usize>>,
     reveal: RwSignal<Option<usize>>,
     mode: Signal<Mode>,
     on_screen: Memo<bool>,
@@ -332,7 +327,7 @@ fn track_page(
         let list = passing.get();
         let current = pager.get();
         let wanted = reveal.get();
-        let _ = (mode.get(), broken.get(), resized.get());
+        let _ = (mode.get(), resized.get());
         clear_timeout_slot(measure_timer);
         let gen = measure_gen.get_value().wrapping_add(1);
         measure_gen.set_value(gen);
@@ -342,8 +337,8 @@ fn track_page(
         if !on_screen.get() {
             return;
         }
-        // If a broken or undone clue is hidden by filters, open only the
-        // filter(s) needed so the player sees it instead of dropping `reveal`.
+        // If an undone clue is hidden by filters, open only the filter(s)
+        // needed so the player sees it instead of dropping `reveal`.
         if let Some(clue_idx) = wanted {
             if let Some(&(_, kind)) = clues_for_reveal.iter().find(|&&(i, _)| i == clue_idx) {
                 let is_used =
@@ -544,8 +539,6 @@ pub fn ClueDock(
     clues: Vec<(usize, Kind)>,
     /// Which clues the player has crossed out.
     used: RwSignal<Vec<bool>>,
-    /// The clue a warning currently points at, which can change card height.
-    broken: RwSignal<Option<usize>>,
     /// The clue whose tiles are currently highlighted on the board.
     highlight: RwSignal<Option<usize>>,
     /// Pictures or words, which change how many clues fit.
@@ -572,7 +565,7 @@ pub fn ClueDock(
     let clues: Vec<(usize, Kind)> = grouped.into_iter().flat_map(|(_, group)| group).collect();
     let say = move |id: &str| i18n.say(id, &[]);
     let pager = RwSignal::new(Pager::default());
-    let (passing, page) = track_page(&clues, pager, used, broken, reveal, mode, on_screen);
+    let (passing, page) = track_page(&clues, pager, used, reveal, mode, on_screen);
     let clues_meta = StoredValue::new(clues.clone());
     let listed_clues = StoredValue::new(
         clues
