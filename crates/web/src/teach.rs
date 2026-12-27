@@ -20,6 +20,8 @@ pub enum Topic {
     Directional,
     /// A Vertical clue.
     Vertical,
+    /// An Either clue.
+    Either,
     /// A Between clue.
     Between,
     /// An Open (given) clue.
@@ -29,12 +31,13 @@ pub enum Topic {
 }
 
 /// Every topic, in the order the help page shows them.
-pub const ALL: [Topic; 8] = [
+pub const ALL: [Topic; 9] = [
     Topic::Goal,
     Topic::Board,
     Topic::Near,
     Topic::Directional,
     Topic::Vertical,
+    Topic::Either,
     Topic::Between,
     Topic::Open,
     Topic::Failure,
@@ -52,6 +55,7 @@ const fn tile(category: u8, index: u8) -> Tile {
 }
 const DOG: Tile = tile(0, 0);
 const APPLE: Tile = tile(1, 0);
+const BANANA: Tile = tile(1, 1);
 const PIZZA: Tile = tile(2, 0);
 
 /// The solved board of the goal example: for each category, the tile index at
@@ -172,6 +176,7 @@ impl Topic {
             Self::Near => "near",
             Self::Directional => "directional",
             Self::Vertical => "vertical",
+            Self::Either => "either",
             Self::Between => "between",
             Self::Open => "open",
             Self::Failure => "failure",
@@ -188,6 +193,11 @@ impl Topic {
                 right: DOG,
             }),
             Self::Vertical => Some(Clue::Vertical(DOG, APPLE)),
+            Self::Either => Some(Clue::Either {
+                tile: DOG,
+                first: APPLE,
+                second: BANANA,
+            }),
             Self::Between => Some(Clue::Between {
                 middle: DOG,
                 a: APPLE,
@@ -206,7 +216,7 @@ impl Topic {
     #[must_use]
     pub const fn order(self) -> Option<Order> {
         match self {
-            Self::Near | Self::Between => Some(Order::Either),
+            Self::Near | Self::Either | Self::Between => Some(Order::Either),
             Self::Directional => Some(Order::Fixed),
             Self::Goal | Self::Board | Self::Vertical | Self::Open | Self::Failure => None,
         }
@@ -231,6 +241,11 @@ impl Topic {
                 Scene::of(Caption::Fits, &[(DOG, 1), (APPLE, 1)]),
                 Scene::of(Caption::Elsewhere, &[(DOG, 3), (APPLE, 3)]),
                 Scene::of(Caption::Split, &[(DOG, 1), (APPLE, 2)]),
+            ],
+            Self::Either => vec![
+                Scene::of(Caption::Fits, &[(DOG, 1), (APPLE, 1), (BANANA, 3)]),
+                Scene::of(Caption::Swapped, &[(DOG, 1), (BANANA, 1), (APPLE, 3)]),
+                Scene::of(Caption::Split, &[(DOG, 1), (APPLE, 0), (BANANA, 3)]),
             ],
             Self::Between => vec![
                 Scene::of(Caption::Fits, &[(APPLE, 1), (DOG, 2), (PIZZA, 3)]),
@@ -263,6 +278,7 @@ impl Topic {
             Self::Near => ("teach-near-title", "teach-near-text"),
             Self::Directional => ("teach-directional-title", "teach-directional-text"),
             Self::Vertical => ("teach-vertical-title", "teach-vertical-text"),
+            Self::Either => ("teach-either-title", "teach-either-text"),
             Self::Between => ("teach-between-title", "teach-between-text"),
             Self::Open => ("teach-open-title", "teach-open-text"),
             Self::Failure => ("teach-failure-title", "teach-failure-text"),
@@ -316,9 +332,17 @@ mod tests {
     }
 
     #[test]
-    fn clue_pictures_take_every_tile_from_a_different_category() {
+    fn clue_pictures_respect_each_clue_kinds_category_rules() {
         for topic in ALL.into_iter().filter(|t| t.clue().is_some()) {
             for scene in topic.scenes() {
+                if topic == Topic::Either {
+                    // Either pairs a subject tile with two distinct tiles of another category.
+                    let cats: Vec<u8> = scene.tiles.iter().map(|(t, _)| t.category).collect();
+                    assert_eq!(cats.len(), 3, "Either scene has 3 tiles");
+                    assert_ne!(cats[0], cats[1]);
+                    assert_eq!(cats[1], cats[2]);
+                    continue;
+                }
                 for (i, (a, _)) in scene.tiles.iter().enumerate() {
                     for (b, _) in &scene.tiles[i + 1..] {
                         assert_ne!(a.category, b.category, "{topic:?}");
@@ -339,7 +363,7 @@ mod tests {
                 clue.eval(|t| position_of(&first.tiles, t).map(|p| STRIP_POSITIONS - 1 - p));
             assert_eq!(mirrored, Some(order == Order::Either), "{topic:?}");
         }
-        for topic in [Topic::Near, Topic::Between] {
+        for topic in [Topic::Near, Topic::Either, Topic::Between] {
             assert!(
                 topic
                     .scenes()

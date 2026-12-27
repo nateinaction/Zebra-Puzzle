@@ -37,7 +37,7 @@ A tile that is still possible for a cell, because the player hasn't hidden it or
 _Avoid_: Option, possibility
 
 **Clue**:
-A rule shown to the player that limits where tiles can go: near, directional, between, vertical, or open.
+A rule shown to the player that limits where tiles can go: near, directional, vertical, either, between, or open.
 _Avoid_: Hint, rule
 
 **Near clue**:
@@ -48,6 +48,9 @@ A clue saying one tile is somewhere to the left of another, at any distance.
 
 **Vertical clue**:
 A clue saying two tiles of different categories are in the same position.
+
+**Either clue**:
+A clue saying one tile is in the same position as either of two distinct tiles from another category.
 
 **Between clue**:
 A clue saying one tile is exactly one position from each of two others, in either order.

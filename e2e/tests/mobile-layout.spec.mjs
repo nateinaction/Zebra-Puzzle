@@ -217,7 +217,21 @@ phoneTest('on an upright phone a broken clue keeps dock height fixed without cli
     await page.waitForSelector('.clue[data-cur]');
     const initialDock = await box(page, '.clue-dock');
 
+    // Measure each clue's starting page size so we verify a clue that actually
+    // had siblings (not a lone leftover on the last page).
+    const pageSizeBefore = new Map();
+    const total = Number((await page.locator('#dock-page').textContent()).split('/')[1]);
+    for (let at = 1; at <= total; at += 1) {
+      if (at > 1) {
+        await page.locator('#dock-next').click();
+        await page.waitForFunction((n) => document.querySelector('#dock-page')?.textContent.startsWith(`${n} /`), at);
+      }
+      const ids = await page.locator('.clue[data-cur] > button').evaluateAll((els) => els.map((e) => e.id));
+      for (const id of ids) pageSizeBefore.set(id, ids.length);
+    }
+
     let triggered = false;
+    let expectedSiblings = 0;
     const openIds = await page.locator('[data-state=open]').evaluateAll((els) => els.map((e) => e.id));
     for (const cellId of openIds) {
       if (triggered) break;
@@ -230,13 +244,19 @@ phoneTest('on an upright phone a broken clue keeps dock height fixed without cli
         if ((await cand.getAttribute('data-status')) !== 'candidate') continue;
         await cand.click();
         await page.locator('#pop-primary').click();
-        if (await page.locator('.clue[data-broken=true]').count()) {
-          triggered = true;
-          break;
+        const brokenBtn = page.locator('.clue[data-broken=true] > button');
+        if (await brokenBtn.count()) {
+          const brokenId = await brokenBtn.first().getAttribute('id');
+          const before = pageSizeBefore.get(brokenId) ?? 0;
+          if (before > 1) {
+            triggered = true;
+            expectedSiblings = before;
+            break;
+          }
         }
       }
     }
-    assert.ok(triggered, `${name}: triggered a warning that marks a broken clue`);
+    assert.ok(triggered, `${name}: triggered a warning that marks a broken clue on a multi-clue page`);
     await page.locator('.clue[data-cur][data-broken=true]').waitFor();
     const flagBox = await box(page, '.clue[data-cur][data-broken=true] .flag');
     const panelBox = await box(page, '.clue-panel');
@@ -247,7 +267,11 @@ phoneTest('on an upright phone a broken clue keeps dock height fixed without cli
     const cut = await page.locator('.clue-panel').evaluate((e) => e.scrollHeight > e.clientHeight || e.scrollWidth > e.clientWidth);
     assert.equal(cut, false, `${name}: broken clue caused .clue-panel overflow/clipping`);
     assert.equal((await box(page, '.clue-dock')).height, initialDock.height, `${name}: broken clue changed dock height`);
-    assert.ok((await page.locator('.clue[data-cur]').count()) > 1, `${name}: broken clue kept sibling clues on the page`);
+    assert.equal(
+      await page.locator('.clue[data-cur]').count(),
+      expectedSiblings,
+      `${name}: broken clue kept all ${expectedSiblings} clues on the page`,
+    );
   }
 });
 

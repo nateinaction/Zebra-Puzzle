@@ -77,6 +77,16 @@ pub fn describe(clue: &Clue) -> String {
             format!("{} is somewhere left of {}", name(left), name(right))
         }
         Clue::Vertical(a, b) => format!("{} is in the same position as {}", name(a), name(b)),
+        Clue::Either {
+            tile,
+            first,
+            second,
+        } => format!(
+            "{} is in the same position as either {} or {}",
+            name(tile),
+            name(first),
+            name(second)
+        ),
         Clue::Between { middle, a, b } => format!(
             "{} is directly between {} and {}",
             name(middle),

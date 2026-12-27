@@ -170,7 +170,12 @@ impl TileMask {
                 self.insert(a);
                 self.insert(b);
             }
-            Clue::Between { middle, a, b } => {
+            Clue::Between { middle, a, b }
+            | Clue::Either {
+                tile: middle,
+                first: a,
+                second: b,
+            } => {
                 self.insert(middle);
                 self.insert(a);
                 self.insert(b);
@@ -280,9 +285,12 @@ impl TileMask {
             Clue::Vertical(a, b) | Clue::Near(a, b) | Clue::Directional { left: a, right: b } => {
                 self.contains(a) || self.contains(b)
             }
-            Clue::Between { middle, a, b } => {
-                self.contains(middle) || self.contains(a) || self.contains(b)
-            }
+            Clue::Between { middle, a, b }
+            | Clue::Either {
+                tile: middle,
+                first: a,
+                second: b,
+            } => self.contains(middle) || self.contains(a) || self.contains(b),
         }
     }
 
@@ -312,7 +320,12 @@ impl TileMask {
                 }
                 count
             }
-            Clue::Between { middle, a, b } => {
+            Clue::Between { middle, a, b }
+            | Clue::Either {
+                tile: middle,
+                first: a,
+                second: b,
+            } => {
                 let mut count = usize::from(!self.contains(middle));
                 if a != middle && !self.contains(a) {
                     count += 1;

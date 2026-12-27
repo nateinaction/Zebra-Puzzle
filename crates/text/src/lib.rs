@@ -64,6 +64,8 @@ struct ClueCases {
     directional: u8,
     directional_turned: u8,
     vertical: u8,
+    either_b: u8,
+    either_c: u8,
     between_b: u8,
     between_c: u8,
 }
@@ -130,6 +132,7 @@ fn scan_clue_cases(ftl: &str) -> ClueCases {
                         | "clue-directional"
                         | "clue-directional-turned"
                         | "clue-vertical"
+                        | "clue-either"
                         | "clue-between"
                 ) {
                     current = Some(id);
@@ -153,6 +156,10 @@ fn scan_clue_cases(ftl: &str) -> ClueCases {
                     out.directional_turned |= cases_in_body(body, B_KEYS);
                 }
                 "clue-vertical" => out.vertical |= cases_in_body(body, B_KEYS),
+                "clue-either" => {
+                    out.either_b |= cases_in_body(body, B_KEYS);
+                    out.either_c |= cases_in_body(body, C_KEYS);
+                }
                 "clue-between" => {
                     out.between_b |= cases_in_body(body, B_KEYS);
                     out.between_c |= cases_in_body(body, C_KEYS);
@@ -367,6 +374,18 @@ impl Text {
                 self.format_args("clue-vertical", Some(&args))
                     .map(capitalized)
             }
+            Clue::Either {
+                tile,
+                first,
+                second,
+            } => {
+                let mut args = FluentArgs::with_capacity(3);
+                args.set("a", self.tile_phrase("tile-subject", &named(tile)?)?);
+                self.add_object_phrases(&mut args, B_KEYS, self.cases.either_b, &named(first)?)?;
+                self.add_object_phrases(&mut args, C_KEYS, self.cases.either_c, &named(second)?)?;
+                self.format_args("clue-either", Some(&args))
+                    .map(capitalized)
+            }
             Clue::Between { middle, a, b } => {
                 let mut args = FluentArgs::with_capacity(3);
                 args.set("a", self.tile_phrase("tile-subject", &named(middle)?)?);
@@ -563,6 +582,17 @@ mod tests {
         assert_eq!(
             say(
                 l,
+                Clue::Either {
+                    tile: tile(0, 0),
+                    first: tile(1, 0),
+                    second: tile(1, 1)
+                }
+            ),
+            "The dog is in the same position as either the apple or the banana."
+        );
+        assert_eq!(
+            say(
+                l,
                 Clue::Between {
                     middle: tile(0, 0),
                     a: tile(1, 0),
@@ -637,6 +667,17 @@ mod tests {
         assert_eq!(
             say(
                 l,
+                Clue::Either {
+                    tile: tile(0, 0),
+                    first: tile(1, 0),
+                    second: tile(1, 1)
+                }
+            ),
+            "El perro está en la misma posición que la manzana o el plátano."
+        );
+        assert_eq!(
+            say(
+                l,
                 Clue::Between {
                     middle: tile(0, 0),
                     a: tile(1, 0),
@@ -676,10 +717,10 @@ mod tests {
         );
     }
 
-    /// The five kinds of clue over the same tiles, and the turned wording.
+    /// The six kinds of clue over the same tiles, and the turned wording.
     /// Animals: dog 0, cat 1, rabbit 3, bear 5, frog 7. Fruit: apple 0,
-    /// orange 4. Food: pizza 0.
-    fn five_sentences(language: Language) -> [String; 6] {
+    /// banana 1, orange 4. Food: pizza 0.
+    fn six_sentences(language: Language) -> [String; 7] {
         let text = Text::new(language).expect("text");
         let names = name_in(language);
         let say =
@@ -693,6 +734,14 @@ mod tests {
             say(&directional, false),
             say(&directional, true),
             say(&Clue::Vertical(tile(0, 0), tile(1, 0)), false),
+            say(
+                &Clue::Either {
+                    tile: tile(0, 0),
+                    first: tile(1, 0),
+                    second: tile(1, 1),
+                },
+                false,
+            ),
             say(
                 &Clue::Between {
                     middle: tile(0, 0),
@@ -722,6 +771,7 @@ mod tests {
                     "Le chien est quelque part à gauche du chat.",
                     "Le chien est quelque part au-dessus du chat.",
                     "Le chien est dans la même position que la pomme.",
+                    "Le chien est dans la même position que la pomme ou la banane.",
                     "Le chien est juste entre la pomme et la pizza.",
                     "Le chien est en position 3.",
                 ],
@@ -733,6 +783,7 @@ mod tests {
                     "Der Hund ist irgendwo links von der Katze.",
                     "Der Hund ist irgendwo oberhalb von der Katze.",
                     "Der Hund ist in derselben Position wie der Apfel.",
+                    "Der Hund ist in derselben Position wie der Apfel oder die Banane.",
                     "Der Hund ist direkt zwischen dem Apfel und der Pizza.",
                     "Der Hund ist in Position 3.",
                 ],
@@ -744,6 +795,7 @@ mod tests {
                     "O cão está em algum lugar à esquerda do gato.",
                     "O cão está em algum lugar acima do gato.",
                     "O cão está na mesma posição que a maçã.",
+                    "O cão está na mesma posição que a maçã ou a banana.",
                     "O cão está exatamente entre a maçã e a pizza.",
                     "O cão está na posição 3.",
                 ],
@@ -755,12 +807,13 @@ mod tests {
                     "Собака где-то слева от кошки.",
                     "Собака где-то выше кошки.",
                     "Собака в той же позиции, что и яблоко.",
+                    "Собака в той же позиции, что и яблоко или банан.",
                     "Собака точно между яблоком и пиццей.",
                     "Собака в позиции 3.",
                 ],
             ),
         ] {
-            assert_eq!(five_sentences(language), expected, "{language:?}");
+            assert_eq!(six_sentences(language), expected, "{language:?}");
         }
     }
 
@@ -1115,6 +1168,11 @@ mod tests {
                                 right: tile(0, b),
                             },
                             Clue::Vertical(tile(0, a), tile(0, b)),
+                            Clue::Either {
+                                tile: tile(0, a),
+                                first: tile(0, b),
+                                second: tile(0, c),
+                            },
                             Clue::Between {
                                 middle: tile(0, a),
                                 a: tile(0, b),

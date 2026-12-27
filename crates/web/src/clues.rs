@@ -9,7 +9,7 @@
 //! sentence names the clue, and the arrows are never the sole carrier of
 //! meaning.
 
-use leptos::either::EitherOf5;
+use leptos::either::EitherOf6;
 use leptos::ev;
 use leptos::prelude::*;
 use zebra_core::clue::Clue;
@@ -24,7 +24,7 @@ use crate::teach::Topic;
 use crate::teach_view::order_note;
 use crate::ui::{bool_attr, boxed_ev, boxed_fn, say_text};
 
-/// The five kinds of clue, in the order the panel groups them.
+/// The six kinds of clue, in the order the panel groups them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     /// Adjacent positions.
@@ -33,6 +33,8 @@ pub enum Kind {
     Directional,
     /// Same position.
     Vertical,
+    /// Same position as either of two tiles.
+    Either,
     /// Directly between two tiles.
     Between,
     /// A revealed position.
@@ -47,11 +49,12 @@ pub const fn listed(kind: Kind) -> bool {
 }
 
 /// The panel's group order.
-pub const ORDER: [Kind; 5] = [
+pub const ORDER: [Kind; 6] = [
     Kind::Open,
     Kind::Near,
     Kind::Directional,
     Kind::Vertical,
+    Kind::Either,
     Kind::Between,
 ];
 
@@ -63,6 +66,7 @@ impl Kind {
             Clue::Near(..) => Self::Near,
             Clue::Directional { .. } => Self::Directional,
             Clue::Vertical(..) => Self::Vertical,
+            Clue::Either { .. } => Self::Either,
             Clue::Between { .. } => Self::Between,
             Clue::Open { .. } => Self::Open,
         }
@@ -75,6 +79,7 @@ impl Kind {
             Self::Near => "near",
             Self::Directional => "directional",
             Self::Vertical => "vertical",
+            Self::Either => "either",
             Self::Between => "between",
             Self::Open => "open",
         }
@@ -87,6 +92,7 @@ impl Kind {
             Self::Near => Topic::Near,
             Self::Directional => Topic::Directional,
             Self::Vertical => Topic::Vertical,
+            Self::Either => Topic::Either,
             Self::Between => Topic::Between,
             Self::Open => Topic::Open,
         }
@@ -99,6 +105,7 @@ impl Kind {
             Self::Near => "clue-kind-near",
             Self::Directional => "clue-kind-directional",
             Self::Vertical => "clue-kind-vertical",
+            Self::Either => "clue-kind-either",
             Self::Between => "clue-kind-between",
             Self::Open => "clue-kind-open",
         }
@@ -121,6 +128,11 @@ pub fn mentions(clue: &Clue, category: u8, index: u8) -> bool {
     match *clue {
         Clue::Near(a, b) | Clue::Vertical(a, b) => is(a) || is(b),
         Clue::Directional { left, right } => is(left) || is(right),
+        Clue::Either {
+            tile,
+            first,
+            second,
+        } => is(tile) || is(first) || is(second),
         Clue::Between { middle, a, b } => is(middle) || is(a) || is(b),
         Clue::Open { tile, .. } => is(tile),
     }
@@ -146,12 +158,14 @@ pub fn group_listed<T>(items: Vec<T>, kind_of: impl Fn(&T) -> Kind) -> Vec<(Kind
     let mut near = Vec::new();
     let mut directional = Vec::new();
     let mut vertical = Vec::new();
+    let mut either = Vec::new();
     let mut between = Vec::new();
     for item in items {
         match kind_of(&item) {
             Kind::Near => near.push(item),
             Kind::Directional => directional.push(item),
             Kind::Vertical => vertical.push(item),
+            Kind::Either => either.push(item),
             Kind::Between => between.push(item),
             Kind::Open => {}
         }
@@ -160,6 +174,7 @@ pub fn group_listed<T>(items: Vec<T>, kind_of: impl Fn(&T) -> Kind) -> Vec<(Kind
         (Kind::Near, near),
         (Kind::Directional, directional),
         (Kind::Vertical, vertical),
+        (Kind::Either, either),
         (Kind::Between, between),
     ]
     .into_iter()
@@ -203,22 +218,38 @@ pub fn tile_box(art: impl IntoView) -> impl IntoView {
 pub fn picture(clue: &Clue, families: StoredValue<Vec<Family>>) -> AnyView {
     let boxed = |t: Tile| tile_box(tile_art(families, t));
     match *clue {
-        Clue::Near(a, b) => EitherOf5::A(view! {
+        Clue::Near(a, b) => EitherOf6::A(view! {
             <span class="picture">{boxed(a)}{arrow(false, true, false)}{boxed(b)}</span>
         }),
-        Clue::Directional { left, right } => EitherOf5::B(view! {
+        Clue::Directional { left, right } => EitherOf6::B(view! {
             <span class="picture">{boxed(left)}{arrow(false, false, true)}{boxed(right)}</span>
         }),
-        Clue::Vertical(a, b) => EitherOf5::C(view! {
+        Clue::Vertical(a, b) => EitherOf6::C(view! {
             <span class="picture stack">{boxed(a)}<span class="tag">"="</span>{boxed(b)}</span>
         }),
-        Clue::Between { middle, a, b } => EitherOf5::D(view! {
+        Clue::Either {
+            tile,
+            first,
+            second,
+        } => EitherOf6::D(view! {
+            <span class="picture either">
+                {boxed(tile)}
+                <svg class="fork" viewBox="0 0 28 36" aria-hidden="true">
+                    <path d="M1 14.5H9M1 21.5H9M13 18H19M27 7H19V29H27" />
+                </svg>
+                <span class="either-pair">
+                    {boxed(first)}
+                    {boxed(second)}
+                </span>
+            </span>
+        }),
+        Clue::Between { middle, a, b } => EitherOf6::E(view! {
             <span class="picture">
                 {boxed(a)}{arrow(false, false, false)}{boxed(middle)}
                 {arrow(true, false, false)}{boxed(b)}
             </span>
         }),
-        Clue::Open { tile, position } => EitherOf5::E(view! {
+        Clue::Open { tile, position } => EitherOf6::F(view! {
             <span class="picture">{boxed(tile)}<span class="tag">{format!("#{}", position + 1)}</span></span>
         }),
     }
@@ -525,12 +556,25 @@ mod tests {
             position: 2,
         };
         assert!(mentions(&open, 1, 1));
+        let either = Clue::Either {
+            tile: t(0, 1),
+            first: t(1, 0),
+            second: t(1, 2),
+        };
+        assert!(mentions(&either, 0, 1) && mentions(&either, 1, 0) && mentions(&either, 1, 2));
+        assert!(!mentions(&either, 1, 1));
     }
 
     #[test]
     fn open_clues_are_the_only_kind_left_out_of_the_panel() {
         assert!(!listed(Kind::Open));
-        for kind in [Kind::Near, Kind::Directional, Kind::Vertical, Kind::Between] {
+        for kind in [
+            Kind::Near,
+            Kind::Directional,
+            Kind::Vertical,
+            Kind::Either,
+            Kind::Between,
+        ] {
             assert!(listed(kind));
         }
     }
@@ -541,6 +585,7 @@ mod tests {
             Kind::Near,
             Kind::Directional,
             Kind::Vertical,
+            Kind::Either,
             Kind::Between,
             Kind::Open,
         ];

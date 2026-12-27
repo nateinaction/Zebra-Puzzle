@@ -31,6 +31,18 @@ fn pos_bit(position: u8) -> u16 {
     1u16.checked_shl(u32::from(position)).unwrap_or(0)
 }
 
+/// Positions that leave at least one *different* position available in `m`.
+#[inline]
+const fn other_pos(m: u16) -> u16 {
+    if m == 0 {
+        0
+    } else if m.is_power_of_two() {
+        !m
+    } else {
+        u16::MAX
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum MaskStore {
     /// Inline storage for boards up to `8x8`: 64 bytes, zero heap allocation.
@@ -91,18 +103,37 @@ impl Candidates {
         }
     }
 
-    /// True when some tile has no position left, so the clues contradict
-    /// each other.
+    /// True when some tile has no position left, or some position in a
+    /// category has no tile left, so the clues contradict each other.
     #[must_use]
     pub fn is_contradiction(&self) -> bool {
         let cats = usize::from(self.board.categories());
         let pos = usize::from(self.board.positions());
+        let all = self.board.all_positions();
         match &self.masks {
-            MaskStore::Small(rows) => rows
-                .iter()
-                .take(cats)
-                .any(|row| row.iter().take(pos).any(|&m| m == 0)),
-            MaskStore::Large(flat) => flat.contains(&0),
+            MaskStore::Small(rows) => {
+                let all_u8 = u8::try_from(all & 0xff).unwrap_or(0);
+                rows.iter().take(cats).any(|row| {
+                    let mut seen = 0u8;
+                    for &m in row.iter().take(pos) {
+                        if m == 0 {
+                            return true;
+                        }
+                        seen |= m;
+                    }
+                    seen != all_u8
+                })
+            }
+            MaskStore::Large(flat) => flat.chunks_exact(pos).take(cats).any(|row| {
+                let mut seen = 0u16;
+                for &m in row {
+                    if m == 0 {
+                        return true;
+                    }
+                    seen |= m;
+                }
+                seen != all
+            }),
         }
     }
 
@@ -601,6 +632,28 @@ pub(crate) fn filter_clue_dirty(state: &mut Candidates, clue: Clue) -> DirtyTile
             state.restrict_into(a, keep_a, &mut dirty);
             state.restrict_into(b, keep_b, &mut dirty);
         }
+        Clue::Either {
+            tile,
+            first,
+            second,
+        } => {
+            let (ma, mb, mc) = (state.mask(tile), state.mask(first), state.mask(second));
+            if first == second
+                || first.category != second.category
+                || tile.category == first.category
+            {
+                state.restrict_into(tile, 0, &mut dirty);
+                state.restrict_into(first, 0, &mut dirty);
+                state.restrict_into(second, 0, &mut dirty);
+                return dirty;
+            }
+            let keep_a = (mb & other_pos(mc)) | (mc & other_pos(mb));
+            let keep_b = (ma & other_pos(mc)) | other_pos(ma & mc);
+            let keep_c = (ma & other_pos(mb)) | other_pos(ma & mb);
+            state.restrict_into(tile, keep_a, &mut dirty);
+            state.restrict_into(first, keep_b, &mut dirty);
+            state.restrict_into(second, keep_c, &mut dirty);
+        }
     }
     dirty
 }
@@ -945,6 +998,33 @@ mod tests {
         assert_eq!(mask(&c, 0, 0), 0b0110);
     }
 
+    // Worked example 5b: Either narrows to the union of its branches and
+    // collapses once one branch is ruled out.
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn either_narrows_to_branch_union_and_collapses() {
+        let clues = [
+            Clue::Open {
+                tile: tile(1, 0),
+                position: 0,
+            },
+            Clue::Open {
+                tile: tile(1, 1),
+                position: 2,
+            },
+            Clue::Either {
+                tile: tile(0, 0),
+                first: tile(1, 0),
+                second: tile(1, 1),
+            },
+        ];
+        let c = deduce(board(3, 4), &clues);
+        assert_eq!(mask(&c, 0, 0), 0b0101);
+        // Ruling out position 0 forces tile (0,0) onto position 2.
+        let narrowed = narrow(c.without_tile_at(tile(0, 0), 0), &clues);
+        assert_eq!(mask(&narrowed, 0, 0), 0b0100);
+    }
+
     // Worked example 6: naked single.
     #[test]
     #[wasm_bindgen_test::wasm_bindgen_test]
@@ -1004,6 +1084,11 @@ mod tests {
             },
         ];
         assert!(deduce(board(3, 4), &clues).is_contradiction());
+        // Ruling every tile of a category out of one position is also a contradiction.
+        let no_first = (0..4).fold(Candidates::new(board(3, 4)), |c, i| {
+            c.without_tile_at(tile(0, i), 0)
+        });
+        assert!(no_first.is_contradiction());
     }
 
     #[test]
@@ -1321,15 +1406,21 @@ mod tests {
         changed
     }
 
+    fn assert_filter_matches_ref(base: &Candidates, clue: Clue) {
+        let mut fast = base.clone();
+        let mut reference = base.clone();
+        let fast_changed = super::filter_clue(&mut fast, clue);
+        let ref_changed = ref_filter_clue(&mut reference, clue);
+        assert_eq!((fast_changed, fast), (ref_changed, reference), "{clue:?}");
+    }
+
     #[test]
     #[wasm_bindgen_test::wasm_bindgen_test]
     fn bitmask_filter_matches_reference_exhaustively_on_small_board() {
         let b = board(3, 4);
         let sample_masks = [0u16, 0b0001, 0b0010, 0b0100, 0b1000, 0b0101, 0b1010, 0b1111];
-        let t0 = tile(0, 0);
-        let t1 = tile(1, 0);
-        let t2 = tile(2, 0);
-        let same_cat = tile(0, 1);
+        let (t0, t1, t2, same_cat, same_cat_1) =
+            (tile(0, 0), tile(1, 0), tile(2, 0), tile(0, 1), tile(1, 1));
         for &m0 in &sample_masks {
             for &m1 in &sample_masks {
                 let mut base = Candidates::new(b);
@@ -1369,15 +1460,12 @@ mod tests {
                     },
                 ];
                 for clue in clues {
-                    let mut fast = base.clone();
-                    let mut reference = base.clone();
-                    let fast_changed = super::filter_clue(&mut fast, clue);
-                    let ref_changed = ref_filter_clue(&mut reference, clue);
-                    assert_eq!((fast_changed, fast), (ref_changed, reference), "{clue:?}");
+                    assert_filter_matches_ref(&base, clue);
                 }
                 for &m2 in &sample_masks {
                     let mut base3 = base.clone();
                     base3.restrict(t2, m2);
+                    base3.restrict(same_cat_1, m2);
                     for clue in [
                         Clue::Between {
                             middle: t0,
@@ -1394,12 +1482,28 @@ mod tests {
                             a: t0,
                             b: t2,
                         },
+                        Clue::Either {
+                            tile: t0,
+                            first: t1,
+                            second: same_cat_1,
+                        },
+                        Clue::Either {
+                            tile: t0,
+                            first: t1,
+                            second: t2,
+                        },
+                        Clue::Either {
+                            tile: t0,
+                            first: t1,
+                            second: t1,
+                        },
+                        Clue::Either {
+                            tile: t0,
+                            first: same_cat,
+                            second: tile(0, 2),
+                        },
                     ] {
-                        let mut fast = base3.clone();
-                        let mut reference = base3.clone();
-                        let fast_changed = super::filter_clue(&mut fast, clue);
-                        let ref_changed = ref_filter_clue(&mut reference, clue);
-                        assert_eq!((fast_changed, fast), (ref_changed, reference), "{clue:?}");
+                        assert_filter_matches_ref(&base3, clue);
                     }
                 }
             }
@@ -1477,12 +1581,18 @@ mod properties {
                     }
                 }
             }
+            let t1_alt = Tile {
+                category: t1.category,
+                index: (t1.index + 1) % pos,
+            };
             let clues = [
                 Clue::Open { tile: t0, position: open_pos },
                 Clue::Vertical(t0, t1),
                 Clue::Near(t0, t1),
                 Clue::Directional { left: t0, right: t1 },
                 Clue::Between { middle: t0, a: t1, b: t2 },
+                Clue::Either { tile: t0, first: t1, second: t2 },
+                Clue::Either { tile: t0, first: t1, second: t1_alt },
             ];
             for clue in clues {
                 let mut fast = state.clone();
@@ -1514,7 +1624,12 @@ mod proofs {
             Clue::Near(a, b) | Clue::Vertical(a, b) | Clue::Directional { left: a, right: b } => {
                 ([a, b, zero], 2)
             }
-            Clue::Between { middle, a, b } => ([middle, a, b], 3),
+            Clue::Between { middle, a, b }
+            | Clue::Either {
+                tile: middle,
+                first: a,
+                second: b,
+            } => ([middle, a, b], 3),
         }
     }
 
@@ -1544,7 +1659,7 @@ mod proofs {
 
     fn any_clue() -> Clue {
         let kind: u8 = kani::any();
-        match kind % 5 {
+        match kind % 6 {
             0 => Clue::Near(any_tile(), any_tile()),
             1 => Clue::Directional {
                 left: any_tile(),
@@ -1555,6 +1670,11 @@ mod proofs {
                 middle: any_tile(),
                 a: any_tile(),
                 b: any_tile(),
+            },
+            4 => Clue::Either {
+                tile: any_tile(),
+                first: any_tile(),
+                second: any_tile(),
             },
             _ => Clue::Open {
                 tile: any_tile(),
@@ -1668,7 +1788,7 @@ mod proofs {
         let mut pin = |tile: Tile| -> u8 {
             let pos: u8 = kani::any();
             kani::assume(pos < board.positions());
-            state = state.with_tile_at(tile, pos);
+            state.set_tile_at(tile, pos);
             pos
         };
         let p0 = pin(t0);

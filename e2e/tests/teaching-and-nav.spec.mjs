@@ -18,8 +18,8 @@ test('the How to play page explains every topic with a sentence, a picture and t
   await page.locator('#menu-howto').click();
   await page.getByRole('heading', { name: 'How to play', level: 2 }).waitFor();
   const topics = await page.locator('.explain-body').count();
-  assert.equal(topics, 8);
-  for (const topic of ['goal', 'board', 'near', 'directional', 'vertical', 'between', 'open', 'failure']) {
+  assert.equal(topics, 9);
+  for (const topic of ['goal', 'board', 'near', 'directional', 'vertical', 'either', 'between', 'open', 'failure']) {
     const body = page.locator(`.explain-body[data-topic=${topic}]`);
     assert.ok((await body.locator('h3').textContent()).length > 0, `${topic} title`);
     assert.ok((await body.locator('.explain-text').textContent()).length > 20, `${topic} sentence`);
@@ -30,13 +30,18 @@ test('the How to play page explains every topic with a sentence, a picture and t
   const near = page.locator('.explain-body[data-topic=near]');
   assert.equal(await near.locator('.example-sentence').textContent(), 'The dog is next to the pizza.');
   assert.match(await near.locator('.example-arrangement').textContent(), /dog: position 2; pizza: position 3/);
-  // Near and between show both orders and one arrangement that breaks the clue.
-  for (const topic of ['near', 'between']) {
+  // Near, either, and between show both orders and one arrangement that breaks the clue.
+  for (const topic of ['near', 'either', 'between']) {
     const body = page.locator(`.explain-body[data-topic=${topic}]`);
     assert.equal(await body.locator('.order').textContent(), 'Either order');
     assert.equal(await body.locator('.scene[data-holds=true]').count(), 2, `${topic} fits both ways round`);
     assert.equal(await body.locator('.scene[data-holds=false]').count(), 1, `${topic} counterexample`);
   }
+  const either = page.locator('.explain-body[data-topic=either]');
+  assert.equal(
+    await either.locator('.example-sentence').textContent(),
+    'The dog is in the same position as either the apple or the banana.',
+  );
   // In Spanish the same example is in Spanish. The language is a setting.
   await chooseLanguage(page, 'Español');
   await page.locator('#menu-button').click();

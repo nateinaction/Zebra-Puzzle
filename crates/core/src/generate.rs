@@ -46,6 +46,8 @@ pub struct ClueCounts {
     pub open: u32,
     /// Number of [`Clue::Vertical`] clues.
     pub vertical: u32,
+    /// Number of [`Clue::Either`] clues.
+    pub either: u32,
     /// Number of [`Clue::Near`] clues.
     pub near: u32,
     /// Number of [`Clue::Directional`] clues.
@@ -63,6 +65,7 @@ impl ClueCounts {
             match clue {
                 Clue::Open { .. } => counts.open = counts.open.saturating_add(1),
                 Clue::Vertical(..) => counts.vertical = counts.vertical.saturating_add(1),
+                Clue::Either { .. } => counts.either = counts.either.saturating_add(1),
                 Clue::Near(..) => counts.near = counts.near.saturating_add(1),
                 Clue::Directional { .. } => {
                     counts.directional = counts.directional.saturating_add(1);
@@ -73,11 +76,12 @@ impl ClueCounts {
         counts
     }
 
-    /// Total number of clues across all five kinds.
+    /// Total number of clues across all six kinds.
     #[must_use]
     pub const fn total(self) -> u32 {
         self.open
             .saturating_add(self.vertical)
+            .saturating_add(self.either)
             .saturating_add(self.near)
             .saturating_add(self.directional)
             .saturating_add(self.between)
@@ -87,6 +91,7 @@ impl ClueCounts {
     #[must_use]
     pub const fn relational(self) -> u32 {
         self.vertical
+            .saturating_add(self.either)
             .saturating_add(self.near)
             .saturating_add(self.directional)
             .saturating_add(self.between)
@@ -490,13 +495,137 @@ fn balanced_pool(board: Board, solution: &Grid, rng: &mut Rng) -> BalancedPool {
 }
 
 /// Randomises the two interchangeable tiles of a symmetric clue so earlier
-/// categories or further-left positions are not always named first.
+/// categories, further-left positions, or true matches are not always named first.
 fn orient_clue(clue: Clue, rng: &mut Rng) -> Clue {
     match clue {
         Clue::Near(a, b) if rng.coin() => Clue::Near(b, a),
         Clue::Vertical(a, b) if rng.coin() => Clue::Vertical(b, a),
+        Clue::Either {
+            tile,
+            first,
+            second,
+        } if rng.coin() => Clue::Either {
+            tile,
+            first: second,
+            second: first,
+        },
         Clue::Between { middle, a, b } if rng.coin() => Clue::Between { middle, a: b, b: a },
         other => other,
+    }
+}
+
+/// Positions that leave at least one *different* position available in `m`.
+#[inline]
+const fn other_pos(m: u16) -> u16 {
+    if m == 0 {
+        0
+    } else if m.is_power_of_two() {
+        !m
+    } else {
+        u16::MAX
+    }
+}
+
+/// True when both branches of a `Clue::Either` still have at least one valid
+/// tuple under `state`, so the decoy branch is not dead on arrival.
+#[inline]
+fn both_branches_live(state: &Candidates, tile: Tile, first: Tile, second: Tile) -> bool {
+    let (ma, mb, mc) = (state.mask(tile), state.mask(first), state.mask(second));
+    let branch_first = (ma & mb) & other_pos(mc);
+    let branch_second = (ma & mc) & other_pos(mb);
+    branch_first != 0 && branch_second != 0
+}
+
+/// Weakens up to half (rounded up) of the pruned `Vertical` clues into
+/// `Either` clues whose decoy branch stays live after `Open` clues and singles,
+/// keeping the puzzle solvable by the deduction rules alone.
+///
+/// Because weakening a clue is monotone under deduction v1, every remaining
+/// clue (including every `Open` clue) remains strictly necessary.
+fn relax_to_either<S: GenerateSink>(
+    board: Board,
+    clues: &mut [Clue],
+    solution: &Grid,
+    rng: &mut Rng,
+    sink: &mut S,
+) {
+    let mut v_indices: Vec<usize> = clues
+        .iter()
+        .enumerate()
+        .filter_map(|(i, c)| matches!(c, Clue::Vertical(..)).then_some(i))
+        .collect();
+    let mut budget = v_indices.len().div_ceil(2);
+    if budget == 0 {
+        return;
+    }
+    rng.shuffle(&mut v_indices);
+
+    let opens: Vec<Clue> = clues
+        .iter()
+        .copied()
+        .filter(|c| matches!(c, Clue::Open { .. }))
+        .collect();
+    let mut open_sink = S::Deduce::default();
+    let open_state = deduce_with_sink(board, &opens, &mut open_sink);
+    sink.on_deduce(open_sink);
+
+    let positions = board.positions();
+    let mut candidates: Vec<Clue> = Vec::with_capacity(usize::from(positions) * 2);
+
+    for idx in v_indices {
+        if budget == 0 {
+            break;
+        }
+        let Some(Clue::Vertical(a, b)) = clues.get(idx).copied() else {
+            continue;
+        };
+        candidates.clear();
+        for decoy_idx in 0..positions {
+            if decoy_idx != b.index {
+                let decoy = Tile {
+                    category: b.category,
+                    index: decoy_idx,
+                };
+                if both_branches_live(&open_state, a, b, decoy) {
+                    candidates.push(Clue::Either {
+                        tile: a,
+                        first: b,
+                        second: decoy,
+                    });
+                }
+            }
+            if decoy_idx != a.index {
+                let decoy = Tile {
+                    category: a.category,
+                    index: decoy_idx,
+                };
+                if both_branches_live(&open_state, b, a, decoy) {
+                    candidates.push(Clue::Either {
+                        tile: b,
+                        first: a,
+                        second: decoy,
+                    });
+                }
+            }
+        }
+        rng.shuffle(&mut candidates);
+
+        let orig = Clue::Vertical(a, b);
+        for &cand in &candidates {
+            if let Some(slot) = clues.get_mut(idx) {
+                *slot = cand;
+            }
+            let mut step_sink = S::Deduce::default();
+            let solved = deduce_with_sink(board, clues, &mut step_sink);
+            sink.on_deduce(step_sink);
+            if candidates_match_grid(&solved, solution) {
+                budget -= 1;
+                break;
+            }
+            if let Some(slot) = clues.get_mut(idx) {
+                *slot = orig;
+            }
+        }
     }
 }
 
@@ -627,6 +756,7 @@ fn build_clues_with_sink<S: GenerateSink>(
         prune(board, &mut clues, rng, sink, &mut scratch);
         let have = open_count(&clues);
         if have == open {
+            relax_to_either(board, &mut clues, solution, rng, sink);
             for clue in &mut clues {
                 *clue = orient_clue(*clue, rng);
             }
@@ -781,9 +911,23 @@ fn prune_range<S: GenerateSink>(
     fixed.truncate(base_len);
 }
 
-/// One greedy removal pass in seeded order: a clue goes if the rest still
-/// solve. Open clues are visited last. A clue kept was needed when visited,
-/// and later removals only make that truer, so the result is irredundant.
+/// Relational kind bucket index for balanced-kind pruning.
+fn prune_kind_index(clue: Clue) -> Option<usize> {
+    match clue {
+        Clue::Vertical(..) => Some(0),
+        Clue::Near(..) => Some(1),
+        Clue::Directional { .. } => Some(2),
+        Clue::Between { .. } => Some(3),
+        Clue::Either { .. } => Some(4),
+        Clue::Open { .. } => None,
+    }
+}
+
+/// One greedy removal pass in kind-balanced seeded order: a clue goes if the
+/// rest still solve. Over-represented relational kinds are visited earlier so
+/// scarcer kinds survive more often, and Open clues are visited last. A clue
+/// kept was needed when visited, and later removals only make that truer, so
+/// the result is irredundant.
 fn prune<S: GenerateSink>(
     board: Board,
     clues: &mut Vec<Clue>,
@@ -801,6 +945,32 @@ fn prune<S: GenerateSink>(
         }
     }
     rng.shuffle(&mut scratch.order);
+    let mut by_kind: [Vec<Clue>; 5] = [Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new()];
+    for &c in &scratch.order {
+        if let Some(idx) = prune_kind_index(c) {
+            if let Some(bucket) = by_kind.get_mut(idx) {
+                bucket.push(c);
+            }
+        }
+    }
+    let total = scratch.order.len();
+    scratch.order.clear();
+    for _ in 0..total {
+        let mut best_k = None;
+        let mut best_len = 0usize;
+        for (k, bucket) in by_kind.iter().enumerate() {
+            if bucket.len() > best_len {
+                best_len = bucket.len();
+                best_k = Some(k);
+            }
+        }
+        let Some(k) = best_k else {
+            break;
+        };
+        if let Some(clue) = by_kind.get_mut(k).and_then(Vec::pop) {
+            scratch.order.push(clue);
+        }
+    }
     rng.shuffle(&mut scratch.opens);
     scratch.order.extend_from_slice(&scratch.opens);
 
@@ -861,6 +1031,16 @@ mod tests {
                 Clue::Open { tile: t, position } => {
                     out.extend([5].into_iter().chain(tile(t)).chain([position]));
                 }
+                Clue::Either {
+                    tile: t,
+                    first,
+                    second,
+                } => out.extend(
+                    [6].into_iter()
+                        .chain(tile(t))
+                        .chain(tile(first))
+                        .chain(tile(second)),
+                ),
             }
         }
         out
@@ -885,13 +1065,13 @@ mod tests {
     #[wasm_bindgen_test::wasm_bindgen_test]
     fn golden_vectors() {
         let vectors: [(u8, u8, u8, u8, u64, usize); 7] = [
-            (3, 4, 0, 1, 0xacac_b35c_a07a_8ca7, 6),
-            (3, 4, 2, 2, 0x4d7c_9526_6d6b_f145, 6),
-            (4, 4, 1, 3, 0x3e4a_a7df_43ab_391a, 10),
-            (5, 5, 3, 4, 0xf70f_15cf_887c_fb02, 14),
-            (6, 6, 4, 5, 0x2fa4_443e_ba1d_9a93, 25),
-            (16, 9, 6, 6, 0x02eb_f2ff_0bc1_1803, 86),
-            (16, 8, 6, 6, 0x5515_9579_7b6f_9208, 79),
+            (3, 4, 0, 1, 0x3b0e_873d_fe76_d0bf, 6),
+            (3, 4, 2, 2, 0x94b9_6558_07d0_50a4, 6),
+            (4, 4, 1, 3, 0x2014_0617_696a_cd70, 10),
+            (5, 5, 3, 4, 0x0016_5014_d2aa_0cef, 15),
+            (6, 6, 4, 5, 0x896d_e60e_71e1_0111, 23),
+            (16, 9, 6, 6, 0x0594_059f_d12c_d9e1, 88),
+            (16, 8, 6, 6, 0x7aa2_d4f5_f038_eaf4, 78),
         ];
         for (c, p, o, n, hash, clues) in vectors {
             let puz = make(c, p, o, n);
@@ -956,6 +1136,7 @@ mod tests {
     #[wasm_bindgen_test::wasm_bindgen_test]
     fn symmetric_clues_randomise_subject_order() {
         let mut vertical = (0usize, 0usize);
+        let mut either = (0usize, 0usize);
         let mut near = (0usize, 0usize);
         let mut between = (0usize, 0usize);
         for s in 1..=12u8 {
@@ -967,6 +1148,13 @@ mod tests {
                             vertical.0 += 1;
                         } else {
                             vertical.1 += 1;
+                        }
+                    }
+                    Clue::Either { tile, first, .. } => {
+                        if puz.solution().position_of(tile) == puz.solution().position_of(first) {
+                            either.0 += 1;
+                        } else {
+                            either.1 += 1;
                         }
                     }
                     Clue::Near(a, b) => {
@@ -990,6 +1178,10 @@ mod tests {
         assert!(
             vertical.0 > 0 && vertical.1 > 0,
             "Vertical order biased: {vertical:?}"
+        );
+        assert!(
+            either.0 > 0 && either.1 > 0,
+            "Either branch order biased: {either:?}"
         );
         assert!(near.0 > 0 && near.1 > 0, "Near order biased: {near:?}");
         assert!(
@@ -1154,6 +1346,7 @@ mod properties {
     fn larger_boards_have_balanced_clue_variety() {
         for (categories, positions) in [(6u8, 6u8), (8, 8)] {
             let mut vertical = 0usize;
+            let mut either = 0usize;
             let mut near = 0usize;
             let mut directional = 0usize;
             let mut between = 0usize;
@@ -1164,6 +1357,7 @@ mod properties {
                 for clue in puz.clues() {
                     match clue {
                         Clue::Vertical(..) => vertical += 1,
+                        Clue::Either { .. } => either += 1,
                         Clue::Near(..) => near += 1,
                         Clue::Directional { .. } => directional += 1,
                         Clue::Between { .. } => between += 1,
@@ -1171,13 +1365,17 @@ mod properties {
                     }
                 }
             }
-            let total = vertical + near + directional + between;
+            let total = vertical + either + near + directional + between;
             assert!(total > 0);
-            // Every relational kind gets fair representation; Between no longer
-            // dominates and Vertical/Near are well represented.
+            // Every relational kind gets fair representation; Between does not
+            // dominate and Vertical/Either/Near are all well represented.
             assert!(
-                vertical * 100 >= total * 15,
+                vertical * 100 >= total * 8,
                 "{categories}x{positions}: Vertical too low ({vertical}/{total})"
+            );
+            assert!(
+                either * 100 >= total * 8,
+                "{categories}x{positions}: Either too low ({either}/{total})"
             );
             assert!(
                 near * 100 >= total * 8,

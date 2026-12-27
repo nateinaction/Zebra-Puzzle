@@ -1,4 +1,4 @@
-//! The five clue kinds and their exact meaning.
+//! The six clue kinds and their exact meaning.
 
 use crate::grid::{Board, Tile};
 
@@ -16,6 +16,16 @@ pub enum Clue {
     },
     /// The two tiles, of different categories, share a position.
     Vertical(Tile, Tile),
+    /// `tile` shares a position with either `first` or `second`, which are
+    /// distinct tiles of the same category (different from `tile`'s category).
+    Either {
+        /// The subject tile.
+        tile: Tile,
+        /// One candidate match.
+        first: Tile,
+        /// The other candidate match.
+        second: Tile,
+    },
     /// `middle` is exactly one position from each of `a` and `b`, which
     /// therefore sit on opposite sides of it.
     Between {
@@ -45,6 +55,20 @@ impl Clue {
             Self::Near(a, b) => Some(place(a)?.abs_diff(place(b)?) == 1),
             Self::Directional { left, right } => Some(place(left)? < place(right)?),
             Self::Vertical(a, b) => Some(place(a)? == place(b)?),
+            Self::Either {
+                tile,
+                first,
+                second,
+            } => {
+                let (pa, pb, pc) = (place(tile)?, place(first)?, place(second)?);
+                Some(
+                    first.category == second.category
+                        && first != second
+                        && tile.category != first.category
+                        && (pa == pb || pa == pc)
+                        && pb != pc,
+                )
+            }
             Self::Between { middle, a, b } => {
                 let (m, pa, pb) = (place(middle)?, place(a)?, place(b)?);
                 Some(m.abs_diff(pa) == 1 && m.abs_diff(pb) == 1 && pa != pb)
@@ -61,12 +85,18 @@ impl Clue {
                 vec![a, b]
             }
             Self::Between { middle, a, b } => vec![middle, a, b],
+            Self::Either {
+                tile,
+                first,
+                second,
+            } => vec![tile, first, second],
             Self::Open { tile, .. } => vec![tile],
         }
     }
 
     /// True when every tile exists on `board`, the tiles a clue relates are
-    /// distinct, and a Vertical clue spans two categories.
+    /// distinct, a Vertical clue spans two categories, and an Either clue pairs
+    /// a tile with two distinct tiles of another category.
     #[must_use]
     pub fn is_well_formed(&self, board: Board) -> bool {
         let exists = |t: Tile| t.category < board.categories() && t.index < board.positions();
@@ -75,6 +105,18 @@ impl Clue {
                 exists(a) && exists(b) && a != b
             }
             Self::Vertical(a, b) => exists(a) && exists(b) && a.category != b.category,
+            Self::Either {
+                tile,
+                first,
+                second,
+            } => {
+                exists(tile)
+                    && exists(first)
+                    && exists(second)
+                    && first.category == second.category
+                    && first != second
+                    && tile.category != first.category
+            }
             Self::Between { middle, a, b } => {
                 exists(middle) && exists(a) && exists(b) && middle != a && middle != b && a != b
             }
@@ -123,6 +165,34 @@ mod tests {
         // Tile (1,1) is at position 0 and tile (0,0) is at position 0.
         assert_eq!(holds(Clue::Vertical(tile(0, 0), tile(1, 1))), Some(true));
         assert_eq!(holds(Clue::Vertical(tile(0, 0), tile(1, 0))), Some(false));
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn either_means_same_position_as_first_or_second() {
+        let either = |tile, first, second| Clue::Either {
+            tile,
+            first,
+            second,
+        };
+        // Tile (0,0) is at position 0; tile (1,1) is at position 0 and (1,0) is at 2.
+        assert_eq!(
+            holds(either(tile(0, 0), tile(1, 1), tile(1, 0))),
+            Some(true)
+        );
+        assert_eq!(
+            holds(either(tile(0, 0), tile(1, 0), tile(1, 1))),
+            Some(true)
+        );
+        assert_eq!(
+            holds(either(tile(0, 0), tile(1, 0), tile(1, 2))),
+            Some(false)
+        );
+        // Same tile repeated as both alternatives is never valid.
+        assert_eq!(
+            holds(either(tile(0, 0), tile(1, 1), tile(1, 1))),
+            Some(false)
+        );
     }
 
     #[test]
@@ -183,6 +253,30 @@ mod tests {
         assert!(!Clue::Near(tile(0, 0), tile(0, 0)).is_well_formed(b));
         assert!(!Clue::Near(tile(3, 0), tile(0, 0)).is_well_formed(b));
         assert!(!Clue::Vertical(tile(0, 0), tile(0, 1)).is_well_formed(b));
+        assert!(Clue::Either {
+            tile: tile(0, 0),
+            first: tile(1, 0),
+            second: tile(1, 1),
+        }
+        .is_well_formed(b));
+        assert!(!Clue::Either {
+            tile: tile(0, 0),
+            first: tile(1, 0),
+            second: tile(1, 0),
+        }
+        .is_well_formed(b));
+        assert!(!Clue::Either {
+            tile: tile(0, 0),
+            first: tile(1, 0),
+            second: tile(2, 0),
+        }
+        .is_well_formed(b));
+        assert!(!Clue::Either {
+            tile: tile(0, 0),
+            first: tile(0, 1),
+            second: tile(0, 2),
+        }
+        .is_well_formed(b));
         assert!(!Clue::Between {
             middle: tile(0, 0),
             a: tile(0, 1),

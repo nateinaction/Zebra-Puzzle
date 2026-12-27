@@ -446,6 +446,10 @@ fn chip_icon(icon: FilterIcon) -> impl IntoView {
                 .into_any()
         }
         FilterIcon::Kind(Kind::Vertical) => view! { <path d="M3 5.5H13M3 10.5H13" /> }.into_any(),
+        FilterIcon::Kind(Kind::Either) => {
+            view! { <path fill="none" d="M1.5 6H6M1.5 10H6M8 8H10.5M14.5 3.5H10.5V12.5H14.5" /> }
+                .into_any()
+        }
         FilterIcon::Kind(Kind::Between) => {
             view! { <path stroke="none" d="M8 5L12 0H4ZM8 11L12 16H4ZM3 7H13V9H3Z" /> }.into_any()
         }

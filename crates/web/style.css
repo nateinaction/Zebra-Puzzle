@@ -9,7 +9,7 @@
   --cellbg: #d3d9e7; --ok: #dcf1e2; --box: #fcfcfe; --panel: #e9ebf4; --acc: #3f51c7;
   --hi: #ffe27a; --lit: #7a5800; --undone: #8e24aa; --glow: 84 110 245; --tilebg: #ffffffd9;
   --tint-near: #d2e6f4; --tint-directional: #f4d2e3; --tint-vertical: #d2f4e3;
-  --tint-between: #f4e0d2; --tint-open: #f4ecd2;
+  --tint-either: #e3d6f4; --tint-between: #f4e0d2; --tint-open: #f4ecd2;
   --shape-red: #c62828; --shape-blue: #1565c0; --shape-green: #2e7d32;
   --shape-orange: #c24d00; --shape-purple: #6a1b9a; --shape-yellow: #947200;
   --shadow: 0 1px 2px #1b1f2e14, 0 4px 14px #1b1f2e0f; --float: 0 8px 28px #1b1f2e40;
@@ -22,7 +22,7 @@
     --cellbg: #2c3244; --ok: #1a3526; --box: #1f2331; --panel: #181b27; --acc: #9aa9ff;
     --hi: #7a6200; --lit: #ffd54f; --undone: #e0a6ff; --glow: 140 165 255; --tilebg: #ffffff1c;
     --tint-near: #1e3850; --tint-directional: #4a2238; --tint-vertical: #1c4231;
-    --tint-between: #4a321f; --tint-open: #43391c;
+    --tint-either: #352752; --tint-between: #4a321f; --tint-open: #43391c;
     --shape-red: #ff6b6b; --shape-blue: #64b5f6; --shape-green: #66bb6a;
     --shape-orange: #ffa726; --shape-purple: #c785eb; --shape-yellow: #ffd54f;
     --shadow: 0 1px 2px #0004; --float: 0 8px 28px #000a;
@@ -35,7 +35,7 @@
   --cellbg: #2c3244; --ok: #1a3526; --box: #1f2331; --panel: #181b27; --acc: #9aa9ff;
   --hi: #7a6200; --lit: #ffd54f; --undone: #e0a6ff; --glow: 140 165 255; --tilebg: #ffffff1c;
   --tint-near: #1e3850; --tint-directional: #4a2238; --tint-vertical: #1c4231;
-  --tint-between: #4a321f; --tint-open: #43391c;
+  --tint-either: #352752; --tint-between: #4a321f; --tint-open: #43391c;
   --shape-red: #ff6b6b; --shape-blue: #64b5f6; --shape-green: #66bb6a;
   --shape-orange: #ffa726; --shape-purple: #c785eb; --shape-yellow: #ffd54f;
   --shadow: 0 1px 2px #0004; --float: 0 8px 28px #000a;
@@ -287,14 +287,19 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
 [data-kind="near"] { --tint: var(--tint-near); }
 [data-kind="directional"] { --tint: var(--tint-directional); }
 [data-kind="vertical"] { --tint: var(--tint-vertical); }
+[data-kind="either"] { --tint: var(--tint-either); }
 [data-kind="between"] { --tint: var(--tint-between); }
 [data-kind="open"] { --tint: var(--tint-open); }
 .clue .clue-btn { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 0; min-width: 0; min-height: 0; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 .clue .picture-wrap { position: relative; display: flex; flex-direction: column; align-items: center; }
 .clue .picture, .example .picture { display: inline-flex; align-items: center; gap: 4px; }
 .clue .picture.stack, .example .picture.stack { flex-direction: column; }
+.clue .picture.either, .example .picture.either { gap: 3px; }
+.clue .either-pair, .example .either-pair { display: flex; flex-direction: column; gap: 4px; }
 .clue .tile, .example .tile { display: inline-flex; align-items: center; justify-content: center; width: 2.9rem; height: 2.9rem; border: 0; border-radius: 3px; background: var(--tilebg); font-size: 1.9rem; line-height: 1; }
-.clue .arrow, .example .arrow { width: 2.25rem; height: 1.4rem; stroke: var(--fg); fill: var(--fg); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.clue .arrow, .example .arrow, .clue .fork, .example .fork { stroke: var(--fg); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.clue .arrow, .example .arrow { width: 2.25rem; height: 1.4rem; fill: var(--fg); }
+.clue .fork, .example .fork { flex: none; width: 1.5rem; height: 2.25rem; fill: none; }
 .clue .words { font-size: 0.9rem; padding: 2px 4px; max-width: 18rem; }
 .clue .tag { contain: inline-size; align-self: stretch; text-align: center; font-size: 0.65rem; color: var(--muted); overflow-wrap: anywhere; }
 .clue .picture .tag { contain: none; align-self: auto; }
@@ -315,7 +320,7 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
 .stretch-arrow { display: none; }
 @media (orientation: portrait) {
   .clue .picture, .example .picture { flex-direction: column; }
-  .clue .picture.stack, .example .picture.stack { flex-direction: row; }
+  .clue .picture:is(.stack, .either), .example .picture:is(.stack, .either) { flex-direction: row; }
   .clue .arrow, .example .arrow { transform: rotate(90deg); margin: 0.45rem -0.45rem; }
   .clue-panel .clue-btn, .clue-panel .picture-wrap, .clue-panel .picture-wrap > span, .clue-panel .picture { flex: 1; align-self: stretch; }
   .clue-panel .picture-wrap, .clue-panel .picture-wrap > span { display: flex; flex-direction: column; align-items: center; }
@@ -394,6 +399,9 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
   .clue-panel .clue:has(.picture-wrap:not([hidden])) .flag { position: absolute; inset: auto 0 0; z-index: 2; padding: 1px 2px; background: var(--bad); color: var(--bg); font-size: 0.6rem; line-height: 1.15; contain: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
   .clue-panel .tile { width: var(--clue-tile); height: var(--clue-tile); font-size: calc(var(--clue-tile) * 0.72); }
   .clue-panel .picture { gap: 2px; }
+  .clue-panel .picture.either { gap: 1px; }
+  .clue-panel .either-pair { gap: 3px; }
+  .clue-panel .fork { width: 0.9rem; height: 1.9rem; }
   .clue-panel .stretch-arrow { min-height: 1.2rem; padding: 0.4rem 0; }
   .clue-panel .picture.stack .tag { font-size: 1.1rem; line-height: 1; }
   .clue-group:has(.clue[data-kind="vertical"]) ul { display: grid; grid-auto-flow: column; grid-template-rows: repeat(2, minmax(0, 1fr)); gap: 6px; }
@@ -422,7 +430,7 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
   .clue-group:has(.words:not([hidden])) ul { display: contents; }
 
   /* Each filter shows the sign its clues are drawn with. Its name is still read out. */
-  .dock-bar { grid-column: 1 / -1; display: flex; gap: 5px; padding: 0 8px 6px; }
+  .dock-bar { grid-column: 1 / -1; display: flex; gap: 4px; padding: 0 6px 6px; }
   .dock-bar button { flex: 1 1 0; }
   .dock-filters button { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 2px; }
   .dock-filters button::before { position: absolute; top: 3px; left: 3px; box-sizing: border-box; width: 0.8rem; height: 0.8rem; border-width: 1.5px; font-size: 0.6rem; line-height: 0.62rem; }
@@ -430,7 +438,11 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
   .dock-chip-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .chip-icon { display: block; width: 1.15rem; height: 1.15rem; margin-left: 0.7rem; fill: currentColor; stroke: currentColor; stroke-width: 2; }
   .dock-count { font-size: 0.72rem; line-height: 1; }
-  .dock-bar .dock-undo { flex: 1.5 1 0; flex-direction: column; gap: 2px; padding: 2px; font-size: 0.72rem; line-height: 1; }
+  .dock-bar .dock-undo { flex: 1.25 1 0; flex-direction: column; gap: 2px; padding: 2px; font-size: 0.72rem; line-height: 1; }
+}
+@media (orientation: portrait) and (max-width: 360px) {
+  .dock-bar { gap: 2px; padding: 0 3px 6px; }
+  .dock-bar button { min-width: 0; }
 }
 /* A tall phone has room for bigger clue tiles as well. */
 @media (orientation: portrait) and (max-width: 600px) and (min-height: 47rem) {
@@ -469,7 +481,7 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
   .clue .words { align-self: stretch; max-width: none; text-align: left; }
   .clue-panel .clue-btn { flex: 1; }
   .clue-panel .tile { width: 2.6rem; height: 2.6rem; font-size: 1.7rem; }
-  .clue-panel .stack .tile { width: 2.4rem; height: 2.4rem; }
+  .clue-panel .stack .tile, .clue-panel .either .tile { width: 2.4rem; height: 2.4rem; }
   .clue-panel .picture:not(.stack) .stretch-arrow { min-width: 1.5rem; }
   .clue-panel .picture.stack .tag { font-size: 1.25rem; line-height: 1; }
 
@@ -491,7 +503,7 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
   .clue-group ul { grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr)); }
   .clue-group:has(.clue[data-kind="between"]) ul { grid-template-columns: minmax(0, 1fr); }
   .clue { padding: 3px; }
-  .clue-panel .tile, .clue-panel .stack .tile { width: 2.1rem; height: 2.1rem; font-size: 1.4rem; }
+  .clue-panel .tile, .clue-panel .stack .tile, .clue-panel .either .tile { width: 2.1rem; height: 2.1rem; font-size: 1.4rem; }
   .dock-bar { grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 4px 6px 6px; font-size: 0.68rem; line-height: 1.1; }
   .dock-bar button { padding: 3px 4px; }
   .dock-filters button { grid-template-columns: auto minmax(0, 1fr); gap: 2px 4px; }

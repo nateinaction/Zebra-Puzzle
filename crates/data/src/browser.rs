@@ -44,7 +44,7 @@ pub enum ConfigError {
     Random(String),
 }
 
-/// Reads `?v=2&c=4&p=5&o=2&failure=warning&seed=...`. Missing values take the
+/// Reads `?v=3&c=4&p=5&o=2&failure=warning&seed=...`. Missing values take the
 /// defaults (current generator version for `v`), and a missing seed comes from
 /// `random`. An explicit `v` that does not match [`GENERATOR_VERSION`] fails
 /// with [`ConfigError::UnsupportedVersion`].

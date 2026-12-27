@@ -3,7 +3,7 @@
 use crate::grid::{Board, BoardError};
 
 /// The current generator version.
-pub const GENERATOR_VERSION: u8 = 2;
+pub const GENERATOR_VERSION: u8 = 3;
 /// Fewest categories a puzzle may have.
 pub const MIN_CATEGORIES: u8 = 3;
 /// Fewest positions a puzzle may have.
