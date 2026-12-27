@@ -151,7 +151,6 @@ dock-none-match = Aucun indice ne correspond à ces filtres. Réactivez un filtr
 dock-all-hidden = Tous les indices sont masqués. Activez « Indices masqués » pour les voir.
 clue-explain = De quel type d’indice s’agit-il ?
 clue-used = masqué
-clue-broken = enfreint
 
 setup-heading = Nouveau puzzle
 setup-size = Taille du plateau
@@ -173,7 +172,7 @@ setup-preset-some = Quelques-uns
 setup-preset-none = Aucun
 setup-failure = Quand vous faites un coup incorrect
 setup-failure-note = Ce choix ne change plus une fois le puzzle commencé.
-failure-warning-only-help = Le coup est refusé et un avertissement nomme l'indice qu'il enfreint. Vous pouvez continuer à jouer.
+failure-warning-only-help = Le coup est refusé avec un avertissement. Vous pouvez continuer à jouer.
 failure-loss-on-fail-help = Le premier coup incorrect termine le puzzle par une défaite.
 failure-quiet-help = Rien n'est vérifié tant que le plateau n'est pas plein. Ensuite, c'est une victoire ou une défaite.
 setup-start = Commencer
@@ -192,8 +191,6 @@ setup-error-internal = Un problème est survenu lors de la création du puzzle. 
 
 data-heading = Vos données
 data-local-only = Vos données sont stockées uniquement sur cet appareil, dans votre navigateur. Rien n'est envoyé nulle part. Effacer les données du navigateur les supprime.
-data-frozen = Garder tel quel mon nombre de départ d'indices ouverts
-data-frozen-help = Si c'est désactivé, le nombre change tout seul : il baisse après une victoire sans coup incorrect et monte après une défaite.
 data-tilesets = Jeux de tuiles
 data-tilesets-all = Tout sélectionner
 data-tilesets-none = Tout désélectionner
@@ -220,9 +217,6 @@ data-import-summary =
     }, { $losses ->
         [one] { $losses } défaite
        *[other] { $losses } défaites
-    }, { $sizes ->
-        [one] { $sizes } taille de plateau mémorisée
-       *[other] { $sizes } tailles de plateau mémorisées
     }, { $sets ->
         [one] { $sets } jeu de tuiles
        *[other] { $sets } jeux de tuiles
@@ -314,9 +308,9 @@ teach-scene-reversed = Ne respecte pas l'indice : dans l'ordre inverse
 teach-scene-split = Ne respecte pas l'indice : positions différentes
 teach-failure-title = Coups incorrects
 teach-failure-text = Vous choisissez ce qui se passe après un coup incorrect au début d'un puzzle, et cela ne change pas avant la fin du puzzle.
-teach-failure-example = Un avertissement refuse le coup et désigne l'indice qu'il enfreint ; une défaite termine le puzzle au premier coup incorrect ; en mode silencieux, on ne vérifie que lorsque le plateau est plein.
+teach-failure-example = Un avertissement refuse le coup et vous laisse continuer à jouer ; une défaite termine le puzzle au premier coup incorrect ; en mode silencieux, on ne vérifie que lorsque le plateau est plein.
 note-first-board = Astuce : touchez une tuile pour la choisir ou la masquer. Les boutons ? expliquent chaque partie.
-note-first-warning = Un avertissement signifie que ce coup enfreindrait un indice, et l'indice est marqué plus bas. Rien n'a été modifié.
+note-first-warning = Un avertissement signifie que ce coup enfreindrait un indice. Rien n'a été modifié.
 note-dismiss = Compris
 data-tips = Astuces
 data-tips-note = Réaffichez les astuces que vous avez fermées.

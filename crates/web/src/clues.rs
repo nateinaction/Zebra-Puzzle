@@ -258,8 +258,8 @@ pub fn picture(clue: &Clue, families: StoredValue<Vec<Family>>) -> AnyView {
 
 /// The groups and cards.
 ///
-/// `used` and `broken` are shared with the board so a warning can point at its
-/// clue.
+/// `used` is shared with the clue dock so crossed-out clues can be filtered
+/// and restored on undo.
 #[component]
 #[allow(
     clippy::must_use_candidate,
@@ -275,8 +275,6 @@ pub fn Panel(
     mode: Signal<Mode>,
     /// Which clues the player has crossed out.
     used: RwSignal<Vec<bool>>,
-    /// The clue a warning or loss points at.
-    broken: RwSignal<Option<usize>>,
     /// The clue whose tiles are lit on the board.
     highlight: RwSignal<Option<usize>>,
     /// The clue whose popup is open, shared so the board can close it.
@@ -298,7 +296,6 @@ pub fn Panel(
     on_cleanup(move || on_doc_click.remove());
     let shared = Shared {
         used,
-        broken,
         highlight,
         popup,
         undone,
@@ -328,8 +325,6 @@ pub fn Panel(
 struct Shared {
     /// Which clues the player has crossed out.
     used: RwSignal<Vec<bool>>,
-    /// The clue a warning points at.
-    broken: RwSignal<Option<usize>>,
     /// The clue whose tiles are lit on the board.
     highlight: RwSignal<Option<usize>>,
     /// The clue whose popup is open.
@@ -351,7 +346,6 @@ fn card(
 ) -> impl IntoView {
     let Shared {
         used,
-        broken,
         highlight,
         popup,
         undone,
@@ -365,7 +359,6 @@ fn card(
     } = item;
     let clue_picture = picture(&clue, families);
     let is_used = move || used.with(|u| u.get(index).copied().unwrap_or(false));
-    let is_broken = move || broken.get() == Some(index);
     let is_lit = move || highlight.get() == Some(index);
     let is_open = move || popup.get() == Some(index);
     let close = move || {
@@ -378,7 +371,6 @@ fn card(
             id=dom_ids::clue_id(index)
             data-kind=kind.attr()
             data-used=boxed_fn(Box::new(move || bool_attr(is_used())))
-            data-broken=boxed_fn(Box::new(move || bool_attr(is_broken())))
             data-lit=boxed_fn(Box::new(move || bool_attr(is_lit())))
             data-undone=boxed_fn(Box::new(move || bool_attr(undone.get() == Some(index))))
             // Escape closes the popup from the card or from inside the popup.
@@ -411,7 +403,6 @@ fn card(
                 </span>
                 <span class="words" hidden=boxed_fn(Box::new(move || mode.get() != Mode::Words))>{boxed_fn(Box::new(move || sentence.get()))}</span>
             </button>
-            <span class="flag" hidden=boxed_fn(Box::new(move || !is_broken()))>{say_text(i18n, "clue-broken")}</span>
             <span class="visually-hidden" hidden=boxed_fn(Box::new(move || !is_used()))>{say_text(i18n, "clue-used")}</span>
             <Show when=boxed_fn(Box::new(is_open))>
                 {move || card_popover(index, kind, sentence, shared, i18n)}

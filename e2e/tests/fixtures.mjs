@@ -68,7 +68,6 @@ function collectPageDiagnostics({
     visible: clueEls.filter(isVisible).length,
     used: clueEls.filter((el) => el.dataset.used === 'true').length,
     lit: clueEls.filter((el) => el.dataset.lit === 'true').length,
-    broken: clueEls.filter((el) => el.dataset.broken === 'true').length,
   };
 
   const toasts = [...document.querySelectorAll('.toast')]

@@ -7,14 +7,16 @@
 use std::collections::BTreeMap;
 
 use crate::{
-    ClueView, DataError, Detail, Details, Difficulty, Lang, PlayerData, Settings, Stats, Tally,
-    Theme, TileSets, TimeTally, Times, Tips, Totals, FORMAT, SECTION_VERSION,
+    ClueView, DataError, Detail, Details, Lang, PlayerData, Settings, Stats, Tally, Theme,
+    TileSets, TimeTally, Times, Tips, Totals, FORMAT, SECTION_VERSION,
 };
 
 pub(crate) struct ParsedDocument {
     pub(crate) format: String,
     pub(crate) settings: (u8, Settings),
-    pub(crate) difficulty: (u8, Difficulty),
+    /// Version of the retired section, if the file has it, and the first
+    /// invalid `open_by_size` entry seen while reading past it.
+    pub(crate) difficulty: Option<(u8, Option<String>)>,
     pub(crate) tile_sets: (u8, TileSets),
     pub(crate) totals: (u8, Totals),
     pub(crate) tips: (u8, Tips),
@@ -190,26 +192,10 @@ pub(crate) fn encode_player_data(data: &PlayerData) -> String {
     push_u64(&mut out, u64::from(data.settings.volume));
     out.push_str("\n      }\n    }");
 
+    // Retired: nothing reads it, but builds from before it was retired refuse
+    // stored data without it and would then save over the player's stats.
     push_section_head(&mut out, "difficulty", true);
-    out.push_str("        \"open_by_size\": ");
-    if data.difficulty.open_by_size.is_empty() {
-        out.push_str("{}");
-    } else {
-        out.push_str("{\n");
-        for (i, (k, &v)) in data.difficulty.open_by_size.iter().enumerate() {
-            if i > 0 {
-                out.push_str(",\n");
-            }
-            out.push_str("          ");
-            push_json_str(&mut out, k);
-            out.push_str(": ");
-            push_u64(&mut out, u64::from(v));
-        }
-        out.push_str("\n        }");
-    }
-    out.push_str(",\n        \"frozen\": ");
-    push_bool(&mut out, data.difficulty.frozen);
-    out.push_str("\n      }\n    }");
+    out.push_str("        \"open_by_size\": {},\n        \"frozen\": false\n      }\n    }");
 
     push_section_head(&mut out, "tile_sets", true);
     out.push_str("        \"enabled\": ");
@@ -615,26 +601,30 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn parse_difficulty(&mut self) -> Result<Difficulty, DataError> {
+    /// The retired section that held a starting number of open clues for each
+    /// board size. Files the game wrote have it, so its shape, keys and range
+    /// are still checked, while nothing in it is kept.
+    fn parse_retired_difficulty(&mut self) -> Result<Option<String>, DataError> {
         let mut open_by_size = None;
         let mut frozen = None;
+        let mut invalid = None;
         self.parse_object(&mut |p, key| match key.as_str() {
             "open_by_size" => {
-                let mut map = BTreeMap::new();
                 p.parse_object(&mut |p, k| {
                     let v = p.parse_u8()?;
-                    map.insert(k, v);
+                    if invalid.is_none() {
+                        invalid = crate::retired_open_entry_error(&k, v);
+                    }
                     Ok(())
                 })?;
-                set_once(&mut open_by_size, map)
+                set_once(&mut open_by_size, ())
             }
             "frozen" => set_once(&mut frozen, p.parse_bool()?),
             _ => Err(malformed("unknown field in difficulty")),
         })?;
-        Ok(Difficulty {
-            open_by_size: req(open_by_size, "open_by_size")?,
-            frozen: req(frozen, "frozen")?,
-        })
+        req(open_by_size, "open_by_size")?;
+        req(frozen, "frozen")?;
+        Ok(invalid)
     }
 
     fn parse_tile_sets(&mut self) -> Result<TileSets, DataError> {
@@ -832,7 +822,7 @@ pub(crate) fn decode_document(text: &str) -> Result<ParsedDocument, DataError> {
                     set_once(&mut settings, v)
                 }
                 "difficulty" => {
-                    let v = p.parse_section(Parser::parse_difficulty)?;
+                    let v = p.parse_section(Parser::parse_retired_difficulty)?;
                     set_once(&mut difficulty, v)
                 }
                 "tile_sets" => {
@@ -870,7 +860,7 @@ pub(crate) fn decode_document(text: &str) -> Result<ParsedDocument, DataError> {
                 &mut sections,
                 (
                     req(settings, "settings")?,
-                    req(difficulty, "difficulty")?,
+                    difficulty,
                     req(tile_sets, "tile_sets")?,
                     req(totals, "totals")?,
                     req(tips, "tips")?,

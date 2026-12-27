@@ -126,7 +126,7 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
 .row .cell:nth-child(even):not([data-state="answered"], [data-state="given"]) { --rim: color-mix(in srgb, var(--cellbg) 82%, var(--acc)); }
 .row .cell:nth-child(even):not([data-state="answered"], [data-state="given"]) .cand { background: color-mix(in srgb, var(--box) 90%, var(--acc)); }
 /* A tile a clue lights keeps the same highlight on the tinted bands. */
-.row .cell:nth-child(even):not([data-state="answered"], [data-state="given"]) .cand[data-lit="true"]:not([data-status="ruled-out"]) { background: var(--hi); }
+.row .cell:nth-child(even):not([data-state="answered"], [data-state="given"]) .cand[data-lit="true"] { background: var(--hi); }
 
 .answer { container-type: inline-size; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; font-size: 0.75rem; }
 .answer .emoji { font-size: clamp(1.2rem, 50cqi, 3.2rem); line-height: 1; }
@@ -137,7 +137,6 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
 .cand { position: relative; container-type: inline-size; font: inherit; width: 100%; height: auto; min-width: 0; min-height: 0; aspect-ratio: 1; display: flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: 0; background: var(--box); color: var(--fg); cursor: pointer; }
 .cand .emoji { font-size: clamp(0.75rem, 56cqi, 2.2rem); line-height: 1; }
 .cand[data-lit="true"] { background: var(--hi); box-shadow: inset 0 0 0 3px var(--lit); color: var(--fg); }
-.cand[data-status="ruled-out"][data-lit="true"] { background: var(--box); box-shadow: none; }
 /* Out of play means crossed out and grey: hidden or ruled-out candidates get a diagonal strike.
    Only the picture and the strike fade, so the tile keeps the colour of its cell. */
 .cand:is([data-status="hidden"], [data-status="ruled-out"]) > * { opacity: 0.25; filter: grayscale(1); }
@@ -304,7 +303,6 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
 .clue .tag { contain: inline-size; align-self: stretch; text-align: center; font-size: 0.65rem; color: var(--muted); overflow-wrap: anywhere; }
 .clue .picture .tag { contain: none; align-self: auto; }
 .clue .picture.stack .tag { font-size: 1.5rem; contain: none; align-self: center; }
-.clue .flag { font-size: 0.65rem; font-weight: 700; color: var(--bad); contain: inline-size; align-self: stretch; text-align: center; }
 /* A highlighted clue wears the ring and the fill its tiles have on the board. */
 .clue[data-lit="true"] { border-color: var(--lit); box-shadow: 0 0 0 2px var(--lit); }
 .clue[data-lit="true"] .tile { background: var(--hi); }
@@ -313,7 +311,6 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
 .clue[data-used="true"] .words { text-decoration: line-through; }
 .clue[data-used="true"] .clue-btn { opacity: 0.55; filter: grayscale(1); }
 .clue[data-used="true"] .picture-wrap::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(to top right, transparent calc(50% - 1.5px), var(--fg) calc(50% - 1.5px), var(--fg) calc(50% + 1.5px), transparent calc(50% + 1.5px)); }
-.clue[data-broken="true"] { border: 2px dashed var(--bad); outline: 3px solid var(--bad); }
 
 /* Cards stretch to match their row (portrait) or column (landscape), and their
    arrows grow with them via `.stretch-arrow` while the SVG arrow hides. */
@@ -395,8 +392,6 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
   .clue-dock:has(.dock-note:not(:empty)) .clue-panel { grid-area: 2 / 1 / 3 / -1; height: auto; padding: 4px 12px 10px; align-content: center; }
 
   .clue-panel .clue { padding: 4px; }
-  /* On a fixed-height picture band, the broken badge overlays the card rim so marking a clue never clips or kicks siblings off the page. */
-  .clue-panel .clue:has(.picture-wrap:not([hidden])) .flag { position: absolute; inset: auto 0 0; z-index: 2; padding: 1px 2px; background: var(--bad); color: var(--bg); font-size: 0.6rem; line-height: 1.15; contain: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
   .clue-panel .tile { width: var(--clue-tile); height: var(--clue-tile); font-size: calc(var(--clue-tile) * 0.72); }
   .clue-panel .picture { gap: 2px; }
   .clue-panel .picture.either { gap: 1px; }
@@ -518,7 +513,7 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
 .cand, .clue, .popover button { transition: box-shadow 0.18s ease-out; }
 /* The tile being acted on. The ring is drawn inside it, so nothing clips it. */
 .cand:not([data-status="ruled-out"]):active, .cand[data-open="true"] { box-shadow: inset 0 0 0 3px var(--acc), inset 0 0 12px 4px rgb(var(--glow) / 0.5), inset 0 0 0 99px rgb(var(--glow) / 0.16); }
-.cand[data-lit="true"]:not([data-status="ruled-out"]):active, .cand[data-lit="true"][data-open="true"] { box-shadow: inset 0 0 0 3px var(--lit), inset 0 0 0 5px var(--acc), inset 0 0 12px 4px rgb(var(--glow) / 0.5); }
+.cand[data-lit="true"]:active, .cand[data-lit="true"][data-open="true"] { box-shadow: inset 0 0 0 3px var(--lit), inset 0 0 0 5px var(--acc), inset 0 0 12px 4px rgb(var(--glow) / 0.5); }
 .clue:active:not(:has(.popover)) { border-color: var(--acc); box-shadow: 0 0 0 1px var(--acc), 0 0 14px 2px rgb(var(--glow) / 0.6); }
 
 /* The row and the column of the cell pointed at are lanes: a faint wash between
@@ -553,7 +548,7 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
   .cell:not([data-glow="0"])::before { opacity: 1; }
   .cand:not([data-status="ruled-out"], [data-open="true"]):hover { box-shadow: inset 0 0 0 2px var(--acc), inset 0 0 12px 4px rgb(var(--glow) / 0.5), inset 0 0 0 99px rgb(var(--glow) / 0.16); }
   /* A lit tile or clue keeps its own ring; the pointer's goes beside it. */
-  .cand[data-lit="true"]:not([data-status="ruled-out"], [data-open="true"]):hover { box-shadow: inset 0 0 0 3px var(--lit), inset 0 0 0 5px var(--acc), inset 0 0 12px 4px rgb(var(--glow) / 0.5); }
+  .cand[data-lit="true"]:not([data-open="true"]):hover { box-shadow: inset 0 0 0 3px var(--lit), inset 0 0 0 5px var(--acc), inset 0 0 12px 4px rgb(var(--glow) / 0.5); }
   .clue:not(:has(.popover)):hover { border-color: var(--acc); box-shadow: 0 0 0 1px var(--acc), 0 0 14px 2px rgb(var(--glow) / 0.6); }
   .clue[data-lit="true"]:not(:has(.popover)):hover { border-color: var(--lit); box-shadow: 0 0 0 2px var(--lit), 0 0 0 4px var(--acc), 0 0 14px 4px rgb(var(--glow) / 0.6); }
   .page button:not(:disabled, [aria-disabled="true"], [aria-pressed="true"]):hover, .page .button:hover, .popover button:hover, .ts-card:hover, .note button:hover, .menu button:hover, .dock-bar button:hover:not(:disabled), .dock-turn:hover, #menu-button:hover, #feedback-button:hover, .status-actions button:hover { box-shadow: inset 0 0 0 99px color-mix(in srgb, var(--fg) 8%, transparent); }

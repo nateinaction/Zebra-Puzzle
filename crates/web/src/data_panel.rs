@@ -108,7 +108,6 @@ fn preview_summary(i18n: I18n, parsed: &PlayerData) -> String {
         &[
             ("wins", Arg::from(p.wins)),
             ("losses", Arg::from(p.losses)),
-            ("sizes", Arg::from(p.sizes)),
             ("sets", Arg::from(p.tile_sets)),
             ("tips", Arg::from(p.tips)),
             ("timed", Arg::from(p.timed)),

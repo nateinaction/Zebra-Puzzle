@@ -148,7 +148,6 @@ dock-none-match = Nenhuma pista corresponde a estes filtros. Ative um filtro de 
 dock-all-hidden = Todas as pistas estão ocultas. Ative «Pistas ocultas» para vê-las.
 clue-explain = Que tipo de pista é esta?
 clue-used = oculta
-clue-broken = violada
 
 setup-heading = Novo quebra-cabeça
 setup-size = Tamanho do tabuleiro
@@ -170,7 +169,7 @@ setup-preset-some = Algumas
 setup-preset-none = Nenhuma
 setup-failure = Quando você faz uma jogada errada
 setup-failure-note = Isso não muda depois que o quebra-cabeça começa.
-failure-warning-only-help = A jogada é recusada e um aviso indica a pista que ela viola. Você pode continuar jogando.
+failure-warning-only-help = A jogada é recusada com um aviso. Você pode continuar jogando.
 failure-loss-on-fail-help = A primeira jogada errada encerra o quebra-cabeça como derrota.
 failure-quiet-help = Nada é verificado até o tabuleiro ficar cheio. Aí é uma vitória ou uma derrota.
 setup-start = Começar
@@ -189,8 +188,6 @@ setup-error-internal = Algo deu errado ao criar o quebra-cabeça. Tente outras c
 
 data-heading = Seus dados
 data-local-only = Seus dados ficam guardados só neste dispositivo, no seu navegador. Nada é enviado para lugar nenhum. Limpar os dados do navegador os apaga.
-data-frozen = Manter como está o meu número inicial de pistas abertas
-data-frozen-help = Quando isto está desligado, o número muda sozinho: desce depois de uma vitória sem jogadas erradas e sobe depois de uma derrota.
 data-tilesets = Conjuntos de peças
 data-tilesets-all = Selecionar tudo
 data-tilesets-none = Limpar tudo
@@ -217,9 +214,6 @@ data-import-summary =
     }, { $losses ->
         [1] { $losses } derrota
        *[other] { $losses } derrotas
-    }, { $sizes ->
-        [1] { $sizes } tamanho de tabuleiro lembrado
-       *[other] { $sizes } tamanhos de tabuleiro lembrados
     }, { $sets ->
         [1] { $sets } conjunto de peças
        *[other] { $sets } conjuntos de peças
@@ -311,9 +305,9 @@ teach-scene-reversed = Não cumpre a pista: na ordem inversa
 teach-scene-split = Não cumpre a pista: posições diferentes
 teach-failure-title = Jogadas erradas
 teach-failure-text = Você escolhe o que acontece depois de uma jogada errada ao começar um quebra-cabeça, e isso não muda até ele terminar.
-teach-failure-example = Um aviso recusa a jogada e aponta a pista que ela viola; uma derrota encerra o quebra-cabeça na primeira jogada errada; no modo silencioso, só se verifica quando o tabuleiro está cheio.
+teach-failure-example = Um aviso recusa a jogada e deixa você continuar jogando; uma derrota encerra o quebra-cabeça na primeira jogada errada; no modo silencioso, só se verifica quando o tabuleiro está cheio.
 note-first-board = Dica: toque numa peça para escolhê-la ou ocultá-la. Os botões ? explicam cada parte.
-note-first-warning = Um aviso significa que essa jogada violaria uma pista, e a pista fica marcada abaixo. Nada foi alterado.
+note-first-warning = Um aviso significa que essa jogada violaria uma pista. Nada foi alterado.
 note-dismiss = Entendi
 data-tips = Dicas
 data-tips-note = Mostre de novo as dicas que você fechou.

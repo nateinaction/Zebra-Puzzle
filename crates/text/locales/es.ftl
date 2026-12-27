@@ -146,7 +146,6 @@ dock-none-match = Ninguna pista coincide con estos filtros. Vuelve a activar un 
 dock-all-hidden = Todas las pistas están ocultas. Activa «Pistas ocultas» para verlas.
 clue-explain = ¿Qué tipo de pista es?
 clue-used = oculta
-clue-broken = rota
 
 setup-heading = Nuevo rompecabezas
 setup-size = Tamaño del tablero
@@ -168,7 +167,7 @@ setup-preset-some = Algunas
 setup-preset-none = Ninguna
 setup-failure = Cuando haces un movimiento incorrecto
 setup-failure-note = Esto no cambia una vez empezado el rompecabezas.
-failure-warning-only-help = El movimiento se rechaza y un aviso indica la pista que rompe. Puedes seguir jugando.
+failure-warning-only-help = El movimiento se rechaza con un aviso. Puedes seguir jugando.
 failure-loss-on-fail-help = El primer movimiento incorrecto termina el rompecabezas como una derrota.
 failure-quiet-help = No se comprueba nada hasta que el tablero esté lleno. Entonces es una victoria o una derrota.
 setup-start = Empezar
@@ -187,8 +186,6 @@ setup-error-internal = Algo salió mal al crear el rompecabezas. Prueba con otro
 
 data-heading = Tus datos
 data-local-only = Tus datos se guardan solo en este dispositivo, en tu navegador. No se envía nada a ningún sitio. Borrar los datos del navegador los elimina.
-data-frozen = Mantener mi número inicial de pistas abiertas como está
-data-frozen-help = Si está apagado, el número cambia solo: baja tras una victoria sin movimientos incorrectos y sube tras una derrota.
 data-tilesets = Conjuntos de fichas
 data-tilesets-all = Seleccionar todo
 data-tilesets-none = Quitar todo
@@ -215,9 +212,6 @@ data-import-summary =
     }, { $losses ->
         [one] { $losses } derrota
        *[other] { $losses } derrotas
-    }, { $sizes ->
-        [one] { $sizes } tamaño de tablero recordado
-       *[other] { $sizes } tamaños de tablero recordados
     }, { $sets ->
         [one] { $sets } conjunto de fichas
        *[other] { $sets } conjuntos de fichas
@@ -309,9 +303,9 @@ teach-scene-reversed = No cumple la pista: en el orden contrario
 teach-scene-split = No cumple la pista: posiciones distintas
 teach-failure-title = Movimientos incorrectos
 teach-failure-text = Tú eliges qué pasa después de un movimiento incorrecto al empezar un rompecabezas, y no cambia hasta que termina.
-teach-failure-example = Un aviso rechaza el movimiento y señala la pista que rompe; una derrota termina el rompecabezas al primer movimiento incorrecto; en silencio solo se comprueba cuando el tablero está lleno.
+teach-failure-example = Un aviso rechaza el movimiento y te deja seguir jugando; una derrota termina el rompecabezas al primer movimiento incorrecto; en silencio solo se comprueba cuando el tablero está lleno.
 note-first-board = Consejo: toca una ficha para elegirla u ocultarla. Los botones ? explican cada parte.
-note-first-warning = Un aviso significa que ese movimiento rompería una pista, y la pista queda marcada abajo. No se cambió nada.
+note-first-warning = Un aviso significa que ese movimiento rompería una pista. No se cambió nada.
 note-dismiss = Entendido
 data-tips = Consejos
 data-tips-note = Vuelve a mostrar los consejos que cerraste.

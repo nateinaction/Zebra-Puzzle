@@ -6,15 +6,15 @@ use zebra_core::generate::GenerateError;
 use zebra_core::params::{MIN_CATEGORIES, MIN_POSITIONS};
 use zebra_core::play::Failure;
 
-use zebra_data::{default_open, PlayerData};
+use zebra_data::PlayerData;
 
 use crate::config::random_seed;
 use crate::dom::{after_paint, focus_soon};
 use crate::dom_ids::SETUP_SHORTAGE;
 use crate::i18n::I18n;
 use crate::setup::{
-    build, open_cap, presets, stepped, validate_inputs, Planned, SetupError, SizePreset,
-    SIZE_PRESETS,
+    build, open_cap, presets, stepped, suggested_open, validate_inputs, Planned, SetupError,
+    SizePreset, SIZE_PRESETS,
 };
 use crate::storage::{load_setup, save_setup, Notice, SavedSetup};
 use crate::teach::Topic;
@@ -122,7 +122,7 @@ fn size_field(
 pub fn SetupScreen(
     /// The interface text.
     i18n: I18n,
-    /// The player's data, which supplies the starting difficulty.
+    /// The player's data, which supplies the tile sets.
     data: RwSignal<PlayerData>,
     /// The storage notice.
     notice: RwSignal<Option<Notice>>,
@@ -155,9 +155,7 @@ pub fn SetupScreen(
     let saved_open = saved.as_ref().and_then(|s| s.open.clone());
     // Until the player types a number, the field follows the default for the size.
     let open_touched = RwSignal::new(saved_open.is_some());
-    let open = RwSignal::new(
-        saved_open.unwrap_or_else(|| data.with_untracked(|d| default_open(d, c0, p0)).to_string()),
-    );
+    let open = RwSignal::new(saved_open.unwrap_or_else(|| suggested_open(c0, p0).to_string()));
     let failure = RwSignal::new(saved.map_or(Failure::WarningOnly, |s| s.failure));
     let error = RwSignal::new(None::<String>);
 
@@ -174,7 +172,7 @@ pub fn SetupScreen(
     let refresh_open = move || {
         if !open_touched.get_untracked() {
             let (c, p) = numbers();
-            open.set(data.with_untracked(|d| default_open(d, c, p)).to_string());
+            open.set(suggested_open(c, p).to_string());
         }
     };
     let on_categories_changed = move || {
@@ -202,10 +200,7 @@ pub fn SetupScreen(
         positions.set(chosen.positions.to_string());
         availability.set_wanted_categories(Some(chosen.categories));
         open_touched.set(false);
-        open.set(
-            data.with_untracked(|d| default_open(d, chosen.categories, chosen.positions))
-                .to_string(),
-        );
+        open.set(suggested_open(chosen.categories, chosen.positions).to_string());
     };
 
     let numbers_untracked = move || {

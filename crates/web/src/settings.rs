@@ -1,5 +1,5 @@
-//! The settings page: language, theme, how clues are shown, sound, the starting
-//! difficulty, what is counted, tile sets and, last, the player's data.
+//! The settings page: language, theme, how clues are shown, sound, what is
+//! counted, tile sets and, last, the player's data.
 
 use leptos::prelude::*;
 use zebra_core::language::Language;
@@ -96,10 +96,6 @@ pub fn SettingsScreen(
             &[("percent", Arg::from(volume_display.get()))],
         )
     };
-    let toggle_frozen = move |ev| {
-        let frozen = event_target_checked(&ev);
-        update(data, notice, |d| d.difficulty.frozen = frozen);
-    };
     let choose_clue_view = move |view: ClueView| {
         update(data, notice, |d| d.settings.clue_view = view);
     };
@@ -190,15 +186,6 @@ pub fn SettingsScreen(
                         </div>
                     </div>
                 </Show>
-                <div class="set-row">
-                    <div>
-                        <label for="frozen">{say_text(i18n, "data-frozen")}</label>
-                        <p class="help" id="frozen-help">{say_text(i18n, "data-frozen-help")}</p>
-                    </div>
-                    <input type="checkbox" id="frozen" role="switch" aria-describedby="frozen-help"
-                        prop:checked=boxed_fn(Box::new(move || data.with(|d| d.difficulty.frozen)))
-                        on:change=boxed_ev(Box::new(toggle_frozen)) />
-                </div>
             </section>
             <StatsSettings i18n data notice />
             <section class="card" aria-labelledby="settings-tilesets">

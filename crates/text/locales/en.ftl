@@ -134,7 +134,6 @@ dock-none-match = No clues match these filters. Turn a filter back on to see mor
 dock-all-hidden = Every clue is hidden. Turn on “Hidden clues” to see them.
 clue-explain = What kind of clue is this?
 clue-used = hidden
-clue-broken = broken
 
 setup-heading = New puzzle
 setup-size = Board size
@@ -156,7 +155,7 @@ setup-preset-some = Some
 setup-preset-none = None
 setup-failure = When you make a wrong move
 setup-failure-note = This is fixed once the puzzle starts.
-failure-warning-only-help = The move is refused and a warning names the clue it breaks. You can keep playing.
+failure-warning-only-help = The move is refused with a warning. You can keep playing.
 failure-loss-on-fail-help = The first wrong move ends the puzzle as a loss.
 failure-quiet-help = Nothing is checked until the board is full. Then it is a win or a loss.
 setup-start = Start
@@ -175,8 +174,6 @@ setup-error-internal = Something went wrong making the puzzle. Please try differ
 
 data-heading = Your data
 data-local-only = Your data is stored only on this device, in your browser. Nothing is sent anywhere. Clearing your browser data erases it.
-data-frozen = Keep my starting number of open clues as it is
-data-frozen-help = When this is off, the number moves by itself: down after a win without a wrong move, up after a loss.
 data-tilesets = Tile sets
 data-tilesets-all = Select all
 data-tilesets-none = Clear all
@@ -203,9 +200,6 @@ data-import-summary =
     }, { $losses ->
         [one] { $losses } loss
        *[other] { $losses } losses
-    }, { $sizes ->
-        [one] { $sizes } remembered board size
-       *[other] { $sizes } remembered board sizes
     }, { $sets ->
         [one] { $sets } tile set
        *[other] { $sets } tile sets
@@ -297,9 +291,9 @@ teach-scene-reversed = Breaks the clue: the wrong way round
 teach-scene-split = Breaks the clue: different positions
 teach-failure-title = Wrong moves
 teach-failure-text = You choose what happens after a wrong move when you start a puzzle, and it stays that way until the puzzle ends.
-teach-failure-example = A warning refuses the move and points at the clue it breaks; a loss ends the puzzle on the first wrong move; quiet checks only when the board is full.
+teach-failure-example = A warning refuses the move and lets you keep playing; a loss ends the puzzle on the first wrong move; quiet checks only when the board is full.
 note-first-board = Tip: tap a tile to choose or hide it. The ? buttons explain each part.
-note-first-warning = A warning means that move would break a clue, and the clue is marked below. Nothing was changed.
+note-first-warning = A warning means that move would break a clue. Nothing was changed.
 note-dismiss = Got it
 data-tips = Tips
 data-tips-note = Bring back the tips you have dismissed.
