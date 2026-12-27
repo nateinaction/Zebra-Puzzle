@@ -362,3 +362,26 @@ stats-results-help = Também mostra sua taxa de vitórias, e as jogadas erradas 
 stats-wrong-toggle = Contar jogadas erradas
 stats-wrong-help = Também conta suas vitórias sem erros, sem nenhuma jogada errada.
 stats-choose = Você escolhe o que é contado nas Configurações. Os tempos só são guardados enquanto o cronômetro está ligado.
+
+trial-start = Testar um caminho
+trial-short = Testar
+trial-finish = Encerrar caminho
+trial-finish-short = Fim
+trial-resume = Voltar ao caminho
+trial-active = Testando um caminho
+trial-moves =
+    { $count ->
+        [one] { $count } alteração
+       *[other] { $count } alterações
+    }
+trial-keep = Manter
+trial-discard = Descartar
+trial-explain = Explicar como testar um caminho
+announce-trial-started = Testando um caminho. As jogadas não são verificadas até você mantê-las.
+announce-trial-discarded = Caminho testado descartado.
+announce-trial-kept = Caminho testado mantido.
+cell-trial-answered = { $family }, posição { $position }: { $tile }, teste.
+candidate-trial-hidden = { $tile }, oculto no teste
+teach-trial-title = Testar um caminho
+teach-trial-text = Teste uma ideia no tabuleiro sem conferir com a solução. Descartar volta ao ponto inicial; manter aplica suas alterações como jogadas reais.
+teach-trial-example = Útil quando uma pista de um ou outro deixa dois ramos: teste um ramo, siga as pistas e descarte se chegar a um beco sem saída.

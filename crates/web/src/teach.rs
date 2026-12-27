@@ -28,10 +28,12 @@ pub enum Topic {
     Open,
     /// The failure settings.
     Failure,
+    /// Testing a tentative branch with Try a path.
+    TryPath,
 }
 
 /// Every topic, in the order the help page shows them.
-pub const ALL: [Topic; 9] = [
+pub const ALL: [Topic; 10] = [
     Topic::Goal,
     Topic::Board,
     Topic::Near,
@@ -41,6 +43,7 @@ pub const ALL: [Topic; 9] = [
     Topic::Between,
     Topic::Open,
     Topic::Failure,
+    Topic::TryPath,
 ];
 
 /// Tips that appear once, until dismissed.
@@ -180,6 +183,7 @@ impl Topic {
             Self::Between => "between",
             Self::Open => "open",
             Self::Failure => "failure",
+            Self::TryPath => "try-path",
         }
     }
 
@@ -207,7 +211,7 @@ impl Topic {
                 tile: DOG,
                 position: 2,
             }),
-            Self::Goal | Self::Board | Self::Failure => None,
+            Self::Goal | Self::Board | Self::Failure | Self::TryPath => None,
         }
     }
 
@@ -218,7 +222,12 @@ impl Topic {
         match self {
             Self::Near | Self::Either | Self::Between => Some(Order::Either),
             Self::Directional => Some(Order::Fixed),
-            Self::Goal | Self::Board | Self::Vertical | Self::Open | Self::Failure => None,
+            Self::Goal
+            | Self::Board
+            | Self::Vertical
+            | Self::Open
+            | Self::Failure
+            | Self::TryPath => None,
         }
     }
 
@@ -265,7 +274,7 @@ impl Topic {
                     .collect();
                 vec![Scene::plain(&solved)]
             }
-            Self::Failure => Vec::new(),
+            Self::Failure | Self::TryPath => Vec::new(),
         }
     }
 
@@ -282,6 +291,7 @@ impl Topic {
             Self::Between => ("teach-between-title", "teach-between-text"),
             Self::Open => ("teach-open-title", "teach-open-text"),
             Self::Failure => ("teach-failure-title", "teach-failure-text"),
+            Self::TryPath => ("teach-trial-title", "teach-trial-text"),
         }
     }
 
@@ -293,6 +303,7 @@ impl Topic {
             Self::Goal => Some("teach-goal-example"),
             Self::Board => Some("teach-board-example"),
             Self::Failure => Some("teach-failure-example"),
+            Self::TryPath => Some("teach-trial-example"),
             _ => None,
         }
     }

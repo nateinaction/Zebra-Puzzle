@@ -12,7 +12,7 @@ use leptos::prelude::*;
 use leptos::wasm_bindgen::JsCast;
 use zebra_core::clue::Clue;
 use zebra_core::grid::Tile;
-use zebra_core::play::{Action, CellContent, CellId, CellView, Status, View};
+use zebra_core::play::{Action, CellContent, CellId, CellView, Play, Status, View};
 use zebra_core::tiles::{Family, Name};
 use zebra_text::Arg;
 
@@ -35,6 +35,18 @@ use crate::ui::{bool_attr, boxed_ev, boxed_fn, say_text};
 /// saturating fallback is never reached and could only fail to match.
 fn small(n: usize) -> u8 {
     u8::try_from(n).unwrap_or(u8::MAX)
+}
+
+/// Whether `play` has `tile` placed anywhere in its category, given or answered,
+/// which rules the tile out of every other cell of that category.
+fn is_placed(play: &Play, category: u8, tile: u8, positions: usize) -> bool {
+    (0..positions).any(|p| {
+        let cell = CellId {
+            category,
+            position: small(p),
+        };
+        play.cell_answer(cell) == Some(tile)
+    })
 }
 
 /// Compact `Copy` summary of one cell's state so per-cell memos avoid cloning
@@ -134,6 +146,8 @@ pub fn Board(
     failed: RwSignal<Option<(usize, usize, Option<usize>)>>,
     /// Steps reverted by the most recent undo, marked until the next action.
     undone: RwSignal<Vec<Step>>,
+    /// Committed checkpoint saved when Try-a-path mode is active, if any.
+    trial_base: RwSignal<Option<Play>>,
     /// Dispatches a player board action.
     on_action: Callback<Action>,
     /// Announces a message to screen readers.
@@ -284,6 +298,20 @@ pub fn Board(
 
     let open_popover = move |r: usize, c: usize, t: Option<usize>| {
         if let Some(t) = t {
+            let locked_hidden = trial_base.with_untracked(|base| {
+                base.as_ref().is_some_and(|b| {
+                    b.is_hidden(
+                        CellId {
+                            category: small(r),
+                            position: small(c),
+                        },
+                        small(t),
+                    )
+                })
+            });
+            if locked_hidden {
+                return;
+            }
             let ruled_out = with_cell_untracked(r, c, &|cv| {
                 tile_status(cv, small(t)) == TileStatus::RuledOut
             });
@@ -297,6 +325,19 @@ pub fn Board(
                     ),
                     false,
                 ));
+                return;
+            }
+        } else {
+            let locked_answer = trial_base.with_untracked(|base| {
+                base.as_ref().is_some_and(|b| {
+                    b.cell_answer(CellId {
+                        category: small(r),
+                        position: small(c),
+                    })
+                    .is_some()
+                })
+            });
+            if locked_answer {
                 return;
             }
         }
@@ -454,6 +495,17 @@ pub fn Board(
             let h = popover.get().map(|p| (p.r, p.c)).or_else(|| hover.get());
             (reach_attr(game::reach(h, r, c)), game::band(h, r, c))
         });
+        let cell_id_core = CellId {
+            category: small(r),
+            position: small(c),
+        };
+        let is_trial_answer = Memo::new(move |_| {
+            trial_base.with(|base| {
+                base.as_ref().is_some_and(|b| {
+                    b.cell_answer(cell_id_core).is_none() && answer.get().is_some()
+                })
+            })
+        });
         let brief = move || match summary.get() {
             CellSummary::Given(t) => say(
                 "cell-given",
@@ -464,7 +516,11 @@ pub fn Board(
                 ],
             ),
             CellSummary::Answered(t) => say(
-                "cell-answered",
+                if is_trial_answer.get() {
+                    "cell-trial-answered"
+                } else {
+                    "cell-answered"
+                },
                 &[
                     ("family", Arg::from(family_label(r))),
                     ("position", Arg::from(c + 1)),
@@ -491,9 +547,33 @@ pub fn Board(
                     })
                 });
                 let tile_lit = lit_tile.get(r).and_then(|row| row.get(t)).copied();
+                let is_trial_hidden = Memo::new(move |_| {
+                    trial_base.with(|base| {
+                        base.as_ref().is_some_and(|b| {
+                            !b.is_hidden(cell_id_core, small(t))
+                                && status.get() == TileStatus::Hidden
+                        })
+                    })
+                });
+                // Ruled out only by a tile the path placed, not by the checkpoint.
+                let is_trial_ruled_out = Memo::new(move |_| {
+                    trial_base.with(|base| {
+                        base.as_ref().is_some_and(|b| {
+                            status.get() == TileStatus::RuledOut
+                                && !is_placed(b, small(r), small(t), positions)
+                        })
+                    })
+                });
+                let is_locked_hidden = Memo::new(move |_| {
+                    trial_base.with(|base| {
+                        base.as_ref()
+                            .is_some_and(|b| b.is_hidden(cell_id_core, small(t)))
+                    })
+                });
                 let label = move || {
                     let id = match status.get() {
                         TileStatus::Candidate => "candidate-open",
+                        TileStatus::Hidden if is_trial_hidden.get() => "candidate-trial-hidden",
                         TileStatus::Hidden => "candidate-hidden",
                         TileStatus::RuledOut => "candidate-ruled-out",
                     };
@@ -519,8 +599,10 @@ pub fn Board(
                         data-open=boxed_fn(Box::new(move || bool_attr(popover.get() == Some(Pop { r, c, t: Some(t) }))))
                         data-failed=boxed_fn(Box::new(move || bool_attr(failed.get() == Some((r, c, Some(t))))))
                         data-undone=boxed_fn(Box::new(move || bool_attr(undone.with(|u| game::undone_at(u, r, c, Some(t))))))
+                        data-trial=boxed_fn(Box::new(move || bool_attr(is_trial_hidden.get())))
+                        data-trial-out=boxed_fn(Box::new(move || bool_attr(is_trial_ruled_out.get())))
                         aria-label=boxed_fn(Box::new(label))
-                        aria-disabled=boxed_fn(Box::new(move || bool_attr(status.get() == TileStatus::RuledOut)))
+                        aria-disabled=boxed_fn(Box::new(move || bool_attr(status.get() == TileStatus::RuledOut || is_locked_hidden.get())))
                         on:click=boxed_ev(Box::new(move |ev: web_sys::MouseEvent| {
                             ev.stop_propagation();
                             if popover.get_untracked() == Some(Pop { r, c, t: Some(t) }) {
@@ -586,6 +668,7 @@ pub fn Board(
                 data-lit="false"
                 data-failed=boxed_fn(Box::new(move || bool_attr(failed.get().is_some_and(|(fr, fc, _)| fr == r && fc == c))))
                 data-undone=boxed_fn(Box::new(move || bool_attr(undone.with(|u| game::undone_at(u, r, c, None)))))
+                data-trial=boxed_fn(Box::new(move || bool_attr(is_trial_answer.get())))
                 data-glow=boxed_fn(Box::new(move || hover_line.get().0))
                 data-band=boxed_fn(Box::new(move || hover_line.get().1))
                 on:focusin=boxed_ev(Box::new(move |_| cursor.set((r, c))))
@@ -733,6 +816,7 @@ pub fn Board(
                     data-n=positions
                     data-cols=columns
                     data-rows=candidate_rows
+                    data-trying=boxed_fn(Box::new(move || bool_attr(trial_base.with(Option::is_some))))
                 >
                     <div class="board-indices" aria-hidden="true">{position_indices}</div>
                     <div

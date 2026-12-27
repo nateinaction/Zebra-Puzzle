@@ -348,3 +348,26 @@ stats-results-help = Also gives your win rate, and wrong moves and flawless wins
 stats-wrong-toggle = Count wrong moves
 stats-wrong-help = Also counts your flawless wins, the ones without a wrong move.
 stats-choose = You choose what is counted in Settings. Times are kept only while the timer is on.
+
+trial-start = Try a path
+trial-short = Try
+trial-finish = Finish path
+trial-finish-short = Finish
+trial-resume = Back to path
+trial-active = Trying a path
+trial-moves =
+    { $count ->
+        [one] { $count } change
+       *[other] { $count } changes
+    }
+trial-keep = Keep
+trial-discard = Discard
+trial-explain = Explain trying a path
+announce-trial-started = Trying a path. Moves are not checked until you keep them.
+announce-trial-discarded = Discarded the tried path.
+announce-trial-kept = Kept the tried path.
+cell-trial-answered = { $family }, position { $position }: { $tile }, tried.
+candidate-trial-hidden = { $tile }, hidden while trying
+teach-trial-title = Try a path
+teach-trial-text = Test an idea on the board without checking it against the solution. Discard snaps back to where you started; keep applies your changes as real moves.
+teach-trial-example = Handy when an either clue leaves two branches: try one branch, follow the clues, and discard if it hits a dead end.

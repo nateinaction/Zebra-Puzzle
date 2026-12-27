@@ -365,3 +365,26 @@ stats-results-help = Donne aussi votre taux de victoire, ainsi que les coups inc
 stats-wrong-toggle = Compter les coups incorrects
 stats-wrong-help = Compte aussi vos victoires sans faute, sans aucun coup incorrect.
 stats-choose = Vous choisissez ce qui est compté dans les Réglages. Les temps ne sont gardés que si le chronomètre est activé.
+
+trial-start = Essayer une piste
+trial-short = Essai
+trial-finish = Terminer l’essai
+trial-finish-short = Fin
+trial-resume = Revenir à l’essai
+trial-active = Essai en cours
+trial-moves =
+    { $count ->
+        [one] { $count } changement
+       *[other] { $count } changements
+    }
+trial-keep = Garder
+trial-discard = Annuler l’essai
+trial-explain = Expliquer comment essayer une piste
+announce-trial-started = Essai en cours. Les coups ne sont pas vérifiés tant que vous ne les gardez pas.
+announce-trial-discarded = Essai annulé.
+announce-trial-kept = Essai gardé.
+cell-trial-answered = { $family }, position { $position } : { $tile }, essai.
+candidate-trial-hidden = { $tile }, masqué à l’essai
+teach-trial-title = Essayer une piste
+teach-trial-text = Testez une hypothèse sur le plateau sans la vérifier par rapport à la solution. Annuler revient au point de départ ; garder applique vos changements comme de vrais coups.
+teach-trial-example = Pratique quand un indice « l’un ou l’autre » laisse deux branches : essayez une branche, suivez les indices et annulez si elle mène à une impasse.

@@ -5,7 +5,7 @@
 //! as text. The example's tiles are fixed, so it reads the same wherever it
 //! is shown.
 
-use leptos::either::EitherOf3;
+use leptos::either::EitherOf4;
 use leptos::prelude::*;
 use zebra_core::grid::Tile;
 use zebra_core::tiles::{builtin_sets, Family, Name};
@@ -134,11 +134,18 @@ fn body(topic: Topic, i18n: I18n, heading_id: Option<&'static str>) -> impl Into
         })
         .collect_view();
     let picture = match topic.clue() {
-        Some(clue) => EitherOf3::A(clues::picture(&clue, families)),
+        Some(clue) => EitherOf4::A(clues::picture(&clue, families)),
         None if topic == Topic::Failure => {
-            EitherOf3::B(view! { <span class="picture" aria-hidden="true">"⚠ ✖ ◌"</span> })
+            EitherOf4::B(view! { <span class="picture" aria-hidden="true">"⚠ ✖ ◌"</span> })
         }
-        None => EitherOf3::C(()),
+        None if topic == Topic::TryPath => EitherOf4::C(view! {
+            <span class="picture" aria-hidden="true">
+                <svg class="trial-icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M5 18V6M5 12h6l5-5M11 12l5 5" />
+                </svg>
+            </span>
+        }),
+        None => EitherOf4::D(()),
     };
     let sentence = move || match topic.clue() {
         Some(clue) => i18n.clue(&clue, name),

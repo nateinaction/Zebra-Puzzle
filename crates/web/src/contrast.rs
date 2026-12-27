@@ -156,6 +156,9 @@ fn check(name: &str, theme: &BTreeMap<String, Rgb>) {
         ("good", "ok"),
         ("bg", "acc"),
         ("bg", "undone"),
+        // The Discard button, and text on what belongs to a tried path.
+        ("bg", "muted"),
+        ("fg", "tint-path"),
         ("acc", "cell"),
         ("acc", "panel"),
     ];
@@ -200,6 +203,7 @@ fn check(name: &str, theme: &BTreeMap<String, Rgb>) {
         ("undone", "ok"),
         ("undone", "panel"),
         ("undone", "cellbg"),
+        ("undone", "tint-path"),
         ("fg", "bg"),
         ("fg", "cell"),
         ("fg", "box"),

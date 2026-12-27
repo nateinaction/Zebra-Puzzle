@@ -19,7 +19,11 @@
 # style.css 14000 -> 15500: the stats page, the tile set picker with its cards
 # and groups, settings rows and switches, and the new-puzzle form's cards
 # (measured about 14,000 B gzip, plus about 10%).
+# zebra-web_bg.wasm 490000 -> 550000, style.css 15500 -> 17000: #163 Either clue
+# (core v3 generator with 6-sweep Either refutation, fork pictogram, 6-language
+# copy, Help topic, 7-button mobile dock) and Try-a-path scratchpad mode
+# (measured 499,227 B and 15,590 B gzip, plus about 10%).
 
-zebra-web_bg.wasm 490000
+zebra-web_bg.wasm 550000
 zebra-web.js 10000
-style.css 15500
+style.css 17000

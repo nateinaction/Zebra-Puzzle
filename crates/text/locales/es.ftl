@@ -360,3 +360,26 @@ stats-results-help = También da tu porcentaje de victorias, y los movimientos i
 stats-wrong-toggle = Contar movimientos incorrectos
 stats-wrong-help = También cuenta tus victorias sin fallos, sin ningún movimiento incorrecto.
 stats-choose = Tú eliges qué se cuenta en Ajustes. Los tiempos solo se guardan mientras el cronómetro está encendido.
+
+trial-start = Probar un camino
+trial-short = Probar
+trial-finish = Terminar camino
+trial-finish-short = Fin
+trial-resume = Volver al camino
+trial-active = Probando un camino
+trial-moves =
+    { $count ->
+        [one] { $count } cambio
+       *[other] { $count } cambios
+    }
+trial-keep = Mantener
+trial-discard = Descartar
+trial-explain = Explicar cómo probar un camino
+announce-trial-started = Probando un camino. Los movimientos no se comprueban hasta que los mantengas.
+announce-trial-discarded = Se descartó el camino probado.
+announce-trial-kept = Se mantuvo el camino probado.
+cell-trial-answered = { $family }, posición { $position }: { $tile }, de prueba.
+candidate-trial-hidden = { $tile }, oculto de prueba
+teach-trial-title = Probar un camino
+teach-trial-text = Pon a prueba una idea en el tablero sin comprobarla contra la solución. Descartar vuelve al punto de partida; mantener aplica tus cambios como movimientos reales.
+teach-trial-example = Muy útil cuando una pista de una u otra deja dos ramas: prueba una rama, sigue las pistas y descártala si llega a un callejón sin salida.

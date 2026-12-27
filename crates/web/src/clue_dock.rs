@@ -13,7 +13,7 @@ use leptos::prelude::*;
 use leptos::wasm_bindgen::JsCast;
 use zebra_text::Arg;
 
-use crate::clues::{group_listed, Kind, Mode};
+use crate::clues::{group_listed, hidden_on_path, Kind, Mode};
 use crate::dom::focus_soon;
 use crate::dom_ids;
 use crate::i18n::I18n;
@@ -26,6 +26,18 @@ const RESIZE_DEBOUNCE: Duration = Duration::from_millis(60);
 /// Minimum sideways travel (CSS px) before capturing a touch pointer for a
 /// page swipe, so normal taps on clue cards never get swallowed.
 const SWIPE_CAPTURE_THRESHOLD: i32 = 10;
+
+/// The clues the list treats as hidden. One crossed out while trying a path stays
+/// in view, struck through, until the path is kept, so the list does not shuffle
+/// while a branch is being tested. `before` is the marks from when it started.
+#[must_use]
+pub fn put_away(marks: &[bool], before: Option<&[bool]>) -> Vec<bool> {
+    marks
+        .iter()
+        .enumerate()
+        .map(|(index, &hidden)| hidden && !hidden_on_path(index, marks, before))
+        .collect()
+}
 
 /// Counts `(remaining, total)` clues of `kind` given the crossed-out `marks`.
 #[must_use]
@@ -282,13 +294,17 @@ fn track_page(
     reveal: RwSignal<Option<usize>>,
     mode: Signal<Mode>,
     on_screen: Memo<bool>,
+    trial: TrialDock,
 ) -> (Memo<Vec<usize>>, RwSignal<Page>) {
     let all: Vec<usize> = clues.iter().map(|(index, _)| *index).collect();
     let clues_for_pass = clues.to_vec();
     let clues_for_reveal = clues.to_vec();
+    let hidden = Memo::new(move |_| {
+        used.with(|marks| trial.marks_before.with(|b| put_away(marks, b.as_deref())))
+    });
     let passing = Memo::new(move |_| {
         let pager = pager.get();
-        used.with(|marks| {
+        hidden.with(|marks| {
             clues_for_pass
                 .iter()
                 .filter(|(index, kind)| {
@@ -327,7 +343,7 @@ fn track_page(
         let list = passing.get();
         let current = pager.get();
         let wanted = reveal.get();
-        let _ = (mode.get(), resized.get());
+        let _ = (mode.get(), resized.get(), trial.trying.get());
         clear_timeout_slot(measure_timer);
         let gen = measure_gen.get_value().wrapping_add(1);
         measure_gen.set_value(gen);
@@ -342,7 +358,7 @@ fn track_page(
         if let Some(clue_idx) = wanted {
             if let Some(&(_, kind)) = clues_for_reveal.iter().find(|&&(i, _)| i == clue_idx) {
                 let is_used =
-                    used.with_untracked(|marks| marks.get(clue_idx).copied().unwrap_or(false));
+                    hidden.with_untracked(|marks| marks.get(clue_idx).copied().unwrap_or(false));
                 let adjusted = current.allowing(kind, is_used);
                 if adjusted != current {
                     pager.set(adjusted);
@@ -463,6 +479,7 @@ fn filters(
     clues: StoredValue<Vec<(usize, Kind)>>,
     used: RwSignal<Vec<bool>>,
     pager: RwSignal<Pager>,
+    trial: TrialDock,
     i18n: I18n,
 ) -> impl IntoView {
     let chips = kinds
@@ -499,13 +516,13 @@ fn filters(
             }
         })
         .collect_view();
-    let hidden_badge = move || {
-        clues
-            .with_value(|all| used.with(|marks| hidden_count(all, marks)))
-            .to_string()
+    let count_hidden = move || {
+        let away = used.with(|marks| trial.marks_before.with(|b| put_away(marks, b.as_deref())));
+        clues.with_value(|all| hidden_count(all, &away))
     };
+    let hidden_badge = move || count_hidden().to_string();
     let hidden_desc = move || {
-        let count = clues.with_value(|all| used.with(|marks| hidden_count(all, marks)));
+        let count = count_hidden();
         i18n.say("dock-hidden-count", &[("count", Arg::from(count))])
     };
     view! {
@@ -528,7 +545,200 @@ fn filters(
     }
 }
 
-/// The clue area with its page arrows, page indicator, filters and undo.
+/// Controls and state for "Try a path" rendered inside the clue dock.
+#[derive(Clone, Copy)]
+pub struct TrialDock {
+    /// Whether the puzzle is still in progress (controls hide once won or lost).
+    pub in_progress: Signal<bool>,
+    /// Whether a hypothetical path is currently active.
+    pub trying: Signal<bool>,
+    /// Net board changes inside the active trial.
+    pub changes: Signal<usize>,
+    /// Whether the trial holds anything to keep or lose, crossed-out clues included.
+    pub dirty: Signal<bool>,
+    /// Which clues were crossed out when the trial started, while one is active.
+    pub marks_before: Signal<Option<Vec<bool>>>,
+    /// Starts a trial checkpoint.
+    pub on_start: Callback<()>,
+    /// Discards the trial checkpoint.
+    pub on_discard: Callback<()>,
+    /// Keeps the trial changes as real moves.
+    pub on_keep: Callback<()>,
+    /// Opens the Try-a-path explanation dialog.
+    pub on_explain: Callback<()>,
+}
+
+/// The fork glyph of the Try-a-path button and caption.
+fn trial_icon() -> impl IntoView {
+    view! {
+        <svg class="trial-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M5 18V6M5 12h6l5-5M11 12l5 5" />
+        </svg>
+    }
+}
+
+/// Where the player is with "Try a path", which decides what the end of the dock
+/// bar shows.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TrialFace {
+    /// No path: the button starts one.
+    Idle,
+    /// On a path: the button finishes it.
+    Trying,
+    /// Choosing how to finish: Discard, Keep, or back to the path.
+    Deciding,
+}
+
+impl TrialFace {
+    /// The face for this state. There is nothing to decide about an empty path.
+    #[must_use]
+    pub const fn of(trying: bool, dirty: bool, asked: bool) -> Self {
+        match (trying, dirty && asked) {
+            (false, _) => Self::Idle,
+            (true, false) => Self::Trying,
+            (true, true) => Self::Deciding,
+        }
+    }
+
+    /// The value the styles select on.
+    const fn attr(self) -> &'static str {
+        match self {
+            Self::Idle => "idle",
+            Self::Trying => "trying",
+            Self::Deciding => "deciding",
+        }
+    }
+
+    /// The button's name, in full and shortened for a narrow dock. It says what
+    /// pressing the button does next.
+    const fn words(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Idle => ("trial-start", "trial-short"),
+            Self::Trying => ("trial-finish", "trial-finish-short"),
+            Self::Deciding => ("trial-resume", "trial-resume"),
+        }
+    }
+}
+
+/// The "?" that explains trying a path.
+fn trial_help(trial: TrialDock, i18n: I18n) -> impl IntoView {
+    view! {
+        <button
+            type="button"
+            class="help"
+            aria-label=say_text(i18n, "trial-explain")
+            on:click=boxed_ev(Box::new(move |_| trial.on_explain.run(())))
+        >"?"</button>
+    }
+}
+
+/// What is going on, over the buttons for as long as a path is tried. Only the
+/// clue rail has the room; the styles hide it elsewhere.
+fn trial_caption(trial: TrialDock, i18n: I18n) -> impl IntoView {
+    view! {
+        <div class="trial-caption">
+            {trial_icon()}
+            <span class="trial-caption-text">
+                <strong>{say_text(i18n, "trial-active")}</strong>
+                <span class="trial-changes">{boxed_fn(Box::new(move || changes_text(trial, i18n)))}</span>
+            </span>
+            {trial_help(trial, i18n)}
+        </div>
+    }
+}
+
+/// The number of changes on the path, in words.
+fn changes_text(trial: TrialDock, i18n: I18n) -> String {
+    i18n.say("trial-moves", &[("count", Arg::from(trial.changes.get()))])
+}
+
+/// The ways to finish a path, taking the place of Undo.
+fn trial_choice(trial: TrialDock, i18n: I18n) -> impl IntoView {
+    view! {
+        <div class="trial-choice" role="group" aria-label=say_text(i18n, "trial-active")>
+            {trial_help(trial, i18n)}
+            <button
+                type="button"
+                id=dom_ids::TRIAL_DISCARD
+                class="trial-discard"
+                on:click=boxed_ev(Box::new(move |_| trial.on_discard.run(())))
+            >
+                {say_text(i18n, "trial-discard")}
+            </button>
+            <button
+                type="button"
+                id=dom_ids::TRIAL_KEEP
+                class="trial-keep"
+                on:click=boxed_ev(Box::new(move |_| trial.on_keep.run(())))
+            >
+                {say_text(i18n, "trial-keep")}
+            </button>
+        </div>
+    }
+}
+
+/// The Try-a-path button. `asked` is whether the player is choosing how to finish.
+fn trial_button(
+    trial: TrialDock,
+    face: Memo<TrialFace>,
+    asked: RwSignal<bool>,
+    popup: RwSignal<Option<usize>>,
+    i18n: I18n,
+) -> impl IntoView {
+    let press = move |_| match (face.get_untracked(), trial.dirty.get_untracked()) {
+        (TrialFace::Idle, _) => trial.on_start.run(()),
+        // Nothing to lose, so a second press simply switches it off.
+        (TrialFace::Trying, false) => trial.on_discard.run(()),
+        (TrialFace::Trying, true) => {
+            popup.set(None);
+            asked.set(true);
+        }
+        (TrialFace::Deciding, _) => asked.set(false),
+    };
+    let has_choice = move || trial.trying.get() && trial.dirty.get();
+    view! {
+        <button type="button"
+            id=dom_ids::TRIAL_START
+            class="dock-trial"
+            aria-label=boxed_fn(Box::new(move || i18n.say(face.get().words().0, &[])))
+            aria-expanded=boxed_fn(Box::new(move || has_choice().then(|| bool_attr(face.get() == TrialFace::Deciding))))
+            aria-describedby=boxed_fn(Box::new(move || trial.trying.get().then_some(dom_ids::TRIAL_COUNT)))
+            on:click=boxed_ev(Box::new(press))>
+            {trial_icon()}
+            <span class="trial-label-full" aria-hidden="true">{boxed_fn(Box::new(move || i18n.say(face.get().words().0, &[])))}</span>
+            <span class="trial-label-short" aria-hidden="true">{boxed_fn(Box::new(move || i18n.say(face.get().words().1, &[])))}</span>
+            <Show when=boxed_fn(Box::new(move || face.get() == TrialFace::Trying && trial.dirty.get()))>
+                <span class="trial-badge" aria-hidden="true">{boxed_fn(Box::new(move || trial.changes.get().to_string()))}</span>
+            </Show>
+        </button>
+        <Show when=boxed_fn(Box::new(move || trial.trying.get()))>
+            <span id=dom_ids::TRIAL_COUNT class="visually-hidden">{boxed_fn(Box::new(move || changes_text(trial, i18n)))}</span>
+        </Show>
+    }
+}
+
+/// Whether the player asked to finish the path. Playing on, or anything that
+/// leaves nothing to decide, takes the question back.
+fn track_asked(trial: TrialDock, popup: RwSignal<Option<usize>>) -> RwSignal<bool> {
+    let asked = RwSignal::new(false);
+    Effect::new(move |_| {
+        if !trial.dirty.get() || popup.get().is_some() {
+            asked.set(false);
+        }
+    });
+    // On pointerdown, since tiles and clue cards stop their clicks.
+    let on_elsewhere = window_event_listener(ev::pointerdown, move |ev| {
+        if asked.try_get_untracked() == Some(true)
+            && !crate::dom::target_within(ev.target(), dom_ids::SEL_DOCK_BAR)
+        {
+            let _ = asked.try_set(false);
+        }
+    });
+    on_cleanup(move || on_elsewhere.remove());
+    asked
+}
+
+/// The clue area with its page arrows, page indicator, filters, undo, and trial controls.
 ///
 /// `clues` is every listed clue: its index and kind.
 #[component]
@@ -557,6 +767,8 @@ pub fn ClueDock(
     can_undo: Signal<bool>,
     /// Takes back the latest move.
     on_undo: Callback<()>,
+    /// Try-a-path state and actions.
+    trial: TrialDock,
     /// The language in force.
     i18n: I18n,
     /// The clue cards.
@@ -569,7 +781,7 @@ pub fn ClueDock(
     let clues: Vec<(usize, Kind)> = grouped.into_iter().flat_map(|(_, group)| group).collect();
     let say = move |id: &str| i18n.say(id, &[]);
     let pager = RwSignal::new(Pager::default());
-    let (passing, page) = track_page(&clues, pager, used, reveal, mode, on_screen);
+    let (passing, page) = track_page(&clues, pager, used, reveal, mode, on_screen, trial);
     let clues_meta = StoredValue::new(clues.clone());
     let listed_clues = StoredValue::new(
         clues
@@ -648,8 +860,22 @@ pub fn ClueDock(
         })
     };
 
+    let asked = track_asked(trial, popup);
+    let face = Memo::new(move |_| {
+        let trying = trial.in_progress.get() && trial.trying.get();
+        TrialFace::of(trying, trial.dirty.get(), asked.get())
+    });
+    // Escape takes the question back, as it closes a popup.
+    let on_bar_key = move |ev: web_sys::KeyboardEvent| {
+        if ev.key() == "Escape" && asked.get_untracked() {
+            ev.stop_propagation();
+            asked.set(false);
+            focus_soon(dom_ids::TRIAL_START.to_string());
+        }
+    };
+
     view! {
-        <div class="clue-dock">
+        <div class="clue-dock" data-trial=boxed_fn(Box::new(move || face.get().attr()))>
             <div class="clue-area">
                 <button type="button" class="dock-turn" id=dom_ids::DOCK_PREVIOUS
                     hidden=boxed_fn(Box::new(move || !page.get().before))
@@ -737,14 +963,25 @@ pub fn ClueDock(
                 </div>
             </Show>
             <p class="dock-note" role="status">{boxed_fn(Box::new(note))}</p>
-            <div class="dock-bar">
-                {filters(kinds, clues_meta, used, pager, i18n)}
-                <button type="button" class="dock-undo"
-                    disabled=boxed_fn(Box::new(move || off(!can_undo.get())))
-                    aria-label=say_text(i18n, "dock-undo-label")
-                    on:click=boxed_ev(Box::new(move |_| on_undo.run(())))>
-                    {say_text(i18n, "dock-undo")}
-                </button>
+            <div class="dock-bar" on:keydown=boxed_ev(Box::new(on_bar_key))>
+                {filters(kinds, clues_meta, used, pager, trial, i18n)}
+                <Show when=boxed_fn(Box::new(move || face.get() != TrialFace::Idle))>
+                    {trial_caption(trial, i18n)}
+                </Show>
+                <Show when=boxed_fn(Box::new(move || face.get() != TrialFace::Deciding))>
+                    <button type="button" class="dock-undo"
+                        disabled=boxed_fn(Box::new(move || off(!can_undo.get())))
+                        aria-label=say_text(i18n, "dock-undo-label")
+                        on:click=boxed_ev(Box::new(move |_| on_undo.run(())))>
+                        {say_text(i18n, "dock-undo")}
+                    </button>
+                </Show>
+                <Show when=boxed_fn(Box::new(move || face.get() == TrialFace::Deciding))>
+                    {trial_choice(trial, i18n)}
+                </Show>
+                <Show when=boxed_fn(Box::new(move || trial.in_progress.get()))>
+                    {trial_button(trial, face, asked, popup, i18n)}
+                </Show>
             </div>
         </div>
     }
@@ -752,7 +989,7 @@ pub fn ClueDock(
 
 #[cfg(test)]
 mod tests {
-    use super::{hidden_count, kind_count_badge, kind_counts, SwipeTracker};
+    use super::{hidden_count, kind_count_badge, kind_counts, put_away, SwipeTracker, TrialFace};
     use crate::clues::Kind;
     use crate::pager::Turn;
 
@@ -770,6 +1007,23 @@ mod tests {
         assert_eq!(kind_counts(&clues, &marks, Kind::Vertical), (0, 1));
         assert_eq!(kind_counts(&clues, &marks, Kind::Directional), (0, 0));
         assert_eq!(hidden_count(&clues, &marks), 2);
+    }
+
+    #[test]
+    fn a_clue_hidden_on_a_path_is_put_away_only_once_the_path_ends() {
+        let before = [true, false, false];
+        let marks = [true, true, false];
+        assert_eq!(put_away(&marks, Some(&before)), [true, false, false]);
+        assert_eq!(put_away(&marks, None), marks);
+    }
+
+    #[test]
+    fn finishing_is_a_question_only_when_the_path_holds_something() {
+        assert_eq!(TrialFace::of(false, false, false), TrialFace::Idle);
+        assert_eq!(TrialFace::of(false, true, true), TrialFace::Idle);
+        assert_eq!(TrialFace::of(true, false, true), TrialFace::Trying);
+        assert_eq!(TrialFace::of(true, true, false), TrialFace::Trying);
+        assert_eq!(TrialFace::of(true, true, true), TrialFace::Deciding);
     }
 
     #[test]

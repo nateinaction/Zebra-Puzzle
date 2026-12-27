@@ -308,6 +308,40 @@ impl Play {
         }
     }
 
+    /// Applies `action` as a tentative scratchpad move without checking the
+    /// solution or ending the puzzle.
+    ///
+    /// Structural legality is still enforced (`Finished`, `OutOfRange`, `Given`,
+    /// `NotACandidate`, `Answered`, `NoChange`), while `status` remains
+    /// [`Status::InProgress`] even if every cell is filled so trial mode can
+    /// never act as a spoiler or oracle (ADR 0009).
+    #[must_use]
+    pub fn step_trial(&self, action: Action) -> (Self, Outcome) {
+        if self.status != Status::InProgress {
+            return self.refuse(Refusal::Finished);
+        }
+        match self.check(action) {
+            Err(refusal) => self.refuse(refusal),
+            Ok(()) => (self.with_action(action), Outcome::Applied),
+        }
+    }
+
+    /// The tile currently answered (or given) in `id`, if any.
+    #[must_use]
+    pub fn cell_answer(&self, id: CellId) -> Option<u8> {
+        self.state(id).and_then(|s| s.answer)
+    }
+
+    /// True when `tile` is manually hidden in `id`.
+    #[must_use]
+    pub fn is_hidden(&self, id: CellId, tile: u8) -> bool {
+        if tile >= self.puzzle.board().positions() {
+            return false;
+        }
+        self.state(id)
+            .is_some_and(|s| s.hidden & (1u16 << tile) != 0)
+    }
+
     /// A choice the board forces: the first open cell with exactly one
     /// candidate left, or a tile that fits in only one open cell of its
     /// category. Applying it may force another choice.

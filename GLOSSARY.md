@@ -113,3 +113,6 @@ Sums over finished puzzles, for all of them and for each board size and failure 
 
 **Zen mode**:
 The default way of playing: no timer and no score, only a win or a loss, with running totals of each.
+
+**Try a path**:
+A temporary scratchpad checkpoint where the player can test tentative choices and hides on the board without checking against the solution, then either discard them back to the checkpoint or keep them as real moves.

@@ -256,6 +256,13 @@ pub fn picture(clue: &Clue, families: StoredValue<Vec<Family>>) -> AnyView {
     .into_any()
 }
 
+/// Whether the clue at `index` was crossed out while trying a path: it is now,
+/// and was not in `before`, the marks from when the path started.
+#[must_use]
+pub fn hidden_on_path(index: usize, marks: &[bool], before: Option<&[bool]>) -> bool {
+    marks.get(index) == Some(&true) && before.is_some_and(|b| b.get(index) != Some(&true))
+}
+
 /// The groups and cards.
 ///
 /// `used` is shared with the clue dock so crossed-out clues can be filtered
@@ -275,6 +282,8 @@ pub fn Panel(
     mode: Signal<Mode>,
     /// Which clues the player has crossed out.
     used: RwSignal<Vec<bool>>,
+    /// Which clues were crossed out when the path being tried started, if any.
+    marks_before: Signal<Option<Vec<bool>>>,
     /// The clue whose tiles are lit on the board.
     highlight: RwSignal<Option<usize>>,
     /// The clue whose popup is open, shared so the board can close it.
@@ -296,6 +305,7 @@ pub fn Panel(
     on_cleanup(move || on_doc_click.remove());
     let shared = Shared {
         used,
+        marks_before,
         highlight,
         popup,
         undone,
@@ -325,6 +335,8 @@ pub fn Panel(
 struct Shared {
     /// Which clues the player has crossed out.
     used: RwSignal<Vec<bool>>,
+    /// Which clues were crossed out when the path being tried started, if any.
+    marks_before: Signal<Option<Vec<bool>>>,
     /// The clue whose tiles are lit on the board.
     highlight: RwSignal<Option<usize>>,
     /// The clue whose popup is open.
@@ -346,6 +358,7 @@ fn card(
 ) -> impl IntoView {
     let Shared {
         used,
+        marks_before,
         highlight,
         popup,
         undone,
@@ -359,6 +372,11 @@ fn card(
     } = item;
     let clue_picture = picture(&clue, families);
     let is_used = move || used.with(|u| u.get(index).copied().unwrap_or(false));
+    let is_tried = move || {
+        used.with(|marks| {
+            marks_before.with(|before| hidden_on_path(index, marks, before.as_deref()))
+        })
+    };
     let is_lit = move || highlight.get() == Some(index);
     let is_open = move || popup.get() == Some(index);
     let close = move || {
@@ -371,6 +389,7 @@ fn card(
             id=dom_ids::clue_id(index)
             data-kind=kind.attr()
             data-used=boxed_fn(Box::new(move || bool_attr(is_used())))
+            data-trial=boxed_fn(Box::new(move || bool_attr(is_tried())))
             data-lit=boxed_fn(Box::new(move || bool_attr(is_lit())))
             data-undone=boxed_fn(Box::new(move || bool_attr(undone.get() == Some(index))))
             // Escape closes the popup from the card or from inside the popup.
@@ -496,7 +515,7 @@ fn card_popover(
 
 #[cfg(test)]
 mod tests {
-    use super::{group_listed, listed, mentions, Kind};
+    use super::{group_listed, hidden_on_path, listed, mentions, Kind};
     use zebra_core::clue::Clue;
     use zebra_core::grid::Tile;
 
@@ -531,6 +550,15 @@ mod tests {
                 (Kind::Between, vec![(0, Kind::Between)]),
             ]
         );
+    }
+
+    #[test]
+    fn only_clues_crossed_out_since_the_path_started_are_hidden_on_it() {
+        let before = [true, false, false];
+        let now = [true, true, false];
+        let tried = |i| hidden_on_path(i, &now, Some(&before));
+        assert_eq!([0, 1, 2, 3].map(tried), [false, true, false, false]);
+        assert!(!hidden_on_path(1, &now, None), "no path is being tried");
     }
 
     #[test]

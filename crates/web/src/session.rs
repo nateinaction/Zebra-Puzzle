@@ -148,6 +148,7 @@ pub const fn game_result(status: Status, warned: bool) -> Option<GameResult> {
 pub struct WebSession {
     core: Session,
     timeline: VecDeque<TimelineItem>,
+    trial_timeline: VecDeque<TimelineItem>,
     warnings: u32,
 }
 
@@ -158,6 +159,7 @@ impl WebSession {
         Self {
             core: Session::new(play),
             timeline: VecDeque::new(),
+            trial_timeline: VecDeque::new(),
             warnings: 0,
         }
     }
@@ -267,9 +269,90 @@ impl WebSession {
     }
 
     /// Whether a step can be taken back. Finished puzzles cannot be undone.
+    /// While trying a path, reflects only steps taken inside the trial.
     #[must_use]
     pub fn can_undo(&self) -> bool {
-        self.core.status() == Status::InProgress && !self.timeline.is_empty()
+        if self.core.status() != Status::InProgress {
+            return false;
+        }
+        if self.core.is_trying() {
+            !self.trial_timeline.is_empty()
+        } else {
+            !self.timeline.is_empty()
+        }
+    }
+
+    /// Whether the session is currently in Try-a-path scratchpad mode.
+    #[must_use]
+    pub const fn is_trying(&self) -> bool {
+        self.core.is_trying()
+    }
+
+    /// Number of surviving tentative board changes in Try mode.
+    #[must_use]
+    pub fn trial_change_count(&self) -> usize {
+        self.core.trial_change_count()
+    }
+
+    /// Committed board checkpoint saved when Try mode began, if active.
+    #[must_use]
+    pub fn trial_base(&self) -> Option<&Play> {
+        self.core.trial_base()
+    }
+
+    /// Drops a checkpoint and enters Try-a-path mode.
+    pub fn start_trial(&mut self) -> bool {
+        if self.core.start_trial() {
+            self.trial_timeline.clear();
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Leaves Try-a-path mode and restores the exact committed checkpoint.
+    pub fn discard_trial(&mut self) -> bool {
+        if self.core.discard_trial() {
+            self.trial_timeline.clear();
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Leaves Try-a-path mode and commits all surviving tentative board moves
+    /// through normal [`Session::apply`] rules, updating committed timeline and
+    /// warning counts.
+    pub fn keep_trial(&mut self) -> Vec<StepOutcome> {
+        self.trial_timeline.clear();
+        let before_moves = self.core.player_moves().len();
+        let steps = self.core.keep_trial();
+        let mut current_moves = before_moves;
+        for step in &steps {
+            if matches!(step.outcome, Outcome::Warning { .. })
+                || step
+                    .forced
+                    .iter()
+                    .any(|f| matches!(f.outcome, Outcome::Warning { .. }))
+            {
+                self.warnings = self.warnings.saturating_add(1);
+            }
+            if step.applied() {
+                if current_moves == MAX_HISTORY {
+                    if let Some(pos) = self
+                        .timeline
+                        .iter()
+                        .position(|item| matches!(item, TimelineItem::BoardMove))
+                    {
+                        let _ = self.timeline.remove(pos);
+                    }
+                } else {
+                    current_moves += 1;
+                }
+                self.push_timeline(TimelineItem::BoardMove);
+            }
+        }
+        steps
     }
 
     /// The failing cell/tile if the puzzle ended in a loss, for restoring the
@@ -283,7 +366,16 @@ impl WebSession {
     }
 
     /// Applies a player board action and any forced cascade it triggers.
+    /// While trying a path, records the unchecked trial move separately without
+    /// touching committed history or warning counts.
     pub fn apply(&mut self, action: Action) -> StepOutcome {
+        if self.core.is_trying() {
+            let step = self.core.apply(action);
+            if step.applied() {
+                push_bounded_timeline(&mut self.trial_timeline, TimelineItem::BoardMove);
+            }
+            return step;
+        }
         let before_moves = self.core.player_moves().len();
         let step = self.core.apply(action);
         if matches!(step.outcome, Outcome::Warning { .. })
@@ -311,9 +403,14 @@ impl WebSession {
         step
     }
 
-    /// Records a clue hide/show toggle on the timeline.
+    /// Records a clue hide/show toggle on the active timeline.
     pub fn record_clue(&mut self, index: u16, hidden: bool) {
-        self.push_timeline(TimelineItem::Clue { index, hidden });
+        let item = TimelineItem::Clue { index, hidden };
+        if self.core.is_trying() {
+            push_bounded_timeline(&mut self.trial_timeline, item);
+        } else {
+            self.push_timeline(item);
+        }
     }
 
     /// Takes back the latest step: either a clue toggle on its own, or a board
@@ -322,27 +419,35 @@ impl WebSession {
         if !self.can_undo() {
             return None;
         }
-        match self.timeline.pop_back()? {
+        let item = if self.core.is_trying() {
+            self.trial_timeline.pop_back()?
+        } else {
+            self.timeline.pop_back()?
+        };
+        match item {
             TimelineItem::Clue { index, hidden } => Some(UndoneStep::Clue { index, hidden }),
             TimelineItem::BoardMove => self.core.undo().map(UndoneStep::Move),
         }
     }
 
     fn push_timeline(&mut self, item: TimelineItem) {
-        if self.timeline.len() == MAX_TIMELINE {
-            // Drop oldest clue item if any; otherwise drop the front item.
-            if let Some(pos) = self
-                .timeline
-                .iter()
-                .position(|entry| matches!(entry, TimelineItem::Clue { .. }))
-            {
-                let _ = self.timeline.remove(pos);
-            } else {
-                let _ = self.timeline.pop_front();
-            }
-        }
-        self.timeline.push_back(item);
+        push_bounded_timeline(&mut self.timeline, item);
     }
+}
+
+fn push_bounded_timeline(timeline: &mut VecDeque<TimelineItem>, item: TimelineItem) {
+    if timeline.len() == MAX_TIMELINE {
+        // Drop oldest clue item if any; otherwise drop the front item.
+        if let Some(pos) = timeline
+            .iter()
+            .position(|entry| matches!(entry, TimelineItem::Clue { .. }))
+        {
+            let _ = timeline.remove(pos);
+        } else {
+            let _ = timeline.pop_front();
+        }
+    }
+    timeline.push_back(item);
 }
 
 /// Restored puzzle progress built from saved `zebra.moves`, `zebra.marks`, and
@@ -899,5 +1004,38 @@ mod tests {
         }
         assert_eq!(reloaded.status(), Status::Won);
         assert_eq!(reloaded.result(), Some(GameResult::Win { unaided: false }));
+    }
+
+    #[test]
+    fn trial_moves_never_persist_and_discard_or_keep_updates_committed_timeline() {
+        let start = start_play(Failure::WarningOnly);
+        let mut session = WebSession::new(start.clone());
+        let (cell, candidates) = first_open_cell(&start);
+        let first = candidates[0];
+
+        assert!(session.start_trial());
+        assert!(session.is_trying());
+        assert!(!session.can_undo());
+
+        let step = session.apply(Action::Hide { cell, tile: first });
+        assert!(step.applied());
+        assert!(!session.warned());
+        assert_eq!(session.trial_change_count(), 1);
+        assert!(session.can_undo());
+        // Saved wire payload stays strictly committed-only while trying a path.
+        assert_eq!(session.encode(), "");
+
+        // Undo inside Try mode reverts the trial move without leaving Try mode.
+        assert!(session.undo().is_some());
+        assert!(session.is_trying());
+        assert_eq!(session.trial_change_count(), 0);
+        assert!(!session.can_undo());
+
+        // Re-apply and discard restores the checkpoint cleanly.
+        assert!(session.apply(Action::Hide { cell, tile: first }).applied());
+        assert!(session.discard_trial());
+        assert!(!session.is_trying());
+        assert_eq!(session.encode(), "");
+        assert!(!session.has_steps());
     }
 }

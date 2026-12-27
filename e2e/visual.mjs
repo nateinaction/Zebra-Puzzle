@@ -131,8 +131,23 @@ const scenarios = [
   { name: 'desktop-small-dark', viewport: desktop, scheme: 'dark', query: small },
   {
     name: 'phone-small-popover', viewport: phone, scheme: 'light', query: small,
-    steps: async (page) => { await page.locator('#cand-0-0-0').click(); await page.waitForSelector('#pop-primary'); },
+    steps: async (page) => { await page.locator('.cand[data-status=candidate]').first().click(); await page.waitForSelector('#pop-primary'); },
   },
+  ...[
+    { name: 'phone-large-try-path', viewport: phone, scheme: 'light' },
+    { name: 'desktop-large-try-path-dark', viewport: desktop, scheme: 'dark' },
+  ].map((s) => ({
+    ...s, query: large,
+    steps: async (page) => {
+      await page.locator('#trial-start').click();
+      await page.locator('.cand[data-status=candidate]').first().click();
+      await page.locator('.cell .popover [data-act=hide]').click();
+      await page.locator('.clue[data-cur] .clue-btn').first().click();
+      await page.locator('#clue-pop-primary').click();
+      await page.locator('#trial-start').click();
+      await page.waitForSelector('.clue-dock[data-trial=deciding]');
+    },
+  })),
   {
     name: 'phone-small-clue-lit', viewport: phone, scheme: 'light', query: small,
     steps: async (page) => {
@@ -143,7 +158,7 @@ const scenarios = [
   {
     name: 'phone-small-crossed-out', viewport: phone, scheme: 'light', query: small,
     steps: async (page) => {
-      await page.locator('#cand-0-0-0').click();
+      await page.locator('.cand[data-status=candidate]').first().click();
       await page.locator('.popover button').nth(1).click();
       await page.locator('.clue .clue-btn').first().click();
       await page.locator('.clue [role=dialog] button').nth(0).click();

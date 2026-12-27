@@ -18,8 +18,8 @@ test('the How to play page explains every topic with a sentence, a picture and t
   await page.locator('#menu-howto').click();
   await page.getByRole('heading', { name: 'How to play', level: 2 }).waitFor();
   const topics = await page.locator('.explain-body').count();
-  assert.equal(topics, 9);
-  for (const topic of ['goal', 'board', 'near', 'directional', 'vertical', 'either', 'between', 'open', 'failure']) {
+  assert.equal(topics, 10);
+  for (const topic of ['goal', 'board', 'near', 'directional', 'vertical', 'either', 'between', 'open', 'failure', 'try-path']) {
     const body = page.locator(`.explain-body[data-topic=${topic}]`);
     assert.ok((await body.locator('h3').textContent()).length > 0, `${topic} title`);
     assert.ok((await body.locator('.explain-text').textContent()).length > 20, `${topic} sentence`);

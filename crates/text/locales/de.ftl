@@ -369,3 +369,26 @@ stats-results-help = Ergibt auch deine Siegquote sowie falsche Züge und fehlerf
 stats-wrong-toggle = Falsche Züge zählen
 stats-wrong-help = Zählt auch deine fehlerfreien Siege, also die ohne falschen Zug.
 stats-choose = In den Einstellungen wählst du, was gezählt wird. Zeiten werden nur gespeichert, solange die Stoppuhr an ist.
+
+trial-start = Pfad testen
+trial-short = Testen
+trial-finish = Pfad beenden
+trial-finish-short = Fertig
+trial-resume = Zurück zum Pfad
+trial-active = Pfad wird getestet
+trial-moves =
+    { $count ->
+        [one] { $count } Änderung
+       *[other] { $count } Änderungen
+    }
+trial-keep = Übernehmen
+trial-discard = Verwerfen
+trial-explain = Pfad testen erklären
+announce-trial-started = Pfad wird getestet. Züge werden erst geprüft, wenn du sie übernimmst.
+announce-trial-discarded = Getesteter Pfad verworfen.
+announce-trial-kept = Getesteter Pfad übernommen.
+cell-trial-answered = { $family }, Position { $position }: { $tile }, getestet.
+candidate-trial-hidden = { $tile }, beim Testen ausgeblendet
+teach-trial-title = Pfad testen
+teach-trial-text = Probiere eine Idee auf dem Spielfeld aus, ohne sie gegen die Lösung zu prüfen. Verwerfen springt zum Ausgangspunkt zurück; Übernehmen führt deine Änderungen als echte Züge aus.
+teach-trial-example = Praktisch, wenn ein Entweder-Hinweis zwei Zweige offenlässt: Teste einen Zweig, folge den Hinweisen und verwirf ihn, wenn er in eine Sackgasse führt.
