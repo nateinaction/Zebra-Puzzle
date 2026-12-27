@@ -412,6 +412,12 @@ impl DeduceSink for DeduceStats {
     }
 }
 
+/// Maximum GAC sweeps allowed when testing one branch of a [`Clue::Either`]
+/// for contradiction (1-ply Either-guided refutation, issue #163).
+const EITHER_SHAVE_MAX_SWEEPS: u32 = 6;
+/// Hard bound on Either-refutation rounds per deduction call.
+const MAX_SHAVE_ROUNDS: usize = 64;
+
 /// Applies the rules to a fresh board until nothing changes.
 #[must_use]
 pub fn deduce(board: Board, clues: &[Clue]) -> Candidates {
@@ -430,6 +436,7 @@ pub fn deduce_with_stats(board: Board, clues: &[Clue]) -> (Candidates, DeduceSta
 pub fn narrow(mut state: Candidates, clues: &[Clue]) -> Candidates {
     let full = TileMask::full(state.board);
     narrow_dirty_in_place(&mut state, clues, &full, true, &mut NoStats);
+    shave_either_in_place(&mut state, clues, &mut NoStats);
     state
 }
 
@@ -440,6 +447,7 @@ pub fn narrow_with_stats(mut state: Candidates, clues: &[Clue]) -> (Candidates, 
     let mut metrics = DeduceStats::default();
     let full = TileMask::full(state.board);
     narrow_dirty_in_place(&mut state, clues, &full, true, &mut metrics);
+    shave_either_in_place(&mut state, clues, &mut metrics);
     (state, metrics)
 }
 
@@ -452,7 +460,137 @@ pub(crate) fn deduce_with_sink<S: DeduceSink>(
     let mut state = Candidates::new(board);
     let full = TileMask::full(board);
     narrow_dirty_in_place(&mut state, clues, &full, true, sink);
+    shave_either_in_place(&mut state, clues, sink);
     state
+}
+
+/// Runs at most `max_sweeps` of local GAC from `initial_dirty` and returns
+/// `true` iff `state` reaches a contradiction within that bound.
+fn gac_bounded_refutes(
+    state: &mut Candidates,
+    clues: &[Clue],
+    initial_dirty: DirtyTiles,
+    max_sweeps: u32,
+) -> bool {
+    if state.is_contradiction() {
+        return true;
+    }
+    let board = state.board;
+    let mut prev_dirty = TileMask::empty(board);
+    prev_dirty.insert_many(initial_dirty);
+    if prev_dirty.is_empty() {
+        return false;
+    }
+    let mut active_dirty = TileMask::empty(board);
+    let mut sweep_dirty = TileMask::empty(board);
+    let mut singles_seed = prev_dirty.clone();
+    let mut singles_out = TileMask::empty(board);
+
+    for _ in 0..max_sweeps {
+        sweep_dirty.clear();
+        active_dirty.copy_from(&prev_dirty);
+        for &clue in clues {
+            if matches!(clue, Clue::Open { .. }) {
+                continue;
+            }
+            if !active_dirty.is_full() && !active_dirty.intersects_clue(clue) {
+                continue;
+            }
+            let bits = filter_clue_dirty(state, clue);
+            if !bits.is_empty() {
+                sweep_dirty.insert_many(bits);
+                active_dirty.insert_many(bits);
+            }
+        }
+        singles_seed.or_assign(&sweep_dirty);
+        singles_out.clear();
+        apply_singles_fixed_point(state, &singles_seed, &mut singles_out);
+        singles_seed.clear();
+        if state.is_contradiction() {
+            return true;
+        }
+        prev_dirty.copy_from(&sweep_dirty);
+        prev_dirty.or_assign(&singles_out);
+        if prev_dirty.is_empty() {
+            return false;
+        }
+    }
+    state.is_contradiction()
+}
+
+/// 1-ply refutation over live [`Clue::Either`] branches: when local GAC stalls
+/// without solving or contradicting, tests each live branch (`tile == first`
+/// and `tile == second`) under bounded local GAC (`EITHER_SHAVE_MAX_SWEEPS`).
+/// If one branch hits a contradiction, commits the opposite branch and resumes
+/// local GAC. Never recurses and never guesses.
+pub(crate) fn shave_either_in_place<S: DeduceSink>(
+    state: &mut Candidates,
+    clues: &[Clue],
+    sink: &mut S,
+) {
+    if state.is_solved()
+        || state.is_contradiction()
+        || !clues.iter().any(|c| matches!(c, Clue::Either { .. }))
+    {
+        return;
+    }
+    for _ in 0..MAX_SHAVE_ROUNDS {
+        if state.is_solved() || state.is_contradiction() {
+            break;
+        }
+        let mut progress = false;
+        for &clue in clues {
+            let Clue::Either {
+                tile,
+                first,
+                second,
+            } = clue
+            else {
+                continue;
+            };
+            let (ma, mb, mc) = (state.mask(tile), state.mask(first), state.mask(second));
+            let live_first = (ma & mb) & other_pos(mc) != 0;
+            let live_second = (ma & mc) & other_pos(mb) != 0;
+            if !live_first || !live_second {
+                continue;
+            }
+
+            let mut trial = state.clone();
+            let d1 = filter_clue_dirty(&mut trial, Clue::Vertical(tile, first));
+            if gac_bounded_refutes(&mut trial, clues, d1, EITHER_SHAVE_MAX_SWEEPS) {
+                let committed = filter_clue_dirty(state, Clue::Vertical(tile, second));
+                propagate_after_shave(state, clues, committed, sink);
+                progress = true;
+                break;
+            }
+
+            let mut trial2 = state.clone();
+            let d2 = filter_clue_dirty(&mut trial2, Clue::Vertical(tile, second));
+            if gac_bounded_refutes(&mut trial2, clues, d2, EITHER_SHAVE_MAX_SWEEPS) {
+                let committed = filter_clue_dirty(state, Clue::Vertical(tile, first));
+                propagate_after_shave(state, clues, committed, sink);
+                progress = true;
+                break;
+            }
+        }
+        if !progress {
+            break;
+        }
+    }
+}
+
+fn propagate_after_shave<S: DeduceSink>(
+    state: &mut Candidates,
+    clues: &[Clue],
+    committed: DirtyTiles,
+    sink: &mut S,
+) {
+    if S::TRACK_DETAILS {
+        let full = TileMask::full(state.board);
+        narrow_dirty_in_place(state, clues, &full, true, sink);
+    } else {
+        narrow_from_dirty_tiles(state, clues, committed, false, sink);
+    }
 }
 
 /// Applies the rules to `state` in place, seeding propagation with the
@@ -1023,6 +1161,58 @@ mod tests {
         // Ruling out position 0 forces tile (0,0) onto position 2.
         let narrowed = narrow(c.without_tile_at(tile(0, 0), 0), &clues);
         assert_eq!(mask(&narrowed, 0, 0), 0b0100);
+    }
+
+    // Worked example 5b: when local GAC stalls with both Either branches live,
+    // 1-ply branch refutation tests each branch under bounded GAC and commits
+    // the surviving branch when the other leads to a contradiction.
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn either_branch_refutation_solves_when_local_gac_stalls() {
+        let b = board(3, 4);
+        let clues = [
+            Clue::Open {
+                tile: tile(2, 2),
+                position: 2,
+            },
+            Clue::Open {
+                tile: tile(2, 1),
+                position: 1,
+            },
+            Clue::Open {
+                tile: tile(1, 0),
+                position: 0,
+            },
+            Clue::Open {
+                tile: tile(2, 0),
+                position: 0,
+            },
+            Clue::Either {
+                tile: tile(0, 1),
+                first: tile(1, 2),
+                second: tile(1, 3),
+            },
+            Clue::Between {
+                middle: tile(2, 2),
+                a: tile(1, 1),
+                b: tile(0, 0),
+            },
+            Clue::Either {
+                tile: tile(2, 1),
+                first: tile(0, 1),
+                second: tile(0, 3),
+            },
+            Clue::Near(tile(2, 1), tile(1, 3)),
+        ];
+        let mut gac_only = Candidates::new(b);
+        let full = crate::tile_mask::TileMask::full(b);
+        super::narrow_dirty_in_place(&mut gac_only, &clues, &full, true, &mut super::NoStats);
+        assert!(!gac_only.is_solved(), "local GAC alone should stall");
+
+        let solved = deduce(b, &clues);
+        assert!(solved.is_solved(), "Either refutation should solve");
+        let (with_stats, _) = deduce_with_stats(b, &clues);
+        assert_eq!(solved, with_stats);
     }
 
     // Worked example 6: naked single.

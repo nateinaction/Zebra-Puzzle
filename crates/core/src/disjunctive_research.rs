@@ -1149,7 +1149,7 @@ mod tests {
             let Ok(params) = Params::new(3, 4, 0, seed) else {
                 continue;
             };
-            let Ok(puzzle) = generate(&params) else {
+            let Some(puzzle) = generate_prune_bal_kind(&params) else {
                 continue;
             };
 
@@ -1873,6 +1873,1626 @@ mod tests {
             for v in VARIANTS {
                 let mut agg = eval_variant_on_config(&base_puzzles, &base_gen_us, v);
                 print_variant_row(&cfg_label, v, &mut agg);
+            }
+            std::println!();
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Option 1 (1-step shaving / refutation) vs Option 2 (initial-pool Either)
+    // Pareto experiment for issue #163.
+    // -----------------------------------------------------------------------
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum ShaveMode {
+        /// Pure local GAC (`deduce`).
+        Gac,
+        /// GAC + refutation testing on the 2 branches of live `Either` clues.
+        EitherOnly { max_sweeps: u32 },
+        /// GAC + `Either` branch refutation + any 2-candidate tile refutation.
+        Bivalue { max_sweeps: u32 },
+    }
+
+    #[derive(Clone, Debug, Default)]
+    struct ShaveSolveStats {
+        solved: bool,
+        gac_solved: bool,
+        /// Unsolved non-given cells remaining when pure GAC first stalled.
+        gac_remaining_cells: u32,
+        total_cells: u32,
+        either_shaves: u32,
+        bival_shaves: u32,
+        total_hop_sweeps: u32,
+        max_hop_sweeps: u32,
+    }
+
+    /// Runs production GAC on `state` and returns `(contradiction, sweeps)`.
+    fn gac_run(
+        state: crate::deduce::Candidates,
+        clues: &[Clue],
+    ) -> (crate::deduce::Candidates, bool, u32) {
+        let (next, metrics) = crate::deduce::narrow_with_stats(state, clues);
+        let contra = next.is_contradiction();
+        (next, contra, metrics.sweeps)
+    }
+
+    /// Enforces `pos(a) == pos(b)` on `state`.
+    fn enforce_same_pos(state: &mut crate::deduce::Candidates, a: Tile, b: Tile) {
+        let _ = crate::deduce::filter_clue(state, Clue::Vertical(a, b));
+    }
+
+    fn count_unsolved_cells(state: &crate::deduce::Candidates, board: Board) -> u32 {
+        let mut rem = 0u32;
+        for c in 0..board.categories() {
+            for idx in 0..board.positions() {
+                if state
+                    .mask(Tile {
+                        category: c,
+                        index: idx,
+                    })
+                    .count_ones()
+                    != 1
+                {
+                    rem += 1;
+                }
+            }
+        }
+        rem
+    }
+
+    #[allow(clippy::too_many_lines, reason = "research harness helper")]
+    fn solve_with_shaving(
+        board: Board,
+        clues: &[Clue],
+        mode: ShaveMode,
+    ) -> (crate::deduce::Candidates, ShaveSolveStats) {
+        let total_cells = u32::from(board.categories()) * u32::from(board.positions());
+        let mut state = crate::deduce::deduce(board, clues);
+        let mut out = ShaveSolveStats {
+            total_cells,
+            ..ShaveSolveStats::default()
+        };
+        if state.is_contradiction() {
+            return (state, out);
+        }
+        let rem = count_unsolved_cells(&state, board);
+        out.gac_remaining_cells = rem;
+        if rem == 0 {
+            out.solved = true;
+            out.gac_solved = true;
+            return (state, out);
+        }
+        let max_sweeps = match mode {
+            ShaveMode::Gac => return (state, out),
+            ShaveMode::EitherOnly { max_sweeps } | ShaveMode::Bivalue { max_sweeps } => max_sweeps,
+        };
+
+        for _ in 0..64 {
+            if count_unsolved_cells(&state, board) == 0 {
+                out.solved = true;
+                return (state, out);
+            }
+            let mut progress = false;
+
+            // Phase 1: test branches of every live `Clue::Either`.
+            for &clue in clues {
+                let Clue::Either {
+                    tile,
+                    first,
+                    second,
+                } = clue
+                else {
+                    continue;
+                };
+                let ma = state.mask(tile);
+                let mb = state.mask(first);
+                let mc = state.mask(second);
+                let live1 = (ma & mb) != 0;
+                let live2 = (ma & mc) != 0;
+                if !live1 || !live2 {
+                    continue;
+                }
+
+                // Test branch 1 (`tile == first`); if refuted within `max_sweeps`, enforce `tile == second`.
+                let mut t1 = state.clone();
+                enforce_same_pos(&mut t1, tile, first);
+                let (contra1, hops1) = if t1.is_contradiction() {
+                    (true, 1)
+                } else {
+                    let (_, c, s) = gac_run(t1, clues);
+                    (c && s <= max_sweeps, s)
+                };
+                if contra1 {
+                    enforce_same_pos(&mut state, tile, second);
+                    let (next, c_after, _) = gac_run(state, clues);
+                    state = next;
+                    out.either_shaves += 1;
+                    out.total_hop_sweeps += hops1;
+                    out.max_hop_sweeps = out.max_hop_sweeps.max(hops1);
+                    if c_after {
+                        return (state, out);
+                    }
+                    progress = true;
+                    break;
+                }
+
+                // Test branch 2 (`tile == second`); if refuted within `max_sweeps`, enforce `tile == first`.
+                let mut t2 = state.clone();
+                enforce_same_pos(&mut t2, tile, second);
+                let (contra2, hops2) = if t2.is_contradiction() {
+                    (true, 1)
+                } else {
+                    let (_, c, s) = gac_run(t2, clues);
+                    (c && s <= max_sweeps, s)
+                };
+                if contra2 {
+                    enforce_same_pos(&mut state, tile, first);
+                    let (next, c_after, _) = gac_run(state, clues);
+                    state = next;
+                    out.either_shaves += 1;
+                    out.total_hop_sweeps += hops2;
+                    out.max_hop_sweeps = out.max_hop_sweeps.max(hops2);
+                    if c_after {
+                        return (state, out);
+                    }
+                    progress = true;
+                    break;
+                }
+            }
+
+            if progress {
+                continue;
+            }
+
+            // Phase 2 (Bivalue mode only): test tiles with exactly 2 candidate positions.
+            if matches!(mode, ShaveMode::Bivalue { .. }) {
+                'bival: for c in 0..board.categories() {
+                    for idx in 0..board.positions() {
+                        let tile = Tile {
+                            category: c,
+                            index: idx,
+                        };
+                        let m = state.mask(tile);
+                        if m.count_ones() != 2 {
+                            continue;
+                        }
+                        let p1 = u8::try_from(m.trailing_zeros()).unwrap_or(0);
+                        let p2 = u8::try_from((m & !(1u16 << p1)).trailing_zeros()).unwrap_or(0);
+                        for (try_p, keep_p) in [(p1, p2), (p2, p1)] {
+                            let mut trial = state.clone();
+                            trial.set_tile_at(tile, try_p);
+                            let (contra, hops) = if trial.is_contradiction() {
+                                (true, 1)
+                            } else {
+                                let (_, c, s) = gac_run(trial, clues);
+                                (c && s <= max_sweeps, s)
+                            };
+                            if contra {
+                                state.set_tile_at(tile, keep_p);
+                                let (next, c_after, _) = gac_run(state, clues);
+                                state = next;
+                                out.bival_shaves += 1;
+                                out.total_hop_sweeps += hops;
+                                out.max_hop_sweeps = out.max_hop_sweeps.max(hops);
+                                if c_after {
+                                    return (state, out);
+                                }
+                                progress = true;
+                                break 'bival;
+                            }
+                        }
+                    }
+                }
+            }
+
+            if !progress {
+                break;
+            }
+        }
+        out.solved = !state.is_contradiction() && count_unsolved_cells(&state, board) == 0;
+        (state, out)
+    }
+
+    fn matches_solution(state: &crate::deduce::Candidates, solution: &Grid) -> bool {
+        solution.cells().iter().enumerate().all(|(c, row)| {
+            row.iter().enumerate().all(|(p, &idx)| {
+                let tile = Tile {
+                    category: u8::try_from(c).unwrap_or(0),
+                    index: idx,
+                };
+                state.mask(tile) == (1u16 << p)
+            })
+        })
+    }
+
+    fn clue_kind_slot(clue: Clue) -> Option<usize> {
+        match clue {
+            Clue::Vertical(..) => Some(0),
+            Clue::Either { .. } => Some(1),
+            Clue::Near(..) => Some(2),
+            Clue::Directional { .. } => Some(3),
+            Clue::Between { .. } => Some(4),
+            Clue::Open { .. } => None,
+        }
+    }
+
+    /// Generates a pool of true `Clue::Either` clues for `solution` (capped to
+    /// keep pool size bounded on larger boards).
+    fn sample_true_either_clues(board: Board, solution: &Grid, rng: &mut ExpRng) -> Vec<Clue> {
+        let cats = usize::from(board.categories());
+        let pos = usize::from(board.positions());
+        let mut out = Vec::new();
+        for p in 0..pos {
+            for c1 in 0..cats {
+                let Some(a_idx) = solution.cells().get(c1).and_then(|r| r.get(p)).copied() else {
+                    continue;
+                };
+                let a = Tile {
+                    category: u8::try_from(c1).unwrap_or(0),
+                    index: a_idx,
+                };
+                for c2 in 0..cats {
+                    if c2 == c1 {
+                        continue;
+                    }
+                    let Some(b_idx) = solution.cells().get(c2).and_then(|r| r.get(p)).copied()
+                    else {
+                        continue;
+                    };
+                    let b = Tile {
+                        category: u8::try_from(c2).unwrap_or(0),
+                        index: b_idx,
+                    };
+                    // Pick 1 random decoy per ordered `(a, b)` pair so the Either
+                    // bucket stays comparable in size to Vertical/Near/Directional.
+                    let mut decoy_idx = u8::try_from(rng.below(pos - 1)).unwrap_or(0);
+                    if decoy_idx >= b_idx {
+                        decoy_idx += 1;
+                    }
+                    let decoy = Tile {
+                        category: b.category,
+                        index: decoy_idx,
+                    };
+                    let clue = if rng.coin() {
+                        Clue::Either {
+                            tile: a,
+                            first: b,
+                            second: decoy,
+                        }
+                    } else {
+                        Clue::Either {
+                            tile: a,
+                            first: decoy,
+                            second: b,
+                        }
+                    };
+                    out.push(clue);
+                }
+            }
+        }
+        rng.shuffle(&mut out);
+        out
+    }
+
+    /// Builds a 5-bucket round-robin pool containing `Either` alongside the
+    /// 4 classic relational clue kinds.
+    fn build_pool_with_either(board: Board, solution: &Grid, rng: &mut ExpRng) -> Vec<Clue> {
+        let base = crate::generate::true_clues(board, solution);
+        let mut buckets: [Vec<Clue>; 5] = Default::default();
+        for c in base {
+            if let Some(slot) = clue_kind_slot(c) {
+                buckets[slot].push(c);
+            }
+        }
+        for b in &mut buckets {
+            rng.shuffle(b);
+        }
+        buckets[1] = sample_true_either_clues(board, solution, rng);
+
+        // Balanced weights: [V=1, Either=2, Near=2, Dir=2, Between=1]
+        let weights = [1usize, 2, 2, 2, 1];
+        let mut cursors = [0usize; 5];
+        let total: usize = buckets.iter().map(Vec::len).sum();
+        let mut pool = Vec::with_capacity(total);
+        while pool.len() < total {
+            let mut progressed = false;
+            for s in 0..5 {
+                let take = weights[s];
+                for _ in 0..take {
+                    if let Some(&c) = buckets[s].get(cursors[s]) {
+                        pool.push(c);
+                        cursors[s] += 1;
+                        progressed = true;
+                    }
+                }
+            }
+            if !progressed {
+                break;
+            }
+        }
+        pool
+    }
+
+    /// Kind-balanced prune under an arbitrary `ShaveMode` solver.
+    fn prune_bal_kind_mode(
+        board: Board,
+        clues: &mut Vec<Clue>,
+        solution: &Grid,
+        rng: &mut ExpRng,
+        mode: ShaveMode,
+    ) {
+        let mut counts = [0usize; 5];
+        for &c in clues.iter() {
+            if let Some(s) = clue_kind_slot(c) {
+                counts[s] += 1;
+            }
+        }
+        let mut remaining: Vec<usize> = clues
+            .iter()
+            .enumerate()
+            .filter_map(|(i, c)| (!matches!(c, Clue::Open { .. })).then_some(i))
+            .collect();
+        rng.shuffle(&mut remaining);
+
+        let mut kept = vec![true; clues.len()];
+        let mut trial = Vec::with_capacity(clues.len());
+        while !remaining.is_empty() {
+            // Pick the clue whose kind currently has the largest count (ties broken by shuffled order).
+            let mut best_pos = 0usize;
+            let mut best_cnt = 0usize;
+            for (pos_i, &idx) in remaining.iter().enumerate() {
+                let cnt = clues
+                    .get(idx)
+                    .and_then(|&c| clue_kind_slot(c))
+                    .map_or(0, |s| counts[s]);
+                if cnt > best_cnt {
+                    best_cnt = cnt;
+                    best_pos = pos_i;
+                }
+            }
+            let idx = remaining.swap_remove(best_pos);
+            kept[idx] = false;
+            trial.clear();
+            for (i, &c) in clues.iter().enumerate() {
+                if kept[i] {
+                    trial.push(c);
+                }
+            }
+            let (st, _) = solve_with_shaving(board, &trial, mode);
+            if matches_solution(&st, solution) {
+                if let Some(s) = clues.get(idx).and_then(|&c| clue_kind_slot(c)) {
+                    counts[s] = counts[s].saturating_sub(1);
+                }
+            } else {
+                kept[idx] = true;
+            }
+        }
+        let mut out = Vec::with_capacity(clues.len());
+        for (i, &c) in clues.iter().enumerate() {
+            if kept[i] {
+                out.push(c);
+            }
+        }
+        *clues = out;
+    }
+
+    /// Relaxes `Vertical` clues to `Either` under `mode`. When `prefer_stuck`
+    /// is true, tries decoys that make pure GAC stall FIRST (forcing real
+    /// branching deduction!) before falling back to any valid relaxation.
+    #[allow(clippy::too_many_lines, reason = "research harness helper")]
+    fn relax_vertical_to_either_mode(
+        board: Board,
+        clues: &mut [Clue],
+        solution: &Grid,
+        rng: &mut ExpRng,
+        mode: ShaveMode,
+        max_relax_permille: u32,
+        prefer_stuck: bool,
+    ) {
+        let mut v_indices: Vec<usize> = clues
+            .iter()
+            .enumerate()
+            .filter_map(|(i, c)| matches!(c, Clue::Vertical(..)).then_some(i))
+            .collect();
+        if v_indices.is_empty() {
+            return;
+        }
+        let mut budget = if max_relax_permille >= 1000 {
+            v_indices.len()
+        } else {
+            (v_indices.len() * usize::try_from(max_relax_permille).unwrap_or(0)).div_ceil(1000)
+        };
+        rng.shuffle(&mut v_indices);
+
+        let open_only: Vec<Clue> = clues
+            .iter()
+            .copied()
+            .filter(|c| matches!(c, Clue::Open { .. }))
+            .collect();
+        let open_state = crate::deduce::deduce(board, &open_only);
+        let pos = board.positions();
+        let mut candidates = Vec::with_capacity(usize::from(pos) * 2);
+
+        for idx in v_indices {
+            if budget == 0 {
+                break;
+            }
+            let Some(Clue::Vertical(a, b)) = clues.get(idx).copied() else {
+                continue;
+            };
+            candidates.clear();
+            for decoy_idx in 0..pos {
+                if decoy_idx != b.index {
+                    let decoy = Tile {
+                        category: b.category,
+                        index: decoy_idx,
+                    };
+                    let c = if rng.coin() {
+                        Clue::Either {
+                            tile: a,
+                            first: b,
+                            second: decoy,
+                        }
+                    } else {
+                        Clue::Either {
+                            tile: a,
+                            first: decoy,
+                            second: b,
+                        }
+                    };
+                    if (open_state.mask(a) & open_state.mask(b)) != 0
+                        && (open_state.mask(a) & open_state.mask(decoy)) != 0
+                    {
+                        candidates.push(c);
+                    }
+                }
+                if decoy_idx != a.index {
+                    let decoy = Tile {
+                        category: a.category,
+                        index: decoy_idx,
+                    };
+                    let c = if rng.coin() {
+                        Clue::Either {
+                            tile: b,
+                            first: a,
+                            second: decoy,
+                        }
+                    } else {
+                        Clue::Either {
+                            tile: b,
+                            first: decoy,
+                            second: a,
+                        }
+                    };
+                    if (open_state.mask(b) & open_state.mask(a)) != 0
+                        && (open_state.mask(b) & open_state.mask(decoy)) != 0
+                    {
+                        candidates.push(c);
+                    }
+                }
+            }
+            rng.shuffle(&mut candidates);
+
+            let orig = Clue::Vertical(a, b);
+            let mut fallback: Option<Clue> = None;
+            let mut chosen: Option<Clue> = None;
+            for &cand in &candidates {
+                clues[idx] = cand;
+                let (st, stats) = solve_with_shaving(board, clues, mode);
+                if matches_solution(&st, solution) {
+                    if prefer_stuck && !stats.gac_solved {
+                        chosen = Some(cand);
+                        break;
+                    }
+                    if fallback.is_none() {
+                        fallback = Some(cand);
+                        if !prefer_stuck {
+                            chosen = fallback;
+                            break;
+                        }
+                    }
+                }
+            }
+            if let Some(c) = chosen.or(fallback) {
+                clues[idx] = c;
+                budget -= 1;
+            } else {
+                clues[idx] = orig;
+            }
+        }
+    }
+
+    #[derive(Clone, Copy, Debug)]
+    struct OptSpec {
+        name: &'static str,
+        pool_has_either: bool,
+        solver: ShaveMode,
+        relax_permille: u32,
+        prefer_stuck: bool,
+        re_prune_after_relax: bool,
+    }
+
+    fn build_opt_puzzle(
+        board: Board,
+        solution: &Grid,
+        base_clues: &[Clue],
+        seed: [u8; 32],
+        spec: OptSpec,
+    ) -> Option<Vec<Clue>> {
+        let mut rng = ExpRng::seeded(derive_seed(seed, 0x163B_0001));
+        let mut clues: Vec<Clue> = if spec.pool_has_either {
+            let open_clues: Vec<Clue> = base_clues
+                .iter()
+                .copied()
+                .filter(|c| matches!(c, Clue::Open { .. }))
+                .collect();
+            let pool = build_pool_with_either(board, solution, &mut rng);
+            let mut grown = open_clues;
+            let mut state = crate::deduce::deduce(board, &grown);
+            let mut cursor = 0usize;
+            while count_unsolved_cells(&state, board) > 0 && cursor < pool.len() {
+                // Grow in small batches under fast GAC until solvable.
+                let batch = (usize::from(board.positions()) / 2).max(1);
+                let mut added = 0;
+                while added < batch && cursor < pool.len() {
+                    let c = pool[cursor];
+                    cursor += 1;
+                    let mut next = state.clone();
+                    if crate::deduce::filter_clue(&mut next, c) {
+                        grown.push(c);
+                        state = crate::deduce::narrow(next, &grown);
+                        added += 1;
+                    }
+                }
+                if added == 0 {
+                    // Fallback: append remaining clues until GAC solves.
+                    while cursor < pool.len() && count_unsolved_cells(&state, board) > 0 {
+                        let c = pool[cursor];
+                        cursor += 1;
+                        grown.push(c);
+                        state = crate::deduce::narrow(state, &grown);
+                    }
+                    break;
+                }
+            }
+            if !matches_solution(&state, solution) {
+                return None;
+            }
+            prune_bal_kind_mode(board, &mut grown, solution, &mut rng, spec.solver);
+            grown
+        } else {
+            // Start from base v3 puzzle (which already ran prune_bal_kind + 50% Either under GAC);
+            // rebuild cleanly from its base solution? Actually even simpler: run relax + re-prune
+            // directly on a freshly grown base v3 puzzle!
+            let mut c = base_clues.to_vec();
+            if spec.solver != ShaveMode::Gac {
+                prune_bal_kind_mode(board, &mut c, solution, &mut rng, spec.solver);
+            }
+            c
+        };
+
+        if spec.relax_permille > 0 {
+            relax_vertical_to_either_mode(
+                board,
+                &mut clues,
+                solution,
+                &mut rng,
+                spec.solver,
+                spec.relax_permille,
+                spec.prefer_stuck,
+            );
+            if spec.re_prune_after_relax {
+                prune_bal_kind_mode(board, &mut clues, solution, &mut rng, spec.solver);
+            }
+        }
+        let (st, _) = solve_with_shaving(board, &clues, spec.solver);
+        matches_solution(&st, solution).then_some(clues)
+    }
+
+    /// Option 1 (shaving / 1-step contradiction) vs Option 2 (initial-pool
+    /// `Either`) Pareto experiment across small and large boards (100 seeds).
+    #[test]
+    #[ignore = "research harness (#163 Option 1 vs Option 2): run in --release with --ignored --nocapture --test-threads=1"]
+    #[allow(clippy::too_many_lines, reason = "research report formatting")]
+    fn report_option1_option2_pareto() {
+        const SEEDS: usize = 100;
+        let configs: [(u8, u8, u8); 8] = [
+            (3, 4, 0),
+            (3, 4, recommended_open_cap(3, 4)),
+            (4, 4, 0),
+            (4, 4, recommended_open_cap(4, 4)),
+            (4, 5, 0),
+            (4, 5, recommended_open_cap(4, 5)),
+            (6, 6, 0),
+            (6, 6, recommended_open_cap(6, 6)),
+        ];
+        let specs: [OptSpec; 6] = [
+            OptSpec {
+                name: "v3_shipped",
+                pool_has_either: false,
+                solver: ShaveMode::Gac,
+                relax_permille: 0,
+                prefer_stuck: false,
+                re_prune_after_relax: false,
+            },
+            OptSpec {
+                name: "opt2_pool_gac",
+                pool_has_either: true,
+                solver: ShaveMode::Gac,
+                relax_permille: 0,
+                prefer_stuck: false,
+                re_prune_after_relax: false,
+            },
+            OptSpec {
+                name: "opt1_es_h2",
+                pool_has_either: false,
+                solver: ShaveMode::EitherOnly { max_sweeps: 2 },
+                relax_permille: 1000,
+                prefer_stuck: true,
+                re_prune_after_relax: true,
+            },
+            OptSpec {
+                name: "opt1_es_h3",
+                pool_has_either: false,
+                solver: ShaveMode::EitherOnly { max_sweeps: 3 },
+                relax_permille: 1000,
+                prefer_stuck: true,
+                re_prune_after_relax: true,
+            },
+            OptSpec {
+                name: "opt12_pool_es3",
+                pool_has_either: true,
+                solver: ShaveMode::EitherOnly { max_sweeps: 3 },
+                relax_permille: 1000,
+                prefer_stuck: true,
+                re_prune_after_relax: true,
+            },
+            OptSpec {
+                name: "opt12_bival_h2",
+                pool_has_either: true,
+                solver: ShaveMode::Bivalue { max_sweeps: 2 },
+                relax_permille: 1000,
+                prefer_stuck: true,
+                re_prune_after_relax: true,
+            },
+        ];
+
+        std::println!(
+            "=== ISSUE #163: OPTION 1 (SHAVING) vs OPTION 2 (POOL EITHER) PARETO (100 SEEDS) ==="
+        );
+        std::println!(
+            "{:<10} {:<15} {:>3} {:>5} {:>5} {:>5} {:>6} {:>6} {:>6} {:>6} {:>5} {:>6} {:>6}",
+            "config",
+            "variant",
+            "ok",
+            "clues",
+            "E%",
+            "H",
+            "stuck%",
+            "rem%",
+            "eShv",
+            "bShv",
+            "hop",
+            "p50ms",
+            "p95ms",
+        );
+
+        let mut samples_3x4: Vec<(usize, &'static str, Vec<Clue>, ShaveSolveStats)> = Vec::new();
+
+        for &(c, p, open) in &configs {
+            let cfg_label = format!("{c}x{p} o={open}");
+            let mut bases = Vec::with_capacity(SEEDS);
+            let mut base_us = Vec::with_capacity(SEEDS);
+            for idx in 0..SEEDS {
+                let seed = corpus_seed(idx);
+                let Ok(params) = Params::new(c, p, open, seed) else {
+                    continue;
+                };
+                let t0 = Instant::now();
+                let Ok(puzzle) = generate(&params) else {
+                    continue;
+                };
+                base_us.push(t0.elapsed().as_micros());
+                bases.push((idx, seed, puzzle));
+            }
+
+            for spec in specs {
+                let mut ok = 0u64;
+                let mut clue_sum = 0u64;
+                let mut rel_sum = 0u64;
+                let mut either_sum = 0u64;
+                let mut h_sum = 0u64;
+                let mut stuck_cnt = 0u64;
+                let mut rem_permille_sum = 0u64;
+                let mut eshv_sum = 0u64;
+                let mut bshv_sum = 0u64;
+                let mut hop_sum = 0u64;
+                let mut total_shaves = 0u64;
+                let mut times = Vec::with_capacity(SEEDS);
+
+                for ((idx, seed, puzzle), &b_us) in bases.iter().zip(&base_us) {
+                    let t0 = Instant::now();
+                    let clues_opt = if spec.name == "v3_shipped" {
+                        Some(puzzle.clues().to_vec())
+                    } else {
+                        build_opt_puzzle(
+                            puzzle.board(),
+                            puzzle.solution(),
+                            puzzle.clues(),
+                            *seed,
+                            spec,
+                        )
+                    };
+                    let elapsed = if spec.name == "v3_shipped" {
+                        b_us
+                    } else if spec.pool_has_either {
+                        t0.elapsed().as_micros()
+                    } else {
+                        b_us.saturating_add(t0.elapsed().as_micros())
+                    };
+                    let Some(clues) = clues_opt else { continue };
+                    let (st, stats) = solve_with_shaving(puzzle.board(), &clues, spec.solver);
+                    if !matches_solution(&st, puzzle.solution()) {
+                        continue;
+                    }
+                    ok += 1;
+                    times.push(elapsed);
+                    clue_sum += u64::try_from(clues.len()).unwrap_or(0);
+                    let mut kc = [0u64; 5];
+                    let mut rel = 0u64;
+                    for &cl in &clues {
+                        if let Some(s) = clue_kind_slot(cl) {
+                            kc[s] += 1;
+                            rel += 1;
+                        }
+                    }
+                    rel_sum += rel;
+                    either_sum += kc[1];
+                    if rel > 0 {
+                        let log_rel = log2_micro(rel);
+                        let mut h_micro = 0u64;
+                        for &k in &kc {
+                            if k > 0 {
+                                h_micro += k * (log_rel.saturating_sub(log2_micro(k)));
+                            }
+                        }
+                        // Normalize against log2(5) ~= 2.321928
+                        let norm = (h_micro / rel) * 1000 / 2_321_928;
+                        h_sum += norm;
+                    }
+                    if !stats.gac_solved {
+                        stuck_cnt += 1;
+                        let rem_pm = u64::from(stats.gac_remaining_cells) * 1000
+                            / u64::from(stats.total_cells.max(1));
+                        rem_permille_sum += rem_pm;
+                        if c == 3
+                            && p == 4
+                            && open == recommended_open_cap(3, 4)
+                            && spec.name == "opt12_pool_es3"
+                            && samples_3x4.len() < 3
+                        {
+                            samples_3x4.push((*idx, spec.name, clues, stats.clone()));
+                        }
+                    }
+                    eshv_sum += u64::from(stats.either_shaves);
+                    bshv_sum += u64::from(stats.bival_shaves);
+                    hop_sum += u64::from(stats.total_hop_sweeps);
+                    total_shaves += u64::from(stats.either_shaves + stats.bival_shaves);
+                }
+
+                times.sort_unstable();
+                let denom = ok.max(1);
+                let clues_c = clue_sum * 100 / denom;
+                let e_t = either_sum * 1000 / rel_sum.max(1);
+                let h_milli = h_sum / denom;
+                let stuck_t = stuck_cnt * 1000 / denom;
+                let rem_t = if stuck_cnt > 0 {
+                    rem_permille_sum / stuck_cnt
+                } else {
+                    0
+                };
+                let eshv_c = eshv_sum * 100 / denom;
+                let bshv_c = bshv_sum * 100 / denom;
+                let hop_c = if total_shaves > 0 {
+                    hop_sum * 100 / total_shaves
+                } else {
+                    0
+                };
+                std::println!(
+                    "{:<10} {:<15} {:>3} {:>5} {:>3}.{} {:>5} {:>4}.{} {:>4}.{} {:>6} {:>6} {:>5} {:>6} {:>6}",
+                    cfg_label,
+                    spec.name,
+                    ok,
+                    fmt_centi(clues_c),
+                    e_t / 10,
+                    e_t % 10,
+                    h_milli,
+                    stuck_t / 10,
+                    stuck_t % 10,
+                    rem_t / 10,
+                    rem_t % 10,
+                    fmt_centi(eshv_c),
+                    fmt_centi(bshv_c),
+                    fmt_centi(hop_c),
+                    fmt_ms_from_us(percentile_u128(&times, 50)),
+                    fmt_ms_from_us(percentile_u128(&times, 95)),
+                );
+            }
+            std::println!();
+        }
+
+        std::println!("=== SAMPLE 3x4 o=1 PUZZLES WHERE PURE GAC STALLS (opt12_pool_es3) ===");
+        for (idx, name, clues, stats) in samples_3x4 {
+            std::println!(
+                "seed #{idx} ({name}): {} clues, gac_rem={}/{} cells, either_shaves={}, max_hop={}",
+                clues.len(),
+                stats.gac_remaining_cells,
+                stats.total_cells,
+                stats.either_shaves,
+                stats.max_hop_sweeps,
+            );
+            for cl in clues {
+                std::println!("  {cl:?}");
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "inspect shipped v3 es_refute_h6 metrics and sample seeds"]
+    #[allow(clippy::too_many_lines, reason = "research report formatting")]
+    fn report_shipped_v3_metrics() {
+        let configs: [(u8, u8, u8, usize); 7] = [
+            (3, 4, 0, 100),
+            (3, 4, 1, 100),
+            (4, 5, 0, 100),
+            (6, 6, 0, 100),
+            (6, 6, 4, 100),
+            (8, 8, 0, 30),
+            (9, 16, 0, 10),
+        ];
+        std::println!(
+            "{:<10} {:>4} {:>5} {:>5} {:>5} {:>5} {:>6} {:>6} {:>7} {:>7}",
+            "config",
+            "n",
+            "clues",
+            "V%",
+            "E%",
+            "H",
+            "stuck%",
+            "rem%",
+            "p50ms",
+            "p95ms"
+        );
+        for (c, p, open, n) in configs {
+            let mut times = Vec::with_capacity(n);
+            let mut clue_sum = 0u64;
+            let mut v_sum = 0u64;
+            let mut e_sum = 0u64;
+            let mut rel_sum = 0u64;
+            let mut h_sum = 0u64;
+            let mut stuck = 0u64;
+            let mut rem_pm_sum = 0u64;
+            for idx in 0..n {
+                let seed = corpus_seed(idx);
+                let params = Params::new(c, p, open, seed).expect("valid");
+                let t0 = Instant::now();
+                let puz = generate(&params).expect("puzzle");
+                times.push(t0.elapsed().as_micros());
+                clue_sum += u64::try_from(puz.clues().len()).unwrap_or(0);
+                let mut kc = [0u64; 5];
+                let mut rel = 0u64;
+                for &cl in puz.clues() {
+                    if let Some(s) = clue_kind_slot(cl) {
+                        kc[s] += 1;
+                        rel += 1;
+                    }
+                }
+                v_sum += kc[0];
+                e_sum += kc[1];
+                rel_sum += rel;
+                if rel > 0 {
+                    let log_rel = log2_micro(rel);
+                    let mut hm = 0u64;
+                    for &k in &kc {
+                        if k > 0 {
+                            hm += k * (log_rel.saturating_sub(log2_micro(k)));
+                        }
+                    }
+                    h_sum += (hm / rel) * 1000 / 2_321_928;
+                }
+                let mut gac_only = crate::deduce::Candidates::new(puz.board());
+                let full = crate::tile_mask::TileMask::full(puz.board());
+                crate::deduce::narrow_dirty_in_place(
+                    &mut gac_only,
+                    puz.clues(),
+                    &full,
+                    true,
+                    &mut crate::deduce::NoStats,
+                );
+                if !gac_only.is_solved() {
+                    stuck += 1;
+                    let unsolved = count_unsolved_cells(&gac_only, puz.board());
+                    let tot = u32::from(c) * u32::from(p);
+                    rem_pm_sum += u64::from(unsolved) * 1000 / u64::from(tot);
+                }
+            }
+            times.sort_unstable();
+            let nu = u64::try_from(n).unwrap_or(1);
+            let vt = v_sum * 1000 / rel_sum.max(1);
+            let et = e_sum * 1000 / rel_sum.max(1);
+            let st = stuck * 1000 / nu;
+            let rt = if stuck > 0 { rem_pm_sum / stuck } else { 0 };
+            std::println!(
+                "{:<10} {:>4} {:>5} {:>3}.{} {:>3}.{} {:>5} {:>4}.{} {:>4}.{} {:>7} {:>7}",
+                format!("{c}x{p} o={open}"),
+                n,
+                fmt_centi(clue_sum * 100 / nu),
+                vt / 10,
+                vt % 10,
+                et / 10,
+                et % 10,
+                h_sum / nu,
+                st / 10,
+                st % 10,
+                rt / 10,
+                rt % 10,
+                fmt_ms_from_us(percentile_u128(&times, 50)),
+                fmt_ms_from_us(percentile_u128(&times, 95)),
+            );
+        }
+
+        // Find small integer URL seeds (`?c=3&p=4&o=1&seed=N` and `?c=6&p=6&o=4&seed=N`)
+        // where pure local GAC stalls so Nate can playtest them directly!
+        for &(c, p, open) in &[(3u8, 4u8, 1u8), (3, 4, 0), (6, 6, 4)] {
+            let mut found = Vec::new();
+            for s in 1u8..=40 {
+                let mut seed = [0u8; 32];
+                seed[0] = s;
+                let params = Params::new(c, p, open, seed).expect("valid");
+                let puz = generate(&params).expect("puzzle");
+                let mut gac_only = crate::deduce::Candidates::new(puz.board());
+                let full = crate::tile_mask::TileMask::full(puz.board());
+                crate::deduce::narrow_dirty_in_place(
+                    &mut gac_only,
+                    puz.clues(),
+                    &full,
+                    true,
+                    &mut crate::deduce::NoStats,
+                );
+                if !gac_only.is_solved() {
+                    let rem = count_unsolved_cells(&gac_only, puz.board());
+                    found.push((s, rem, puz.clues().len()));
+                    if found.len() >= 4 {
+                        break;
+                    }
+                }
+            }
+            std::println!("URL_STUCK {c}x{p} o={open}: {found:?}");
+        }
+    }
+
+    /// Runs full 1-ply `Either` branch refutation + optional branch intersection
+    /// (`S1 | S2`), or general bivalue refutation, with realistic sweep caps
+    /// (since `narrow_with_stats` uses ~3-6 sweeps even for a 2-clue contradiction).
+    #[allow(clippy::too_many_lines, reason = "research harness helper")]
+    fn solve_shave_v2(
+        board: Board,
+        clues: &[Clue],
+        max_sweeps: u32,
+        use_join: bool,
+        use_bivalue: bool,
+    ) -> (crate::deduce::Candidates, ShaveSolveStats) {
+        let total_cells = u32::from(board.categories()) * u32::from(board.positions());
+        let mut state = crate::deduce::deduce(board, clues);
+        let mut out = ShaveSolveStats {
+            total_cells,
+            ..ShaveSolveStats::default()
+        };
+        if state.is_contradiction() {
+            return (state, out);
+        }
+        let rem = count_unsolved_cells(&state, board);
+        out.gac_remaining_cells = rem;
+        if rem == 0 {
+            out.solved = true;
+            out.gac_solved = true;
+            return (state, out);
+        }
+
+        for _ in 0..64 {
+            if count_unsolved_cells(&state, board) == 0 {
+                out.solved = true;
+                return (state, out);
+            }
+            let mut progress = false;
+
+            for &clue in clues {
+                let Clue::Either {
+                    tile,
+                    first,
+                    second,
+                } = clue
+                else {
+                    continue;
+                };
+                let ma = state.mask(tile);
+                let mb = state.mask(first);
+                let mc = state.mask(second);
+                if (ma & mb) == 0 || (ma & mc) == 0 {
+                    continue;
+                }
+
+                let mut t1 = state.clone();
+                enforce_same_pos(&mut t1, tile, first);
+                let (s1, c1, h1) = if t1.is_contradiction() {
+                    (t1, true, 1)
+                } else {
+                    gac_run(t1, clues)
+                };
+                if c1 && h1 <= max_sweeps {
+                    enforce_same_pos(&mut state, tile, second);
+                    let (next, ca, _) = gac_run(state, clues);
+                    state = next;
+                    out.either_shaves += 1;
+                    out.total_hop_sweeps += h1;
+                    out.max_hop_sweeps = out.max_hop_sweeps.max(h1);
+                    if ca {
+                        return (state, out);
+                    }
+                    progress = true;
+                    break;
+                }
+
+                let mut t2 = state.clone();
+                enforce_same_pos(&mut t2, tile, second);
+                let (s2, c2, h2) = if t2.is_contradiction() {
+                    (t2, true, 1)
+                } else {
+                    gac_run(t2, clues)
+                };
+                if c2 && h2 <= max_sweeps {
+                    enforce_same_pos(&mut state, tile, first);
+                    let (next, ca, _) = gac_run(state, clues);
+                    state = next;
+                    out.either_shaves += 1;
+                    out.total_hop_sweeps += h2;
+                    out.max_hop_sweeps = out.max_hop_sweeps.max(h2);
+                    if ca {
+                        return (state, out);
+                    }
+                    progress = true;
+                    break;
+                }
+
+                // Constructive dilemma: any candidate eliminated in BOTH branches is false.
+                if use_join && !c1 && !c2 {
+                    let mut narrowed = false;
+                    for c in 0..board.categories() {
+                        for idx in 0..board.positions() {
+                            let t = Tile {
+                                category: c,
+                                index: idx,
+                            };
+                            let union = s1.mask(t) | s2.mask(t);
+                            let cur = state.mask(t);
+                            let drop = cur & !union;
+                            if drop != 0 {
+                                for p in 0..board.positions() {
+                                    if (drop & (1u16 << p)) != 0 {
+                                        state.clear_tile_at(t, p);
+                                    }
+                                }
+                                narrowed = true;
+                            }
+                        }
+                    }
+                    if narrowed {
+                        let (next, ca, _) = gac_run(state, clues);
+                        state = next;
+                        out.either_shaves += 1;
+                        let h = h1.max(h2);
+                        out.total_hop_sweeps += h;
+                        out.max_hop_sweeps = out.max_hop_sweeps.max(h);
+                        if ca {
+                            return (state, out);
+                        }
+                        progress = true;
+                        break;
+                    }
+                }
+            }
+
+            if progress {
+                continue;
+            }
+
+            if use_bivalue {
+                'bival: for c in 0..board.categories() {
+                    for idx in 0..board.positions() {
+                        let tile = Tile {
+                            category: c,
+                            index: idx,
+                        };
+                        let m = state.mask(tile);
+                        if m.count_ones() != 2 {
+                            continue;
+                        }
+                        let p1 = u8::try_from(m.trailing_zeros()).unwrap_or(0);
+                        let p2 = u8::try_from((m & !(1u16 << p1)).trailing_zeros()).unwrap_or(0);
+                        for (try_p, keep_p) in [(p1, p2), (p2, p1)] {
+                            let mut trial = state.clone();
+                            trial.set_tile_at(tile, try_p);
+                            let (contra, hops) = if trial.is_contradiction() {
+                                (true, 1)
+                            } else {
+                                let (_, c, s) = gac_run(trial, clues);
+                                (c && s <= max_sweeps, s)
+                            };
+                            if contra {
+                                state.set_tile_at(tile, keep_p);
+                                let (next, ca, _) = gac_run(state, clues);
+                                state = next;
+                                out.bival_shaves += 1;
+                                out.total_hop_sweeps += hops;
+                                out.max_hop_sweeps = out.max_hop_sweeps.max(hops);
+                                if ca {
+                                    return (state, out);
+                                }
+                                progress = true;
+                                break 'bival;
+                            }
+                        }
+                    }
+                }
+            }
+
+            if !progress {
+                break;
+            }
+        }
+
+        out.solved = !state.is_contradiction() && count_unsolved_cells(&state, board) == 0;
+        (state, out)
+    }
+
+    #[derive(Clone, Copy)]
+    struct ShaveFrontierSpec {
+        name: &'static str,
+        max_sweeps: u32,
+        use_join: bool,
+        use_bivalue: bool,
+        /// When pruning, prefer dropping clues whose removal STILL solves under
+        /// the shaving solver AND makes pure GAC stall (forces branching!).
+        prefer_gac_stall_prune: bool,
+    }
+
+    fn prune_frontier(
+        board: Board,
+        clues: &mut Vec<Clue>,
+        solution: &Grid,
+        rng: &mut ExpRng,
+        spec: ShaveFrontierSpec,
+    ) {
+        let mut counts = [0usize; 5];
+        for &c in clues.iter() {
+            if let Some(s) = clue_kind_slot(c) {
+                counts[s] += 1;
+            }
+        }
+        let mut remaining: Vec<usize> = clues
+            .iter()
+            .enumerate()
+            .filter_map(|(i, c)| (!matches!(c, Clue::Open { .. })).then_some(i))
+            .collect();
+        rng.shuffle(&mut remaining);
+
+        let mut kept = vec![true; clues.len()];
+        let mut trial = Vec::with_capacity(clues.len());
+
+        // Optional pass 0: if `prefer_gac_stall_prune`, first look for ONE clue
+        // whose removal immediately makes pure GAC stall while shaving still solves.
+        if spec.prefer_gac_stall_prune {
+            for pos_i in 0..remaining.len() {
+                let idx = remaining[pos_i];
+                kept[idx] = false;
+                trial.clear();
+                for (i, &c) in clues.iter().enumerate() {
+                    if kept[i] {
+                        trial.push(c);
+                    }
+                }
+                let (st, stats) = solve_shave_v2(
+                    board,
+                    &trial,
+                    spec.max_sweeps,
+                    spec.use_join,
+                    spec.use_bivalue,
+                );
+                if matches_solution(&st, solution) && !stats.gac_solved {
+                    if let Some(s) = clues.get(idx).and_then(|&c| clue_kind_slot(c)) {
+                        counts[s] = counts[s].saturating_sub(1);
+                    }
+                    remaining.swap_remove(pos_i);
+                    break;
+                }
+                kept[idx] = true;
+            }
+        }
+
+        while !remaining.is_empty() {
+            let mut best_pos = 0usize;
+            let mut best_cnt = 0usize;
+            for (pos_i, &idx) in remaining.iter().enumerate() {
+                let cnt = clues
+                    .get(idx)
+                    .and_then(|&c| clue_kind_slot(c))
+                    .map_or(0, |s| counts[s]);
+                if cnt > best_cnt {
+                    best_cnt = cnt;
+                    best_pos = pos_i;
+                }
+            }
+            let idx = remaining.swap_remove(best_pos);
+            kept[idx] = false;
+            trial.clear();
+            for (i, &c) in clues.iter().enumerate() {
+                if kept[i] {
+                    trial.push(c);
+                }
+            }
+            let (st, _) = solve_shave_v2(
+                board,
+                &trial,
+                spec.max_sweeps,
+                spec.use_join,
+                spec.use_bivalue,
+            );
+            if matches_solution(&st, solution) {
+                if let Some(s) = clues.get(idx).and_then(|&c| clue_kind_slot(c)) {
+                    counts[s] = counts[s].saturating_sub(1);
+                }
+            } else {
+                kept[idx] = true;
+            }
+        }
+
+        let mut out = Vec::with_capacity(clues.len());
+        for (i, &c) in clues.iter().enumerate() {
+            if kept[i] {
+                out.push(c);
+            }
+        }
+        *clues = out;
+    }
+
+    fn relax_frontier(
+        board: Board,
+        clues: &mut [Clue],
+        solution: &Grid,
+        rng: &mut ExpRng,
+        spec: ShaveFrontierSpec,
+    ) {
+        let mut v_indices: Vec<usize> = clues
+            .iter()
+            .enumerate()
+            .filter_map(|(i, c)| matches!(c, Clue::Vertical(..)).then_some(i))
+            .collect();
+        rng.shuffle(&mut v_indices);
+        let open_only: Vec<Clue> = clues
+            .iter()
+            .copied()
+            .filter(|c| matches!(c, Clue::Open { .. }))
+            .collect();
+        let open_state = crate::deduce::deduce(board, &open_only);
+        let pos = board.positions();
+        let mut candidates = Vec::with_capacity(usize::from(pos) * 2);
+
+        for idx in v_indices {
+            let Some(Clue::Vertical(a, b)) = clues.get(idx).copied() else {
+                continue;
+            };
+            candidates.clear();
+            for decoy_idx in 0..pos {
+                if decoy_idx != b.index {
+                    let decoy = Tile {
+                        category: b.category,
+                        index: decoy_idx,
+                    };
+                    if (open_state.mask(a) & open_state.mask(b)) != 0
+                        && (open_state.mask(a) & open_state.mask(decoy)) != 0
+                    {
+                        candidates.push(Clue::Either {
+                            tile: a,
+                            first: b,
+                            second: decoy,
+                        });
+                    }
+                }
+                if decoy_idx != a.index {
+                    let decoy = Tile {
+                        category: a.category,
+                        index: decoy_idx,
+                    };
+                    if (open_state.mask(b) & open_state.mask(a)) != 0
+                        && (open_state.mask(b) & open_state.mask(decoy)) != 0
+                    {
+                        candidates.push(Clue::Either {
+                            tile: b,
+                            first: a,
+                            second: decoy,
+                        });
+                    }
+                }
+            }
+            rng.shuffle(&mut candidates);
+            let orig = Clue::Vertical(a, b);
+            let mut fallback = None;
+            let mut chosen = None;
+            for &cand in &candidates {
+                clues[idx] = cand;
+                let (st, stats) = solve_shave_v2(
+                    board,
+                    clues,
+                    spec.max_sweeps,
+                    spec.use_join,
+                    spec.use_bivalue,
+                );
+                if matches_solution(&st, solution) {
+                    if !stats.gac_solved {
+                        chosen = Some(cand);
+                        break;
+                    }
+                    if fallback.is_none() {
+                        fallback = Some(cand);
+                    }
+                }
+            }
+            clues[idx] = chosen.or(fallback).unwrap_or(orig);
+        }
+    }
+
+    #[test]
+    #[ignore = "research harness (#163 Shaving Frontier): run in --release with --ignored --nocapture --test-threads=1"]
+    #[allow(clippy::too_many_lines, reason = "research report formatting")]
+    fn report_option1_shave_frontier() {
+        const SEEDS: usize = 100;
+        let configs: [(u8, u8, u8); 6] = [
+            (3, 4, 0),
+            (3, 4, 1),
+            (4, 4, 0),
+            (4, 5, 0),
+            (6, 6, 0),
+            (6, 6, 4),
+        ];
+        let specs: [ShaveFrontierSpec; 6] = [
+            ShaveFrontierSpec {
+                name: "v3_gac",
+                max_sweeps: 0,
+                use_join: false,
+                use_bivalue: false,
+                prefer_gac_stall_prune: false,
+            },
+            ShaveFrontierSpec {
+                name: "es_refute_h6",
+                max_sweeps: 6,
+                use_join: false,
+                use_bivalue: false,
+                prefer_gac_stall_prune: false,
+            },
+            ShaveFrontierSpec {
+                name: "es_refute_inf",
+                max_sweeps: u32::MAX,
+                use_join: false,
+                use_bivalue: false,
+                prefer_gac_stall_prune: false,
+            },
+            ShaveFrontierSpec {
+                name: "es_join_inf",
+                max_sweeps: u32::MAX,
+                use_join: true,
+                use_bivalue: false,
+                prefer_gac_stall_prune: false,
+            },
+            ShaveFrontierSpec {
+                name: "es_join_stall",
+                max_sweeps: u32::MAX,
+                use_join: true,
+                use_bivalue: false,
+                prefer_gac_stall_prune: true,
+            },
+            ShaveFrontierSpec {
+                name: "bival_h6_stall",
+                max_sweeps: 6,
+                use_join: true,
+                use_bivalue: true,
+                prefer_gac_stall_prune: true,
+            },
+        ];
+
+        std::println!(
+            "=== ISSUE #163: SHAVING FRONTIER (REFUTE vs JOIN vs BIVALUE, 100 SEEDS) ==="
+        );
+        std::println!(
+            "{:<10} {:<15} {:>3} {:>5} {:>5} {:>5} {:>6} {:>6} {:>6} {:>6} {:>5} {:>6} {:>6}",
+            "config",
+            "variant",
+            "ok",
+            "clues",
+            "E%",
+            "H",
+            "stuck%",
+            "rem%",
+            "eShv",
+            "bShv",
+            "hop",
+            "p50ms",
+            "p95ms",
+        );
+
+        for &(c, p, open) in &configs {
+            let cfg_label = format!("{c}x{p} o={open}");
+            let mut bases = Vec::with_capacity(SEEDS);
+            let mut base_us = Vec::with_capacity(SEEDS);
+            for idx in 0..SEEDS {
+                let seed = corpus_seed(idx);
+                let Ok(params) = Params::new(c, p, open, seed) else {
+                    continue;
+                };
+                let t0 = Instant::now();
+                let Ok(puzzle) = generate(&params) else {
+                    continue;
+                };
+                base_us.push(t0.elapsed().as_micros());
+                bases.push((seed, puzzle));
+            }
+
+            for spec in specs {
+                let mut ok = 0u64;
+                let mut clue_sum = 0u64;
+                let mut rel_sum = 0u64;
+                let mut either_sum = 0u64;
+                let mut h_sum = 0u64;
+                let mut stuck_cnt = 0u64;
+                let mut rem_pm_sum = 0u64;
+                let mut eshv_sum = 0u64;
+                let mut bshv_sum = 0u64;
+                let mut hop_sum = 0u64;
+                let mut total_shaves = 0u64;
+                let mut times = Vec::with_capacity(SEEDS);
+
+                for ((seed, puzzle), &b_us) in bases.iter().zip(&base_us) {
+                    let t0 = Instant::now();
+                    let clues = if spec.name == "v3_gac" {
+                        puzzle.clues().to_vec()
+                    } else {
+                        let board = puzzle.board();
+                        let solution = puzzle.solution();
+                        let mut rng = ExpRng::seeded(derive_seed(*seed, 0x163C_0001));
+                        let open_clues: Vec<Clue> = puzzle
+                            .clues()
+                            .iter()
+                            .copied()
+                            .filter(|cl| matches!(cl, Clue::Open { .. }))
+                            .collect();
+                        let pool = build_pool_with_either(board, solution, &mut rng);
+                        let mut grown = open_clues;
+                        let mut state = crate::deduce::deduce(board, &grown);
+                        let mut cursor = 0usize;
+                        while count_unsolved_cells(&state, board) > 0 && cursor < pool.len() {
+                            let cl = pool[cursor];
+                            cursor += 1;
+                            let mut next = state.clone();
+                            if crate::deduce::filter_clue(&mut next, cl) {
+                                grown.push(cl);
+                                state = crate::deduce::narrow(next, &grown);
+                            }
+                        }
+                        if !matches_solution(&state, solution) {
+                            while cursor < pool.len() && count_unsolved_cells(&state, board) > 0 {
+                                let cl = pool[cursor];
+                                cursor += 1;
+                                grown.push(cl);
+                                state = crate::deduce::narrow(state, &grown);
+                            }
+                        }
+                        if !matches_solution(&state, solution) {
+                            continue;
+                        }
+                        prune_frontier(board, &mut grown, solution, &mut rng, spec);
+                        relax_frontier(board, &mut grown, solution, &mut rng, spec);
+                        prune_frontier(board, &mut grown, solution, &mut rng, spec);
+                        grown
+                    };
+                    let elapsed = if spec.name == "v3_gac" {
+                        b_us
+                    } else {
+                        t0.elapsed().as_micros()
+                    };
+                    let (st, stats) = if spec.name == "v3_gac" {
+                        solve_with_shaving(puzzle.board(), &clues, ShaveMode::Gac)
+                    } else {
+                        solve_shave_v2(
+                            puzzle.board(),
+                            &clues,
+                            spec.max_sweeps,
+                            spec.use_join,
+                            spec.use_bivalue,
+                        )
+                    };
+                    if !matches_solution(&st, puzzle.solution()) {
+                        continue;
+                    }
+                    ok += 1;
+                    times.push(elapsed);
+                    clue_sum += u64::try_from(clues.len()).unwrap_or(0);
+                    let mut kc = [0u64; 5];
+                    let mut rel = 0u64;
+                    for &cl in &clues {
+                        if let Some(s) = clue_kind_slot(cl) {
+                            kc[s] += 1;
+                            rel += 1;
+                        }
+                    }
+                    rel_sum += rel;
+                    either_sum += kc[1];
+                    if rel > 0 {
+                        let log_rel = log2_micro(rel);
+                        let mut h_micro = 0u64;
+                        for &k in &kc {
+                            if k > 0 {
+                                h_micro += k * (log_rel.saturating_sub(log2_micro(k)));
+                            }
+                        }
+                        h_sum += (h_micro / rel) * 1000 / 2_321_928;
+                    }
+                    if !stats.gac_solved {
+                        stuck_cnt += 1;
+                        rem_pm_sum += u64::from(stats.gac_remaining_cells) * 1000
+                            / u64::from(stats.total_cells.max(1));
+                    }
+                    eshv_sum += u64::from(stats.either_shaves);
+                    bshv_sum += u64::from(stats.bival_shaves);
+                    hop_sum += u64::from(stats.total_hop_sweeps);
+                    total_shaves += u64::from(stats.either_shaves + stats.bival_shaves);
+                }
+
+                times.sort_unstable();
+                let denom = ok.max(1);
+                let clues_c = clue_sum * 100 / denom;
+                let e_t = either_sum * 1000 / rel_sum.max(1);
+                let h_milli = h_sum / denom;
+                let stuck_t = stuck_cnt * 1000 / denom;
+                let rem_t = if stuck_cnt > 0 {
+                    rem_pm_sum / stuck_cnt
+                } else {
+                    0
+                };
+                let eshv_c = eshv_sum * 100 / denom;
+                let bshv_c = bshv_sum * 100 / denom;
+                let hop_c = if total_shaves > 0 {
+                    hop_sum * 100 / total_shaves
+                } else {
+                    0
+                };
+                std::println!(
+                    "{:<10} {:<15} {:>3} {:>5} {:>3}.{} {:>5} {:>4}.{} {:>4}.{} {:>6} {:>6} {:>5} {:>6} {:>6}",
+                    cfg_label,
+                    spec.name,
+                    ok,
+                    fmt_centi(clues_c),
+                    e_t / 10,
+                    e_t % 10,
+                    h_milli,
+                    stuck_t / 10,
+                    stuck_t % 10,
+                    rem_t / 10,
+                    rem_t % 10,
+                    fmt_centi(eshv_c),
+                    fmt_centi(bshv_c),
+                    fmt_centi(hop_c),
+                    fmt_ms_from_us(percentile_u128(&times, 50)),
+                    fmt_ms_from_us(percentile_u128(&times, 95)),
+                );
             }
             std::println!();
         }
