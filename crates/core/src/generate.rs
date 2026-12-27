@@ -232,13 +232,42 @@ pub fn generate_with_stats(params: &Params) -> Result<(Puzzle, GenerateStats), G
     Ok((puzzle, stats))
 }
 
+/// True when pure local GAC (without `Either` branch refutation) alone reaches
+/// `solution`.
+fn is_solved_by_local_gac(board: Board, clues: &[Clue], solution: &Grid) -> bool {
+    let mut state = Candidates::new(board);
+    let full = TileMask::full(board);
+    narrow_dirty_in_place(&mut state, clues, &full, true, &mut NoStats);
+    candidates_match_grid(&state, solution)
+}
+
+/// Maximum total attempts to search for a puzzle that requires at least one
+/// true `Either` branching deduction (pure local GAC stalls while `es_refute_h6`
+/// solves). Scales by board size so small boards search deeper while large
+/// boards already hit ~90-100% branching on attempt 1.
+const fn branch_attempt_budget(board: Board) -> usize {
+    let cells = board.categories() as usize * board.positions() as usize;
+    if cells <= 25 {
+        32
+    } else if cells <= 48 {
+        12
+    } else {
+        6
+    }
+}
+
 fn generate_with_sink<S: GenerateSink>(
     params: &Params,
     sink: &mut S,
 ) -> Result<Puzzle, GenerateError> {
     let board = params.board();
     let mut rng = Rng::seeded(*params.seed());
-    for _ in 0..MAX_ATTEMPTS {
+    let max_attempts = branch_attempt_budget(board);
+    let mut fallback: Option<(Puzzle, bool)> = None;
+    for attempt in 0..max_attempts {
+        if attempt >= MAX_ATTEMPTS && fallback.is_none() {
+            break;
+        }
         sink.on_attempt();
         let Some(solution) = random_solution(board, &mut rng) else {
             continue;
@@ -259,9 +288,24 @@ fn generate_with_sink<S: GenerateSink>(
         let solved = deduce_with_sink(board, puzzle.clues(), &mut deduce_sink);
         sink.on_deduce(deduce_sink);
         if candidates_match_grid(&solved, puzzle.solution()) {
-            sink.on_finish(puzzle.clues());
-            return Ok(puzzle);
+            if !is_solved_by_local_gac(board, puzzle.clues(), puzzle.solution()) {
+                sink.on_finish(puzzle.clues());
+                return Ok(puzzle);
+            }
+            let has_either = puzzle
+                .clues()
+                .iter()
+                .any(|c| matches!(c, Clue::Either { .. }));
+            match &fallback {
+                None => fallback = Some((puzzle, has_either)),
+                Some((_, false)) if has_either => fallback = Some((puzzle, true)),
+                _ => {}
+            }
         }
+    }
+    if let Some((puzzle, _)) = fallback {
+        sink.on_finish(puzzle.clues());
+        return Ok(puzzle);
     }
     Err(GenerateError::NoPuzzleFound)
 }
@@ -809,7 +853,7 @@ fn build_clues_with_sink<S: GenerateSink>(
                 before_opens.insert(tile);
             }
         }
-        prune(board, &mut clues, rng, sink, &mut scratch);
+        prune(board, &mut clues, solution, rng, sink, &mut scratch);
         let have = open_count(&clues);
         if have == open {
             relax_to_either(board, &mut clues, solution, rng, sink);
@@ -987,6 +1031,7 @@ fn prune_kind_index(clue: Clue) -> Option<usize> {
 fn prune<S: GenerateSink>(
     board: Board,
     clues: &mut Vec<Clue>,
+    solution: &Grid,
     rng: &mut Rng,
     sink: &mut S,
     scratch: &mut PruneScratch,
@@ -1044,9 +1089,25 @@ fn prune<S: GenerateSink>(
     );
     // Stage 2: exact kind-balanced prune over the surviving core under full
     // deduction (GAC + 6-sweep Either refutation). Only runs when the core
-    // contains at least one `Either` clue; visits relational clues first and
-    // Open clues last so Open clues survive whenever possible.
+    // contains at least one `Either` clue; first prefers dropping one non-Open
+    // clue that causes pure local GAC to stall (forcing real branching), then
+    // drops any remaining redundant clues while visiting Open clues last.
     if clues.iter().any(|c| matches!(c, Clue::Either { .. })) {
+        if is_solved_by_local_gac(board, clues, solution) {
+            for i in 0..clues.len() {
+                if matches!(clues.get(i), Some(Clue::Open { .. })) {
+                    continue;
+                }
+                let removed = clues.remove(i);
+                let mut step_sink = S::Deduce::default();
+                let solved = deduce_with_sink(board, clues, &mut step_sink);
+                sink.on_deduce(step_sink);
+                if solved.is_solved() && !is_solved_by_local_gac(board, clues, solution) {
+                    break;
+                }
+                clues.insert(i, removed);
+            }
+        }
         let mut i = 0usize;
         while i < clues.len() {
             let removed = clues.remove(i);
@@ -1139,10 +1200,10 @@ mod tests {
     #[wasm_bindgen_test::wasm_bindgen_test]
     fn golden_vectors() {
         let vectors: [(u8, u8, u8, u8, u64, usize); 7] = [
-            (3, 4, 0, 1, 0xfd31_34cf_c9ce_af3f, 6),
-            (3, 4, 2, 2, 0x9f51_a59c_2891_a1b7, 6),
-            (4, 4, 1, 3, 0xc47d_3228_1449_cae6, 9),
-            (5, 5, 3, 4, 0x1a51_0e13_3aec_0009, 14),
+            (3, 4, 0, 1, 0x22bf_096a_6f4c_b9e0, 7),
+            (3, 4, 2, 2, 0x12a6_55d8_8eec_f775, 7),
+            (4, 4, 1, 3, 0x00d3_613c_bd0f_1a99, 9),
+            (5, 5, 3, 4, 0xc038_f199_341a_66d5, 15),
             (6, 6, 4, 5, 0xe420_5dee_3238_bd3b, 22),
             (16, 9, 6, 6, 0xdb27_6372_7784_3a92, 95),
             (16, 8, 6, 6, 0xc6b9_d5a6_5ba4_2048, 84),

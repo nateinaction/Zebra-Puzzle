@@ -64,9 +64,9 @@ fn ceiling(baseline: u32, headroom_pct: u32) -> u32 {
 const HEADROOM_PCT: u32 = 10;
 
 // Measured baseline from `cargo test -p zebra-core --test work_counts -- --nocapture`
-// for GENERATOR_VERSION = 3 (5-bucket pool with `Either`, kind-balanced prune
-// under GAC + 6-sweep `Either` branch refutation, and stall-preferring 50%-capped
-// post-prune `Vertical -> Either` relaxation).
+// for GENERATOR_VERSION = 3 (5-bucket pool with `Either`, stall-preferring
+// kind-balanced prune under GAC + 6-sweep `Either` branch refutation, bounded
+// retry for guaranteed branching deduction, and 50%-capped post-prune relaxation).
 // Update these numbers only after verifying an intentional generator or
 // deduction change.
 const CORPUS: &[CorpusSpec] = &[
@@ -76,10 +76,10 @@ const CORPUS: &[CorpusSpec] = &[
         open_clues: zero_open,
         seeds: &[1, 2, 3, 4, 5],
         baseline: WorkTotals {
-            attempts: 5,
-            rounds: 5,
-            deduce_calls: 177,
-            deduce_sweeps: 596,
+            attempts: 18,
+            rounds: 18,
+            deduce_calls: 630,
+            deduce_sweeps: 2237,
         },
     },
     CorpusSpec {
@@ -88,22 +88,22 @@ const CORPUS: &[CorpusSpec] = &[
         open_clues: full_open_cap,
         seeds: &[1, 2, 3, 4, 5],
         baseline: WorkTotals {
+            attempts: 118,
+            rounds: 350,
+            deduce_calls: 7424,
+            deduce_sweeps: 20540,
+        },
+    },
+    CorpusSpec {
+        categories: 4,
+        positions: 5,
+        open_clues: zero_open,
+        seeds: &[1, 2, 3, 4],
+        baseline: WorkTotals {
             attempts: 6,
-            rounds: 14,
-            deduce_calls: 286,
-            deduce_sweeps: 1028,
-        },
-    },
-    CorpusSpec {
-        categories: 4,
-        positions: 5,
-        open_clues: zero_open,
-        seeds: &[1, 2, 3, 4],
-        baseline: WorkTotals {
-            attempts: 4,
-            rounds: 4,
-            deduce_calls: 243,
-            deduce_sweeps: 1039,
+            rounds: 6,
+            deduce_calls: 382,
+            deduce_sweeps: 1789,
         },
     },
     CorpusSpec {
@@ -112,10 +112,10 @@ const CORPUS: &[CorpusSpec] = &[
         open_clues: half_open_cap,
         seeds: &[1, 2, 3, 4],
         baseline: WorkTotals {
-            attempts: 4,
-            rounds: 5,
-            deduce_calls: 270,
-            deduce_sweeps: 895,
+            attempts: 25,
+            rounds: 45,
+            deduce_calls: 2537,
+            deduce_sweeps: 11752,
         },
     },
     CorpusSpec {
@@ -126,8 +126,8 @@ const CORPUS: &[CorpusSpec] = &[
         baseline: WorkTotals {
             attempts: 3,
             rounds: 3,
-            deduce_calls: 301,
-            deduce_sweeps: 1733,
+            deduce_calls: 350,
+            deduce_sweeps: 2431,
         },
     },
     CorpusSpec {
@@ -136,10 +136,10 @@ const CORPUS: &[CorpusSpec] = &[
         open_clues: half_open_cap,
         seeds: &[1, 2, 3],
         baseline: WorkTotals {
-            attempts: 3,
-            rounds: 7,
-            deduce_calls: 528,
-            deduce_sweeps: 2825,
+            attempts: 7,
+            rounds: 21,
+            deduce_calls: 1658,
+            deduce_sweeps: 10166,
         },
     },
     CorpusSpec {
@@ -150,8 +150,8 @@ const CORPUS: &[CorpusSpec] = &[
         baseline: WorkTotals {
             attempts: 3,
             rounds: 3,
-            deduce_calls: 373,
-            deduce_sweeps: 1754,
+            deduce_calls: 430,
+            deduce_sweeps: 2319,
         },
     },
     CorpusSpec {
@@ -160,10 +160,10 @@ const CORPUS: &[CorpusSpec] = &[
         open_clues: full_open_cap,
         seeds: &[1, 2, 3],
         baseline: WorkTotals {
-            attempts: 3,
-            rounds: 18,
-            deduce_calls: 1305,
-            deduce_sweeps: 5617,
+            attempts: 18,
+            rounds: 112,
+            deduce_calls: 8868,
+            deduce_sweeps: 43213,
         },
     },
     CorpusSpec {
@@ -172,10 +172,10 @@ const CORPUS: &[CorpusSpec] = &[
         open_clues: zero_open,
         seeds: &[1, 2],
         baseline: WorkTotals {
-            attempts: 2,
-            rounds: 2,
-            deduce_calls: 372,
-            deduce_sweeps: 2416,
+            attempts: 3,
+            rounds: 3,
+            deduce_calls: 669,
+            deduce_sweeps: 4914,
         },
     },
     CorpusSpec {
@@ -184,10 +184,10 @@ const CORPUS: &[CorpusSpec] = &[
         open_clues: full_open_cap,
         seeds: &[1, 2],
         baseline: WorkTotals {
-            attempts: 2,
-            rounds: 13,
-            deduce_calls: 1390,
-            deduce_sweeps: 7535,
+            attempts: 7,
+            rounds: 36,
+            deduce_calls: 4347,
+            deduce_sweeps: 23101,
         },
     },
 ];
