@@ -30,7 +30,12 @@ fn trigger_slot(clue: Clue, pos: usize) -> usize {
         Clue::Near(a, b) | Clue::Vertical(a, b) | Clue::Directional { left: a, right: b } => {
             tile_slot(a, pos).max(tile_slot(b, pos))
         }
-        Clue::Between { middle, a, b } => tile_slot(middle, pos)
+        Clue::Between { middle, a, b }
+        | Clue::Either {
+            tile: middle,
+            first: a,
+            second: b,
+        } => tile_slot(middle, pos)
             .max(tile_slot(a, pos))
             .max(tile_slot(b, pos)),
     }

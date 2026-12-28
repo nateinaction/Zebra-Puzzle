@@ -21,6 +21,7 @@ use crate::board::Board;
 use crate::clue_dock::ClueDock;
 use crate::clues::{self, Mode};
 use crate::config::{parse_query, random_seed, seed_hex, Config};
+use crate::dom::focus_soon;
 use crate::dom_ids;
 use crate::feedback::FeedbackDialog;
 use crate::game::{self, Step};
@@ -422,8 +423,17 @@ fn Game(
         move || session.with_value(session::WebSession::has_steps),
     );
 
+    let trying = RwSignal::new(false);
+    let trial_base = RwSignal::new(None::<zebra_core::play::View>);
+    let trial_changes = RwSignal::new(0usize);
+    // The crossed-out clues as they were when the path started, if one is active.
+    let trial_marks_base = RwSignal::new(None::<Vec<bool>>);
+
     let clues_used = RwSignal::new(initial_marks);
     Effect::new(move |_| {
+        if trying.get() {
+            return;
+        }
         clues_used.with(|marks| puzzle_id.with_value(|id| storage::save_marks(id, marks)));
     });
     let failed = RwSignal::new(initial_failed);
@@ -536,7 +546,9 @@ fn Game(
         let hidden = !clues_used.with_untracked(|m| m.get(index).copied().unwrap_or(false));
         mark_clue(index, hidden);
         session.update_value(|s| s.record_clue(step_index, hidden));
-        save_steps();
+        if !trying.get_untracked() {
+            save_steps();
+        }
         undone.set(Vec::new());
         can_undo.set(session.with_value(session::WebSession::can_undo));
     };
@@ -592,6 +604,20 @@ fn Game(
         let Some(step) = session.try_update_value(|s| s.apply(action)) else {
             return;
         };
+        if trying.get_untracked() {
+            if step.applied() {
+                play.set(session.with_value(|s| s.play().clone()));
+                trial_changes.set(session.with_value(session::WebSession::trial_change_count));
+                can_undo.set(session.with_value(session::WebSession::can_undo));
+                announcer.announce(describe(step.action));
+                for forced in &step.forced {
+                    show(describe(forced.action), false);
+                }
+            } else if matches!(step.outcome, Outcome::Refused(_)) {
+                show(say("announce-refused", &[]), false);
+            }
+            return;
+        }
         warnings.set(session.with_value(session::WebSession::warnings));
         if step.applied() {
             play.set(session.with_value(|s| s.play().clone()));
@@ -608,6 +634,130 @@ fn Game(
         // not stack oscillators or overlap Correct with Win/Loss.
         if let Some(which) = step_cue(&step, config.failure) {
             cue(which);
+        }
+    };
+
+    let start_trial = move || {
+        let started = session
+            .try_update_value(session::WebSession::start_trial)
+            .unwrap_or(false);
+        if !started {
+            return;
+        }
+        trial_marks_base.set(Some(clues_used.get_untracked()));
+        trial_base.set(session.with_value(session::WebSession::trial_base_view));
+        trying.set(true);
+        trial_changes.set(0);
+        can_undo.set(false);
+        undone.set(Vec::new());
+        popover_open.set(false);
+        clue_pop.set(None);
+        announcer.announce(say("announce-trial-started", &[]));
+    };
+
+    let finish_trial_ui = move || {
+        play.set(session.with_value(|s| s.play().clone()));
+        trial_base.set(None);
+        trying.set(false);
+        trial_changes.set(0);
+        can_undo.set(session.with_value(session::WebSession::can_undo));
+        undone.set(Vec::new());
+        popover_open.set(false);
+        clue_pop.set(None);
+    };
+
+    let restore_trial_marks = move |base_marks: Option<Vec<bool>>| {
+        if let Some(marks) = base_marks {
+            if let Some(lit) = highlight.get_untracked() {
+                if marks.get(lit).copied().unwrap_or(false) {
+                    highlight.set(None);
+                }
+            }
+            clues_used.set(marks);
+        }
+    };
+
+    let discard_trial = move || {
+        let restored_marks = trial_marks_base.get_untracked();
+        let marks_changed = restored_marks
+            .as_ref()
+            .is_some_and(|base| clues_used.with_untracked(|cur| cur != base));
+        let had_changes = trial_changes.get_untracked() > 0 || marks_changed;
+        let discarded = session
+            .try_update_value(session::WebSession::discard_trial)
+            .unwrap_or(false);
+        if !discarded {
+            return;
+        }
+        trial_marks_base.set(None);
+        restore_trial_marks(restored_marks);
+        finish_trial_ui();
+        let discarded = say("announce-trial-discarded", &[]);
+        if had_changes {
+            show(discarded, false);
+        } else {
+            // Leaving an empty path loses nothing, so it is not worth a toast.
+            announcer.announce(discarded);
+        }
+        focus_soon(dom_ids::TRIAL_START.to_string());
+    };
+
+    let keep_trial = move || {
+        let current_marks = clues_used.get_untracked();
+        let base_marks = trial_marks_base.get_untracked();
+        trial_marks_base.set(None);
+        let Some(steps) = session.try_update_value(session::WebSession::keep_trial) else {
+            return;
+        };
+        let problem = steps.iter().any(|step| {
+            matches!(
+                step.final_outcome(),
+                Outcome::Warning { .. } | Outcome::Lost { .. } | Outcome::Refused(_)
+            )
+        });
+        if problem {
+            restore_trial_marks(base_marks);
+        } else if let Some(base) = base_marks {
+            for (idx, (&was, &now)) in base.iter().zip(&current_marks).enumerate() {
+                if was != now {
+                    match u16::try_from(idx) {
+                        Ok(step_idx) => session.update_value(|s| s.record_clue(step_idx, now)),
+                        Err(_) => {
+                            tracing::error!(index = idx, "more clues than a step can name");
+                        }
+                    }
+                }
+            }
+        }
+        warnings.set(session.with_value(session::WebSession::warnings));
+        finish_trial_ui();
+        save_steps();
+
+        let mut chosen_cue = None;
+        let mut reported_special = false;
+        for step in &steps {
+            if let Some(c) = step_cue(step, config.failure) {
+                chosen_cue = sound::prefer(chosen_cue, Some(c));
+            }
+            let final_out = step.final_outcome();
+            if matches!(
+                final_out,
+                Outcome::Warning { .. } | Outcome::Won | Outcome::Lost { .. } | Outcome::Refused(_)
+            ) {
+                report_outcome(step.final_action(), final_out, false);
+                reported_special = true;
+            }
+        }
+        if !reported_special {
+            show(say("announce-trial-kept", &[]), false);
+        }
+        if let Some(which) = chosen_cue {
+            cue(which);
+        }
+        match session.with_value(session::WebSession::status) {
+            Status::InProgress => focus_soon(dom_ids::TRIAL_START.to_string()),
+            Status::Lost => focus_soon(dom_ids::STATUS_TRY_AGAIN.to_string()),
+            Status::Won => focus_soon(dom_ids::STATUS_NEW_PUZZLE.to_string()),
         }
     };
 
@@ -630,8 +780,12 @@ fn Game(
                 highlight.set(None);
             }
         }
+        if trying.get_untracked() {
+            trial_changes.set(session.with_value(session::WebSession::trial_change_count));
+        } else {
+            save_steps();
+        }
         can_undo.set(session.with_value(session::WebSession::can_undo));
-        save_steps();
         undone.set(reverted.to_steps());
         popover_open.set(false);
         clue_pop.set(None);
@@ -797,6 +951,7 @@ fn Game(
                 popover_open
                 failed
                 undone
+                trial_base
                 on_action=Callback::new(apply)
                 on_announce=Callback::new(move |msg| announcer.announce(msg))
                 on_show=Callback::new(move |(msg, warn)| show(msg, warn))
@@ -804,8 +959,42 @@ fn Game(
             />
             <p class="code">{say_text(i18n, "puzzle-code")}": " {code}</p>
             <LiveRegion announcer />
-            <ClueDock clues=dock_clues used=clues_used highlight mode=clue_mode on_screen popup=clue_pop reveal can_undo=can_undo.into() on_undo=Callback::new(move |()| undo()) i18n>
-                <clues::Panel items=clue_items families mode=clue_mode used=clues_used highlight popup=clue_pop undone=undone_clue on_toggle=Callback::new(toggle_clue) i18n open />
+            <ClueDock
+                clues=dock_clues
+                used=clues_used
+                highlight
+                mode=clue_mode
+                on_screen
+                popup=clue_pop
+                board_popover=popover_open.into()
+                reveal
+                can_undo=can_undo.into()
+                on_undo=Callback::new(move |()| undo())
+                trial=crate::clue_dock::TrialDock {
+                    in_progress: Signal::derive(move || view.with(|v| v.status == Status::InProgress)),
+                    trying: trying.into(),
+                    changes: trial_changes.into(),
+                    dirty: Signal::derive(move || {
+                        trying.get()
+                            && (trial_changes.get() > 0
+                                || trial_marks_base.with(|b| {
+                                    b.as_ref()
+                                        .is_some_and(|base| clues_used.with(|cur| cur != base))
+                                }))
+                    }),
+                    marks_before: trial_marks_base.into(),
+                    on_start: Callback::new(move |()| start_trial()),
+                    on_discard: Callback::new(move |()| discard_trial()),
+                    on_keep: Callback::new(move |()| keep_trial()),
+                    on_explain: Callback::new(move |()| {
+                        crate::dom::focus_back_to(dom_ids::TRIAL_START.to_string());
+                        open.set(Some(Topic::TryPath));
+                        focus_soon(dom_ids::EXPLAIN_CLOSE.to_string());
+                    }),
+                }
+                i18n
+            >
+                <clues::Panel items=clue_items families mode=clue_mode used=clues_used marks_before=trial_marks_base.into() highlight popup=clue_pop undone=undone_clue on_toggle=Callback::new(toggle_clue) i18n open />
             </ClueDock>
         </main>
     }

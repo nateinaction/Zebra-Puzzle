@@ -324,7 +324,7 @@ fn grow_variant(
                     Clue::Near(..) => 1,
                     Clue::Directional { .. } => 2,
                     Clue::Between { .. } => 3,
-                    Clue::Open { .. } => continue,
+                    Clue::Open { .. } | Clue::Either { .. } => continue,
                 };
                 if let Some(bucket) = buckets.get_mut(idx) {
                     bucket.push(clue);
@@ -439,7 +439,7 @@ fn clue_kind_index(clue: Clue) -> Option<usize> {
         Clue::Near(..) => Some(1),
         Clue::Directional { .. } => Some(2),
         Clue::Between { .. } => Some(3),
-        Clue::Open { .. } => None,
+        Clue::Open { .. } | Clue::Either { .. } => None,
     }
 }
 
@@ -704,9 +704,24 @@ fn isqrt_u128(n: u128) -> u128 {
     x
 }
 
+/// Exposes the #141 `prune_bal_kind` experimental generator to sibling
+/// research harnesses (test-only).
+pub(crate) fn generate_prune_bal_kind(params: &Params) -> Option<Puzzle> {
+    let spec = VariantSpec {
+        name: "prune_bal_kind",
+        use_shipped_v2: false,
+        pool: PoolMode::WeightedBuckets([2, 2, 2, 1]),
+        prune: PruneOrder::BalanceKindFirst,
+        restarts: 1,
+        select: RestartSelect::Single,
+        orient: true,
+    };
+    generate_experimental(params, spec).map(|(p, _)| p)
+}
+
 /// Computes `floor(log2(n) * 1_000_000)` for `n >= 1` using exact fixed-point
 /// binary squaring. Returns `0` for `n <= 1`.
-fn log2_micro(n: u64) -> u64 {
+pub(crate) fn log2_micro(n: u64) -> u64 {
     if n <= 1 {
         return 0;
     }
@@ -1454,6 +1469,7 @@ mod tests {
             normalized_entropy_milli(ClueCounts {
                 open: 0,
                 vertical: 5,
+                either: 0,
                 near: 5,
                 directional: 5,
                 between: 5,
@@ -1464,6 +1480,7 @@ mod tests {
             normalized_entropy_milli(ClueCounts {
                 open: 2,
                 vertical: 0,
+                either: 0,
                 near: 0,
                 directional: 0,
                 between: 10,
@@ -1474,6 +1491,7 @@ mod tests {
             normalized_entropy_milli(ClueCounts {
                 open: 0,
                 vertical: 4,
+                either: 0,
                 near: 4,
                 directional: 0,
                 between: 0,
@@ -1484,6 +1502,7 @@ mod tests {
             max_kind_share_permille(ClueCounts {
                 open: 0,
                 vertical: 1,
+                either: 0,
                 near: 1,
                 directional: 2,
                 between: 6,

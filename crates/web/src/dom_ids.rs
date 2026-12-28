@@ -71,6 +71,16 @@ pub const STATUS_NEW_PUZZLE: &str = "status-new-puzzle";
 /// Try-again action button inside the lost-puzzle status banner.
 pub const STATUS_TRY_AGAIN: &str = "status-try-again";
 
+/// The one Try-a-path button: starts a path, offers the ways to finish it, and
+/// goes back to it. It never moves, so a second press is always safe.
+pub const TRIAL_START: &str = "trial-start";
+/// Visually-hidden count of the changes on the path, read after the button's name.
+pub const TRIAL_COUNT: &str = "trial-count";
+/// Button that commits surviving Try-a-path moves onto the real board.
+pub const TRIAL_KEEP: &str = "trial-keep";
+/// Button that discards Try-a-path changes and returns to the checkpoint.
+pub const TRIAL_DISCARD: &str = "trial-discard";
+
 /// Live percentage readout beside the settings volume slider.
 pub const VOLUME_VALUE: &str = "volume-value";
 
@@ -96,6 +106,8 @@ pub const SEL_CELL: &str = ".cell";
 pub const SEL_CELL_POPOVER: &str = ".cell .popover";
 /// Selector matching a clue card popover.
 pub const SEL_CLUE_POPOVER: &str = ".clue .popover";
+/// Selector matching the row of filters, Undo and Try-a-path buttons.
+pub const SEL_DOCK_BAR: &str = ".dock-bar";
 /// Selector matching the clue panel container.
 pub const SEL_CLUE_PANEL: &str = ".clue-panel";
 /// Selector matching the horizontally scrollable board wrapper.

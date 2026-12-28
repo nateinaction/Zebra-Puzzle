@@ -35,7 +35,7 @@ const fn clue_arity(clue: Clue) -> usize {
     match clue {
         Clue::Open { .. } => 1,
         Clue::Near(..) | Clue::Vertical(..) | Clue::Directional { .. } => 2,
-        Clue::Between { .. } => 3,
+        Clue::Between { .. } | Clue::Either { .. } => 3,
     }
 }
 
@@ -50,7 +50,12 @@ fn all_tiles_pinned(state: &Candidates, clue: Clue) -> bool {
         Clue::Near(a, b) | Clue::Vertical(a, b) | Clue::Directional { left: a, right: b } => {
             pinned(a) && pinned(b)
         }
-        Clue::Between { middle, a, b } => pinned(middle) && pinned(a) && pinned(b),
+        Clue::Between { middle, a, b }
+        | Clue::Either {
+            tile: middle,
+            first: a,
+            second: b,
+        } => pinned(middle) && pinned(a) && pinned(b),
     }
 }
 
@@ -538,7 +543,7 @@ mod tests {
         use crate::params::recommended_open_cap;
         for (c, p) in [(3u8, 4u8), (4, 5), (5, 5), (5, 6), (6, 6), (6, 8), (8, 8)] {
             for open in [0, recommended_open_cap(c, p)] {
-                let mut counts = [0usize; 4]; // V, N, D, B
+                let mut counts = [0usize; 5]; // V, E, N, D, B
                 let mut ok = 0usize;
                 let mut total_rel = 0usize;
                 let mut v_lt = 0usize;
@@ -558,8 +563,12 @@ mod tests {
                                         v_lt += 1;
                                     }
                                 }
-                                Clue::Near(a, b) => {
+                                Clue::Either { .. } => {
                                     counts[1] += 1;
+                                    total_rel += 1;
+                                }
+                                Clue::Near(a, b) => {
+                                    counts[2] += 1;
                                     total_rel += 1;
                                     if puz.solution().position_of(a) < puz.solution().position_of(b)
                                     {
@@ -567,11 +576,11 @@ mod tests {
                                     }
                                 }
                                 Clue::Directional { .. } => {
-                                    counts[2] += 1;
+                                    counts[3] += 1;
                                     total_rel += 1;
                                 }
                                 Clue::Between { a, b, .. } => {
-                                    counts[3] += 1;
+                                    counts[4] += 1;
                                     total_rel += 1;
                                     if puz.solution().position_of(a) < puz.solution().position_of(b)
                                     {
@@ -592,7 +601,7 @@ mod tests {
                     }
                 };
                 std::println!(
-                    "BAL {c}x{p} open={open:2}: ok={ok:2}/20 rel={total_rel:4} V={:2}%({}) N={:2}%({}) D={:2}%({}) B={:2}%({}) ord(V:{v_lt}/{} N:{n_lt}/{} B:{b_lt}/{}) in {elapsed:?}",
+                    "BAL {c}x{p} open={open:2}: ok={ok:2}/20 rel={total_rel:4} V={:2}%({}) E={:2}%({}) N={:2}%({}) D={:2}%({}) B={:2}%({}) ord(V:{v_lt}/{} N:{n_lt}/{} B:{b_lt}/{}) in {elapsed:?}",
                     pct(counts[0]),
                     counts[0],
                     pct(counts[1]),
@@ -601,9 +610,11 @@ mod tests {
                     counts[2],
                     pct(counts[3]),
                     counts[3],
+                    pct(counts[4]),
+                    counts[4],
                     counts[0],
-                    counts[1],
-                    counts[3],
+                    counts[2],
+                    counts[4],
                 );
             }
         }

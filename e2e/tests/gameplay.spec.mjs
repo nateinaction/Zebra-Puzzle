@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {
   active,
+  allKinds,
   choose,
   closeScreen,
   clueAction,
@@ -737,7 +738,7 @@ test('bottom-row desktop popovers flip above their cell without clipping and pos
 
 test('the row and column marks follow the pointer and the open tile, then go', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/?c=3&p=4&o=1&seed=11');
+  await page.goto('/?c=3&p=4&o=1&seed=1');
   const marked = page.locator('.cell:not([data-glow="0"])');
   await page.locator('#cand-0-0-0').click();
   // The mouse goes to the sheet, but the marks stay on the tile it acts on.
@@ -749,3 +750,257 @@ test('the row and column marks follow the pointer and the open tile, then go', a
   await page.locator('.cell .popover [data-act=hide]').click();
   await page.waitForFunction(() => !document.querySelector('.cell:not([data-glow="0"]), .cand[data-open=true]'));
 });
+
+// Presses Finish path, then the button that ends it.
+async function finishPath(page, how) {
+  await page.locator('#trial-start').click();
+  await page.locator(`#trial-${how}`).click();
+  await page.locator('.clue-dock[data-trial=idle]').waitFor();
+}
+
+test('Try a path lets players test unchecked moves, undo, discard, keep, and never saves drafts', async ({ page }) => {
+  const rows = await loseAndRead(page);
+  await page.evaluate(() => localStorage.clear());
+  await page.goto(`/?${settings}&failure=loss`);
+  await page.waitForSelector('[role=grid]');
+
+  const cell = page.locator('[data-state=open]').first();
+  const cellId = await cell.getAttribute('id');
+  const [, r, c] = cellId.split('-').map(Number);
+  const right = rows[r][c];
+  const openLabels = await cell
+    .locator('button.cand[data-status=candidate]')
+    .evaluateAll((els) => els.map((e) => e.getAttribute('aria-label') ?? ''));
+  const wrong = rows[r].find((name, i) => i !== c && name !== right && openLabels.some((l) => l.startsWith(`${name},`)));
+
+  // Enter Try a path.
+  await page.locator('#trial-start').click();
+  const dock = page.locator('.clue-dock');
+  await page.locator('.clue-dock[data-trial=trying]').waitFor();
+  assert.equal(await page.locator('.board-stage').getAttribute('data-trying'), 'true');
+
+  // Nothing has changed, so a second press just switches it off.
+  await page.locator('#trial-start').click();
+  assert.equal(await dock.getAttribute('data-trial'), 'idle');
+  await page.locator('#trial-start').click();
+
+  // Under Loss on fail, a wrong move inside Try a path is unchecked and marked as tried.
+  await cell.locator(`button[aria-label^="${wrong},"]`).click();
+  await page.locator('#pop-primary').click();
+  assert.equal(await page.locator('.status-lost').count(), 0);
+  assert.equal(await page.locator(`#${cellId}`).getAttribute('data-state'), 'answered');
+  assert.equal(await page.locator(`#${cellId}`).getAttribute('data-trial'), 'true');
+  assert.match(await page.locator('#trial-count').textContent(), /1 change/);
+  assert.ok(await page.locator('.cand[data-trial-out=true]').count() > 0);
+
+  // Finishing asks Discard or Keep; the same button, Escape, or playing on goes back.
+  await page.locator('#trial-start').click();
+  assert.equal(await dock.getAttribute('data-trial'), 'deciding');
+  assert.equal(await page.locator('#trial-start').getAttribute('aria-expanded'), 'true');
+  await page.locator('#trial-start').click();
+  assert.equal(await dock.getAttribute('data-trial'), 'trying');
+  await page.locator('#trial-start').click();
+  await page.keyboard.press('Escape');
+  assert.equal(await dock.getAttribute('data-trial'), 'trying');
+  await page.locator('#trial-start').click();
+  await page.locator('.board-indices').click();
+  assert.equal(await dock.getAttribute('data-trial'), 'trying');
+
+  // Reloading mid-trial never persists unconfirmed moves.
+  await page.reload();
+  await page.waitForSelector('[role=grid]');
+  assert.equal(await page.locator(`#${cellId}`).getAttribute('data-state'), 'open');
+  assert.equal(await dock.getAttribute('data-trial'), 'idle');
+
+  // Enter Try a path, make a wrong move, undo inside Try, re-apply + cross out a clue, then Discard.
+  await page.locator('#trial-start').click();
+  await cell.locator(`button[aria-label^="${wrong},"]`).click();
+  await page.locator('#pop-primary').click();
+  assert.equal(await page.locator(`#${cellId}`).getAttribute('data-trial'), 'true');
+  await page.locator('.dock-undo').click();
+  assert.equal(await page.locator(`#${cellId}`).getAttribute('data-state'), 'open');
+  assert.equal(await dock.getAttribute('data-trial'), 'trying');
+
+  await cell.locator(`button[aria-label^="${wrong},"]`).click();
+  await page.locator('#pop-primary').click();
+  await page.locator('.clue[data-cur] .clue-btn').first().click();
+  await page.locator('#clue-pop-primary').click();
+  assert.equal(await page.locator('.clue[data-used=true]').count(), 1);
+  await finishPath(page, 'discard');
+  assert.equal(await page.locator(`#${cellId}`).getAttribute('data-state'), 'open');
+  assert.equal(await page.locator('.clue[data-used=true]').count(), 0);
+
+  // Try a valid move and Keep it: commits to the real board and survives reload.
+  await page.locator('#trial-start').click();
+  // Hiding all but one candidate in an open cell auto-selects the last candidate in Try mode.
+  const cands = await page
+    .locator(`#${cellId} button.cand[data-status=candidate]`)
+    .evaluateAll((els) => els.map((e) => e.id));
+  for (const cid of cands.slice(0, -1)) {
+    await page.locator(`#${cid}`).click();
+    await page.locator('.cell .popover [data-act=hide]').click();
+  }
+  assert.equal(await page.locator(`#${cellId}`).getAttribute('data-state'), 'answered');
+  assert.equal(await page.locator(`#${cellId}`).getAttribute('data-trial'), 'true');
+  // Undoing that last hide reverts both the hide and its auto-selected tile.
+  await page.locator('.dock-undo').click();
+  assert.equal(await page.locator(`#${cellId}`).getAttribute('data-state'), 'open');
+  // That was the only change, but the other hides are still there to discard.
+  await finishPath(page, 'discard');
+
+  await page.locator('#trial-start').click();
+  await cell.locator(`button[aria-label^="${right},"]`).click();
+  await page.locator('#pop-primary').click();
+  await finishPath(page, 'keep');
+  assert.equal(await page.locator(`#${cellId}`).getAttribute('data-state'), 'answered');
+  assert.equal(await page.locator(`#${cellId}`).getAttribute('data-trial'), 'false');
+
+  await page.reload();
+  await page.waitForSelector('[role=grid]');
+  assert.equal(await page.locator(`#${cellId}`).getAttribute('data-state'), 'answered');
+});
+
+test('a clue crossed out on a path stays in the list until the path is kept', async ({ page }) => {
+  await page.goto(`/?${allKinds}`);
+  await page.waitForSelector('.clue[data-cur]');
+  const used = page.locator('.clue[data-used=true]');
+  const crossOut = async () => {
+    await page.locator('.clue[data-cur] .clue-btn').first().click();
+    await page.locator('#clue-pop-primary').click();
+  };
+  await page.locator('#trial-start').click();
+  await crossOut();
+  assert.equal(await used.getAttribute('data-trial'), 'true');
+  assert.equal(await used.isVisible(), true);
+  // Screen-reader text distinguishes a trial cross-out from a committed one,
+  // and no "0" board-change badge is shown for clue-only edits.
+  assert.match(await used.locator('.visually-hidden').textContent(), /while trying/);
+  assert.equal(await page.locator('#trial-start .trial-badge').count(), 0);
+  // Uncrossing the clue returns to zero net changes, so one press exits Try mode.
+  await used.locator('.clue-btn').click();
+  await page.locator('#clue-pop-primary').click();
+  await page.locator('#trial-start').click();
+  await page.locator('.clue-dock[data-trial=idle]').waitFor();
+
+  await page.locator('#trial-start').click();
+  await crossOut();
+  await finishPath(page, 'discard');
+  assert.equal(await used.count(), 0);
+
+  // Crossing out a clue is enough of a change to keep, and outlives a reload.
+  await page.locator('#trial-start').click();
+  await crossOut();
+  await finishPath(page, 'keep');
+  await used.waitFor({ state: 'hidden' });
+  assert.equal(await used.getAttribute('data-trial'), 'false');
+  await page.reload();
+  await page.waitForSelector('.clue[data-cur]');
+  assert.equal(await used.count(), 1);
+});
+
+test('Try a path closes popovers on locked tiles, reverts clue marks on failed Keep, and keeps focus', async ({ page }) => {
+  const rows = await loseAndRead(page);
+  await page.evaluate(() => localStorage.clear());
+  await page.goto(`/?${settings}&failure=warning`);
+  await page.waitForSelector('[role=grid]');
+
+  // Commit one right answer before entering Try a path.
+  const firstOpen = page.locator('[data-state=open]').first();
+  const lockedId = await firstOpen.getAttribute('id');
+  const [, lr, lc] = lockedId.split('-').map(Number);
+  await firstOpen.locator(`button[aria-label^="${rows[lr][lc]},"]`).click();
+  await page.locator('#pop-primary').click();
+  await page.locator(`#${lockedId}[data-state=answered]`).waitFor();
+
+  // Start Try a path: committed cell is labelled locked and closes any open popover when clicked.
+  await page.locator('#trial-start').click();
+  await page.locator('.clue-dock[data-trial=trying]').waitFor();
+  assert.equal(await page.locator(`#${lockedId}`).getAttribute('aria-disabled'), 'true');
+  assert.match(await page.locator(`#${lockedId}`).getAttribute('aria-label'), /locked while trying/);
+
+  const secondOpen = page.locator('[data-state=open]').first();
+  const secondId = await secondOpen.getAttribute('id');
+  const [, sr, sc] = secondId.split('-').map(Number);
+  const openLabels = await secondOpen
+    .locator('button.cand[data-status=candidate]')
+    .evaluateAll((els) => els.map((e) => e.getAttribute('aria-label') ?? ''));
+  const wrong = rows[sr].find(
+    (name, i) => i !== sc && name !== rows[sr][sc] && openLabels.some((l) => l.startsWith(`${name},`)),
+  );
+  await secondOpen.locator(`button[aria-label^="${wrong},"]`).click();
+  await page.locator('.cell .popover').waitFor();
+  await page.locator(`#${lockedId}`).click({ position: { x: 3, y: 3 }, force: true });
+  assert.equal(await page.locator('.cell .popover').count(), 0, 'clicking a locked cell closes the open popover');
+
+  // Make a wrong move and cross out a clue; Keep hits Warning and must revert the clue cross-out.
+  await secondOpen.locator(`button[aria-label^="${wrong},"]`).click();
+  await page.locator('#pop-primary').click();
+  // Ruled-out tiles from the trial placement carry a distinct accessible label.
+  const trialOutLabel = await page.locator('.cand[data-trial-out=true]').first().getAttribute('aria-label');
+  assert.match(trialOutLabel, /ruled out while trying/);
+  await page.locator('.clue[data-cur] .clue-btn').first().click();
+  await page.locator('#clue-pop-primary').click();
+  assert.equal(await page.locator('.clue[data-used=true]').count(), 1);
+  await finishPath(page, 'keep');
+  await page.locator('.toast.warn').waitFor();
+  assert.equal(await page.locator('.clue[data-used=true]').count(), 0, 'failed Keep reverts tentative clue marks');
+
+  // Under Loss on fail, Keep ending the puzzle moves focus to Try again.
+  await page.evaluate(() => localStorage.clear());
+  await page.goto(`/?${settings}&failure=loss`);
+  await page.waitForSelector('[role=grid]');
+  const cell = page.locator('[data-state=open]').first();
+  const cid = await cell.getAttribute('id');
+  const [, r, c] = cid.split('-').map(Number);
+  const bad = rows[r].find((name, i) => i !== c && name !== rows[r][c]);
+  await page.locator('#trial-start').click();
+  await cell.locator(`button[aria-label^="${bad},"]`).click();
+  await page.locator('#pop-primary').click();
+  await finishPath(page, 'keep');
+  await page.locator('.status-lost').waitFor();
+  await page.waitForFunction(() => document.activeElement?.id === 'status-try-again');
+});
+
+// Pressing where Try was must never discard a path, whatever the layout and the
+// number of filters, and the clues must not move while deciding.
+const layouts = {
+  phone: { width: 390, height: 844 },
+  'small phone': { width: 360, height: 640 },
+  'phone on its side': { width: 844, height: 390 },
+  tablet: { width: 768, height: 1024 },
+  desktop: { width: 1280, height: 800 },
+};
+for (const [name, viewport] of Object.entries(layouts)) {
+  for (const query of [allKinds, settings]) {
+    test(`the Try a path button keeps its place on a ${name} (${query})`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await page.goto(`/?${query}`);
+      await page.waitForSelector('.clue[data-cur]');
+      const button = page.locator('#trial-start');
+      const { x, y, width, height } = await button.boundingBox();
+      const under = () => page.evaluate(
+        ([px, py]) => document.elementFromPoint(px, py)?.closest('button')?.id,
+        [x + width / 2, y + height / 2],
+      );
+      const clues = async () => {
+        const box = await page.locator('.clue-panel').boundingBox();
+        return [Math.round(box.y), Math.round(box.height)];
+      };
+      await button.click();
+      assert.equal(await under(), 'trial-start');
+      await page.locator('.clue[data-cur] .clue-btn').first().click();
+      await page.locator('#clue-pop-primary').click();
+      await page.locator('.clue[data-trial=true]').waitFor();
+      const before = await clues();
+      await button.click();
+      await page.locator('.clue-dock[data-trial=deciding]').waitFor();
+      assert.equal(await under(), 'trial-start');
+      assert.deepEqual(await clues(), before);
+      const small = await page.locator('.dock-bar .trial-choice button:visible, #trial-start').evaluateAll(
+        (els) => els.map((e) => e.getBoundingClientRect())
+          .filter((r) => r.width < 43.5 || r.height < 43.5).length,
+      );
+      assert.equal(small, 0, 'every choice is a full touch target');
+    });
+  }
+}

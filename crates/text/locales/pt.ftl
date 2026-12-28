@@ -24,6 +24,7 @@ clue-near = { $a } está ao lado { $b_of }.
 clue-directional = { $a } está em algum lugar à esquerda { $b_of }.
 clue-directional-turned = { $a } está em algum lugar acima { $b_of }.
 clue-vertical = { $a } está na mesma posição que { $b }.
+clue-either = { $a } está na mesma posição que { $b } ou { $c }.
 clue-between = { $a } está exatamente entre { $b } e { $c }.
 clue-open = { $a } está na posição { $position }.
 
@@ -115,6 +116,7 @@ clue-kind-near = Ao lado de
 clue-kind-directional = À esquerda de
 clue-kind-directional-turned = Acima de
 clue-kind-vertical = Mesma posição
+clue-kind-either = Uma ou outra
 clue-kind-between = Entre
 clue-kind-open = Pista aberta
 clue-view-label = Exibição das pistas
@@ -146,6 +148,7 @@ dock-none-match = Nenhuma pista corresponde a estes filtros. Ative um filtro de 
 dock-all-hidden = Todas as pistas estão ocultas. Ative «Pistas ocultas» para vê-las.
 clue-explain = Que tipo de pista é esta?
 clue-used = oculta
+clue-trial-used = oculta no teste
 
 setup-heading = Novo quebra-cabeça
 setup-size = Tamanho do tabuleiro
@@ -286,6 +289,8 @@ teach-directional-text-turned = Uma peça está em algum lugar acima da outra, n
 teach-vertical-title = Mesma posição
 teach-vertical-text = Duas peças de categorias diferentes estão na mesma posição, uma acima da outra.
 teach-vertical-text-turned = Duas peças de categorias diferentes estão na mesma posição, lado a lado.
+teach-either-title = Uma ou outra
+teach-either-text = Uma peça está na mesma posição que uma de duas peças de outra categoria.
 teach-between-title = Entre
 teach-between-text = Uma peça está exatamente entre duas outras, a uma posição de cada uma. As duas das pontas podem estar em qualquer ordem.
 teach-open-title = Pista aberta
@@ -358,3 +363,29 @@ stats-results-help = Também mostra sua taxa de vitórias, e as jogadas erradas 
 stats-wrong-toggle = Contar jogadas erradas
 stats-wrong-help = Também conta suas vitórias sem erros, sem nenhuma jogada errada.
 stats-choose = Você escolhe o que é contado nas Configurações. Os tempos só são guardados enquanto o cronômetro está ligado.
+
+trial-start = Testar um caminho
+trial-short = Testar
+trial-finish = Encerrar caminho
+trial-finish-short = Fim
+trial-resume = Voltar ao caminho
+trial-active = Testando um caminho
+trial-moves =
+    { $count ->
+        [one] { $count } alteração
+       *[other] { $count } alterações
+    }
+trial-keep = Manter
+trial-discard = Descartar
+trial-explain = Explicar como testar um caminho
+announce-trial-started = Testando um caminho. As jogadas não são verificadas até você mantê-las.
+announce-trial-discarded = Caminho testado descartado.
+announce-trial-kept = Caminho testado mantido.
+cell-trial-answered = { $family }, posição { $position }: { $tile }, teste.
+cell-trial-locked = { $family }, posição { $position }: { $tile }, bloqueado no teste.
+candidate-trial-hidden = { $tile }, oculto no teste
+candidate-trial-locked = { $tile }, oculto antes do teste
+candidate-trial-ruled-out = { $tile }, descartado no teste
+teach-trial-title = Testar um caminho
+teach-trial-text = Teste uma ideia no tabuleiro sem conferir com a solução. Descartar volta ao ponto inicial; manter aplica suas alterações como jogadas reais.
+teach-trial-example = Útil quando uma pista «Uma ou outra» deixa dois ramos: teste um ramo, siga as pistas e descarte se chegar a um beco sem saída.

@@ -12,7 +12,14 @@ use std::collections::BTreeMap;
 
 const CSS: &str = include_str!("../style.css");
 
-const CLUE_KINDS: [&str; 5] = ["near", "directional", "vertical", "between", "open"];
+const CLUE_KINDS: [&str; 6] = [
+    "near",
+    "directional",
+    "vertical",
+    "either",
+    "between",
+    "open",
+];
 const SHAPE_COLORS: [&str; 6] = ["red", "blue", "green", "orange", "purple", "yellow"];
 const BAND_CELL_MIX: &str = "color-mix(in srgb, var(--cellbg) 82%, var(--acc))";
 const BAND_CAND_MIX: &str = "color-mix(in srgb, var(--box) 90%, var(--acc))";
@@ -149,6 +156,9 @@ fn check(name: &str, theme: &BTreeMap<String, Rgb>) {
         ("good", "ok"),
         ("bg", "acc"),
         ("bg", "undone"),
+        // The Discard button, and text on what belongs to a tried path.
+        ("bg", "muted"),
+        ("fg", "tint-path"),
         ("acc", "cell"),
         ("acc", "panel"),
     ];
@@ -193,6 +203,7 @@ fn check(name: &str, theme: &BTreeMap<String, Rgb>) {
         ("undone", "ok"),
         ("undone", "panel"),
         ("undone", "cellbg"),
+        ("undone", "tint-path"),
         ("fg", "bg"),
         ("fg", "cell"),
         ("fg", "box"),

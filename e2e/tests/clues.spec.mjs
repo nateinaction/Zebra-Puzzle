@@ -179,10 +179,10 @@ phoneTest('the clue dock pages through the clues, and filters them by kind', asy
   await page.goto(`/?${allKinds}`);
   await page.waitForSelector('.clue[data-cur]');
   const chips = await page.locator('.dock-filters button .dock-chip-label').allTextContents();
-  assert.deepEqual(chips, ['Next to', 'Above', 'Same position', 'Between', 'Hidden clues']);
+  assert.deepEqual(chips, ['Next to', 'Above', 'Same position', 'Either', 'Between', 'Hidden clues']);
   const counts = await page.locator('.dock-filters button .dock-count').allTextContents();
-  assert.equal(counts.length, 5);
-  assert.equal(counts[4], '0');
+  assert.equal(counts.length, 6);
+  assert.equal(counts[5], '0');
   assert.equal(await page.getByRole('group', { name: 'Filters' }).count(), 1);
   assert.equal(await page.getByRole('button', { name: 'Hidden clues' }).getAttribute('aria-pressed'), 'false');
   // There is no way to fold the clues away.
@@ -210,12 +210,12 @@ phoneTest('the clue dock pages through the clues, and filters them by kind', asy
   assert.equal(await between.getAttribute('aria-pressed'), 'false');
   await page.waitForFunction(() => document.querySelectorAll('.clue[data-kind=between][data-cur]').length === 0);
   // With every kind off the clue area says so.
-  for (const name of ['Next to', 'Above', 'Same position']) await page.getByRole('button', { name, exact: true }).click();
+  for (const name of ['Next to', 'Above', 'Same position', 'Either']) await page.getByRole('button', { name, exact: true }).click();
   await page.waitForFunction(() => document.querySelector('.dock-note')?.textContent.startsWith('No clues match'));
   await page.waitForFunction(() => document.querySelectorAll('.clue[data-cur]').length === 0);
   await between.click();
   await page.waitForFunction(() => !document.querySelector('.dock-note').textContent);
-  for (const name of ['Next to', 'Above', 'Same position']) await page.getByRole('button', { name, exact: true }).click();
+  for (const name of ['Next to', 'Above', 'Same position', 'Either']) await page.getByRole('button', { name, exact: true }).click();
   await arrow('Next clues').waitFor();
   // At the last page the next arrow goes, and focus moves to the other one.
   for (let i = 0; i < total && (await arrow('Next clues').count()); i += 1) {
@@ -308,7 +308,7 @@ phoneTest('every button in the clue dock is a touch-sized target with square cor
       return { name: e.textContent.trim(), w: r.width, h: r.height, radius: getComputedStyle(e).borderTopLeftRadius };
     }),
   );
-  assert.ok(buttons.length >= 7);
+  assert.ok(buttons.length >= 8);
   // Undo shares a line with the last filters instead of taking one of its own.
   const line = async (name) => (await page.getByRole('button', { name }).boundingBox()).y;
   assert.equal(await line('Undo the last move'), await line('Hidden clues'));
@@ -375,6 +375,7 @@ phoneTest('page indicator, filter counts, Show all, and clearing highlights work
     near: 'Next to',
     directional: 'Above',
     vertical: 'Same position',
+    either: 'Either',
     between: 'Between',
   };
   const kindButton = page.getByRole('button', { name: kindNames[firstKind], exact: true });
@@ -396,7 +397,7 @@ phoneTest('page indicator, filter counts, Show all, and clearing highlights work
   );
 
   // Turning off every kind filter shows a one-click Show all button in the clue panel.
-  for (const name of ['Next to', 'Above', 'Same position', 'Between']) {
+  for (const name of ['Next to', 'Above', 'Same position', 'Either', 'Between']) {
     await page.getByRole('button', { name, exact: true }).click();
   }
   const showAll = page.locator('.clue-panel #dock-show-all');
@@ -454,6 +455,7 @@ phoneTest('warnings leave clue filters and pages alone, and undo reveals filtere
     near: 'Next to',
     directional: 'Above',
     vertical: 'Same position',
+    either: 'Either',
     between: 'Between',
   };
   // Hide a clue, turn off a kind filter, and turn to page 2; a warning must not touch any of them.

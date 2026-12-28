@@ -19,6 +19,7 @@ clue-near =
 clue-directional = { $a } где-то слева от { $b_of }.
 clue-directional-turned = { $a } где-то выше { $b_of }.
 clue-vertical = { $a } в той же позиции, что и { $b }.
+clue-either = { $a } в той же позиции, что и { $b } или { $c }.
 clue-between = { $a } точно между { $b_ins } и { $c_ins }.
 clue-open = { $a } в позиции { $position }.
 
@@ -111,6 +112,7 @@ clue-kind-near = Рядом с
 clue-kind-directional = Слева от
 clue-kind-directional-turned = Выше
 clue-kind-vertical = Та же позиция
+clue-kind-either = Одно из двух
 clue-kind-between = Между
 clue-kind-open = Открытая подсказка
 clue-view-label = Вид подсказок
@@ -143,6 +145,7 @@ dock-none-match = Ни одна подсказка не подходит под 
 dock-all-hidden = Все подсказки скрыты. Включите «Скрытые», чтобы увидеть их.
 clue-explain = Что это за подсказка?
 clue-used = скрыто
+clue-trial-used = скрыто в пробе
 
 setup-heading = Новая головоломка
 setup-size = Размер поля
@@ -288,6 +291,8 @@ teach-directional-text-turned = Одна фишка находится где-т
 teach-vertical-title = Та же позиция
 teach-vertical-text = Две фишки из разных категорий стоят на одной позиции, одна над другой.
 teach-vertical-text-turned = Две фишки из разных категорий стоят на одной позиции, рядом друг с другом.
+teach-either-title = Одно из двух
+teach-either-text = Одна фишка стоит на той же позиции, что и одна из двух фишек другой категории.
 teach-between-title = Между
 teach-between-text = Одна фишка стоит ровно между двумя другими, на расстоянии одной позиции от каждой. Две крайние могут стоять в любом порядке.
 teach-open-title = Открытая подсказка
@@ -360,3 +365,30 @@ stats-results-help = Показывает и долю побед, а также 
 stats-wrong-toggle = Считать неверные ходы
 stats-wrong-help = Считает и победы без ошибок, то есть без единого неверного хода.
 stats-choose = Что считать, вы выбираете в настройках. Время сохраняется, только пока таймер включён.
+
+trial-start = Проверить путь
+trial-short = Проба
+trial-finish = Завершить путь
+trial-finish-short = Итог
+trial-resume = Вернуться к пути
+trial-active = Проверка пути
+trial-moves =
+    { $count ->
+        [one] { $count } изменение
+        [few] { $count } изменения
+       *[other] { $count } изменений
+    }
+trial-keep = Применить
+trial-discard = Сбросить
+trial-explain = Объяснить проверку пути
+announce-trial-started = Проверка пути. Ходы не проверяются, пока вы их не примените.
+announce-trial-discarded = Пробный путь сброшен.
+announce-trial-kept = Пробный путь применён.
+cell-trial-answered = { $family }, позиция { $position }: { $tile }, проба.
+cell-trial-locked = { $family }, позиция { $position }: { $tile }, зафиксировано в пробе.
+candidate-trial-hidden = { $tile }, скрыто в пробе
+candidate-trial-locked = { $tile }, скрыто до пробы
+candidate-trial-ruled-out = { $tile }, исключено в пробе
+teach-trial-title = Проверить путь
+teach-trial-text = Испытайте догадку на поле без сверки с решением. Сброс вернёт поле к началу пробы; применить выполнит изменения как обычные ходы.
+teach-trial-example = Удобно, когда подсказка «Одно из двух» оставляет две ветки: проверьте одну ветку, пройдите по подсказкам и сбросьте, если зайдёте в тупик.

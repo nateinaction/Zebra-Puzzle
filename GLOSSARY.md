@@ -37,7 +37,7 @@ A tile that is still possible for a cell, because the player hasn't hidden it or
 _Avoid_: Option, possibility
 
 **Clue**:
-A rule shown to the player that limits where tiles can go: near, directional, between, vertical, or open.
+A rule shown to the player that limits where tiles can go: near, directional, vertical, either, between, or open.
 _Avoid_: Hint, rule
 
 **Near clue**:
@@ -49,11 +49,14 @@ A clue saying one tile is somewhere to the left of another, at any distance.
 **Vertical clue**:
 A clue saying two tiles of different categories are in the same position.
 
+**Either clue**:
+A clue saying one tile is in the same position as either of two distinct tiles from another category.
+
 **Between clue**:
 A clue saying one tile is exactly one position from each of two others, in either order.
 
 **Deduction rule set**:
-The fixed rules by which a player (or the generator's solver) narrows candidates from the clues, with no guessing or look-ahead. A puzzle is solvable when these rules alone determine every cell.
+The fixed rules by which a player (or the generator's solver) narrows candidates from the clues: local constraint propagation plus 1-ply `Either` branch refutation (up to 6 sweeps), with no guessing or arbitrary backtracking. A puzzle is solvable when these rules alone determine every cell.
 _Avoid_: Solver, strategy
 
 **Open clue**:
@@ -110,3 +113,6 @@ Sums over finished puzzles, for all of them and for each board size and failure 
 
 **Zen mode**:
 The default way of playing: no timer and no score, only a win or a loss, with running totals of each.
+
+**Try a path**:
+A temporary scratchpad checkpoint where the player can test tentative choices and hides on the board without checking against the solution, then either discard them back to the checkpoint or keep them as real moves.

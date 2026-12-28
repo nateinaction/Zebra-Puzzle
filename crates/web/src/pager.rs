@@ -308,4 +308,20 @@ mod tests {
         assert!(with_hidden.passes(Kind::Near, true));
         assert!(with_hidden.shows_hidden());
     }
+
+    #[test]
+    fn either_clues_filter_toggle_and_reveal_like_other_listed_kinds() {
+        let off = Pager::default().toggled_kind(Kind::Either);
+        assert!(!off.shows_kind(Kind::Either));
+        assert!(!off.passes(Kind::Either, false));
+        assert!(off.passes(Kind::Vertical, false));
+
+        let revealed = off.allowing(Kind::Either, false);
+        assert!(revealed.shows_kind(Kind::Either));
+        assert!(revealed.passes(Kind::Either, false));
+        assert!(!revealed.shows_hidden());
+
+        let all = off.show_all(false);
+        assert!(all.passes(Kind::Either, false));
+    }
 }

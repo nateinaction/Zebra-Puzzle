@@ -1,7 +1,6 @@
-//! Deduction rule set v1.
+//! Deduction rule set (shipped with `GENERATOR_VERSION = 3`).
 //!
-//! Three rules, repeated until nothing changes, so the order of the clues
-//! never matters:
+//! Three local constraint-propagation rules repeat to a fixed point:
 //!
 //! 1. **Clue consistency:** a tile keeps a position only if the clue can
 //!    still be satisfied with it, given where the clue's other tiles may be.
@@ -10,7 +9,15 @@
 //! 3. **Hidden single:** a position only one tile of a category can take
 //!    belongs to that tile.
 //!
-//! There is no guessing and no look-ahead.
+//! When local propagation stalls without solving or contradicting, one
+//! bounded branching rule applies:
+//!
+//! 4. **1-ply `Either` branch refutation:** for each live `Either` clue, test
+//!    each of its two branches under at most `EITHER_SHAVE_MAX_SWEEPS` (6)
+//!    sweeps of local propagation; if one branch hits a contradiction, commit
+//!    the other branch and resume local propagation.
+//!
+//! There is no guessing and no recursive backtracking.
 
 use crate::clue::Clue;
 use crate::grid::{Board, Grid, Tile, MAX_POSITIONS};
@@ -29,6 +36,33 @@ const _: () = {
 #[inline]
 fn pos_bit(position: u8) -> u16 {
     1u16.checked_shl(u32::from(position)).unwrap_or(0)
+}
+
+/// Positions that leave at least one *different* position available in `m`.
+#[inline]
+pub(crate) const fn other_pos(m: u16) -> u16 {
+    if m == 0 {
+        0
+    } else if m.is_power_of_two() {
+        !m
+    } else {
+        u16::MAX
+    }
+}
+
+/// True when both branches of a [`Clue::Either`] still have at least one valid
+/// tuple under `state`, so neither branch is already ruled out.
+#[inline]
+pub(crate) fn both_branches_live(
+    state: &Candidates,
+    tile: Tile,
+    first: Tile,
+    second: Tile,
+) -> bool {
+    let (ma, mb, mc) = (state.mask(tile), state.mask(first), state.mask(second));
+    let branch_first = (ma & mb) & other_pos(mc);
+    let branch_second = (ma & mc) & other_pos(mb);
+    branch_first != 0 && branch_second != 0
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -68,6 +102,20 @@ impl Candidates {
         Self { board, masks }
     }
 
+    /// Copies `other`'s masks into `self`, reusing heap storage when both
+    /// have the same board size.
+    pub(crate) fn copy_from(&mut self, other: &Self) {
+        self.board = other.board;
+        match (&mut self.masks, &other.masks) {
+            (MaskStore::Small(dst), MaskStore::Small(src)) => *dst = *src,
+            (MaskStore::Large(dst), MaskStore::Large(src)) => {
+                dst.clear();
+                dst.extend_from_slice(src);
+            }
+            _ => self.masks = other.masks.clone(),
+        }
+    }
+
     /// The positions a tile may still take, one bit each (bit 0 is the first
     /// position). A tile not on the board has none.
     #[must_use]
@@ -91,18 +139,37 @@ impl Candidates {
         }
     }
 
-    /// True when some tile has no position left, so the clues contradict
-    /// each other.
+    /// True when some tile has no position left, or some position in a
+    /// category has no tile left, so the clues contradict each other.
     #[must_use]
     pub fn is_contradiction(&self) -> bool {
         let cats = usize::from(self.board.categories());
         let pos = usize::from(self.board.positions());
+        let all = self.board.all_positions();
         match &self.masks {
-            MaskStore::Small(rows) => rows
-                .iter()
-                .take(cats)
-                .any(|row| row.iter().take(pos).any(|&m| m == 0)),
-            MaskStore::Large(flat) => flat.contains(&0),
+            MaskStore::Small(rows) => {
+                let all_u8 = u8::try_from(all & 0xff).unwrap_or(0);
+                rows.iter().take(cats).any(|row| {
+                    let mut seen = 0u8;
+                    for &m in row.iter().take(pos) {
+                        if m == 0 {
+                            return true;
+                        }
+                        seen |= m;
+                    }
+                    seen != all_u8
+                })
+            }
+            MaskStore::Large(flat) => flat.chunks_exact(pos).take(cats).any(|row| {
+                let mut seen = 0u16;
+                for &m in row {
+                    if m == 0 {
+                        return true;
+                    }
+                    seen |= m;
+                }
+                seen != all
+            }),
         }
     }
 
@@ -381,6 +448,12 @@ impl DeduceSink for DeduceStats {
     }
 }
 
+/// Maximum GAC sweeps allowed when testing one branch of a [`Clue::Either`]
+/// for contradiction (1-ply Either-guided refutation, issue #163).
+const EITHER_SHAVE_MAX_SWEEPS: u32 = 6;
+/// Hard bound on Either-refutation rounds per deduction call.
+const MAX_SHAVE_ROUNDS: usize = 64;
+
 /// Applies the rules to a fresh board until nothing changes.
 #[must_use]
 pub fn deduce(board: Board, clues: &[Clue]) -> Candidates {
@@ -399,6 +472,7 @@ pub fn deduce_with_stats(board: Board, clues: &[Clue]) -> (Candidates, DeduceSta
 pub fn narrow(mut state: Candidates, clues: &[Clue]) -> Candidates {
     let full = TileMask::full(state.board);
     narrow_dirty_in_place(&mut state, clues, &full, true, &mut NoStats);
+    shave_either_in_place(&mut state, clues, &mut NoStats);
     state
 }
 
@@ -409,6 +483,7 @@ pub fn narrow_with_stats(mut state: Candidates, clues: &[Clue]) -> (Candidates, 
     let mut metrics = DeduceStats::default();
     let full = TileMask::full(state.board);
     narrow_dirty_in_place(&mut state, clues, &full, true, &mut metrics);
+    shave_either_in_place(&mut state, clues, &mut metrics);
     (state, metrics)
 }
 
@@ -421,7 +496,157 @@ pub(crate) fn deduce_with_sink<S: DeduceSink>(
     let mut state = Candidates::new(board);
     let full = TileMask::full(board);
     narrow_dirty_in_place(&mut state, clues, &full, true, sink);
+    shave_either_in_place(&mut state, clues, sink);
     state
+}
+
+struct RefuteScratch {
+    prev_dirty: TileMask,
+    active_dirty: TileMask,
+    sweep_dirty: TileMask,
+    singles_seed: TileMask,
+    singles_out: TileMask,
+}
+
+impl RefuteScratch {
+    fn new(board: Board) -> Self {
+        Self {
+            prev_dirty: TileMask::empty(board),
+            active_dirty: TileMask::empty(board),
+            sweep_dirty: TileMask::empty(board),
+            singles_seed: TileMask::empty(board),
+            singles_out: TileMask::empty(board),
+        }
+    }
+}
+
+/// Runs at most `max_sweeps` of local GAC from `initial_dirty` and returns
+/// `true` iff `state` reaches a contradiction within that bound.
+fn gac_bounded_refutes(
+    state: &mut Candidates,
+    clues: &[Clue],
+    initial_dirty: DirtyTiles,
+    max_sweeps: u32,
+    scratch: &mut RefuteScratch,
+) -> bool {
+    if state.is_contradiction() {
+        return true;
+    }
+    scratch.prev_dirty.clear();
+    scratch.prev_dirty.insert_many(initial_dirty);
+    if scratch.prev_dirty.is_empty() {
+        return false;
+    }
+    scratch.singles_seed.copy_from(&scratch.prev_dirty);
+
+    for _ in 0..max_sweeps {
+        scratch.sweep_dirty.clear();
+        scratch.active_dirty.copy_from(&scratch.prev_dirty);
+        for &clue in clues {
+            if matches!(clue, Clue::Open { .. }) {
+                continue;
+            }
+            if !scratch.active_dirty.is_full() && !scratch.active_dirty.intersects_clue(clue) {
+                continue;
+            }
+            let bits = filter_clue_dirty(state, clue);
+            if !bits.is_empty() {
+                scratch.sweep_dirty.insert_many(bits);
+                scratch.active_dirty.insert_many(bits);
+            }
+        }
+        scratch.singles_seed.or_assign(&scratch.sweep_dirty);
+        scratch.singles_out.clear();
+        apply_singles_fixed_point(state, &scratch.singles_seed, &mut scratch.singles_out);
+        scratch.singles_seed.clear();
+        if state.is_contradiction() {
+            return true;
+        }
+        scratch.prev_dirty.copy_from(&scratch.sweep_dirty);
+        scratch.prev_dirty.or_assign(&scratch.singles_out);
+        if scratch.prev_dirty.is_empty() {
+            return false;
+        }
+    }
+    state.is_contradiction()
+}
+
+/// 1-ply refutation over live [`Clue::Either`] branches: when local GAC stalls
+/// without solving or contradicting, tests each live branch (`tile == first`
+/// and `tile == second`) under bounded local GAC (`EITHER_SHAVE_MAX_SWEEPS`).
+/// If one branch hits a contradiction, commits the opposite branch and resumes
+/// local GAC. Never recurses and never guesses.
+pub(crate) fn shave_either_in_place<S: DeduceSink>(
+    state: &mut Candidates,
+    clues: &[Clue],
+    sink: &mut S,
+) {
+    if state.is_solved()
+        || state.is_contradiction()
+        || !clues.iter().any(|c| matches!(c, Clue::Either { .. }))
+    {
+        return;
+    }
+    let mut trial = state.clone();
+    let mut scratch = RefuteScratch::new(state.board);
+    for _ in 0..MAX_SHAVE_ROUNDS {
+        if state.is_solved() || state.is_contradiction() {
+            break;
+        }
+        let mut progress = false;
+        for &clue in clues {
+            let Clue::Either {
+                tile,
+                first,
+                second,
+            } = clue
+            else {
+                continue;
+            };
+            if !both_branches_live(state, tile, first, second) {
+                continue;
+            }
+
+            trial.copy_from(state);
+            let d1 = filter_clue_dirty(&mut trial, Clue::Vertical(tile, first));
+            if gac_bounded_refutes(&mut trial, clues, d1, EITHER_SHAVE_MAX_SWEEPS, &mut scratch) {
+                let committed = filter_clue_dirty(state, Clue::Vertical(tile, second));
+                if !committed.is_empty() {
+                    propagate_after_shave(state, clues, committed, sink);
+                    progress = true;
+                    break;
+                }
+            }
+
+            trial.copy_from(state);
+            let d2 = filter_clue_dirty(&mut trial, Clue::Vertical(tile, second));
+            if gac_bounded_refutes(&mut trial, clues, d2, EITHER_SHAVE_MAX_SWEEPS, &mut scratch) {
+                let committed = filter_clue_dirty(state, Clue::Vertical(tile, first));
+                if !committed.is_empty() {
+                    propagate_after_shave(state, clues, committed, sink);
+                    progress = true;
+                    break;
+                }
+            }
+        }
+        if !progress {
+            break;
+        }
+    }
+}
+
+fn propagate_after_shave<S: DeduceSink>(
+    state: &mut Candidates,
+    clues: &[Clue],
+    committed: DirtyTiles,
+    sink: &mut S,
+) {
+    if S::TRACK_DETAILS {
+        let full = TileMask::full(state.board);
+        narrow_dirty_in_place(state, clues, &full, true, sink);
+    } else {
+        narrow_from_dirty_tiles(state, clues, committed, false, sink);
+    }
 }
 
 /// Applies the rules to `state` in place, seeding propagation with the
@@ -600,6 +825,28 @@ pub(crate) fn filter_clue_dirty(state: &mut Candidates, clue: Clue) -> DirtyTile
             state.restrict_into(middle, keep_m, &mut dirty);
             state.restrict_into(a, keep_a, &mut dirty);
             state.restrict_into(b, keep_b, &mut dirty);
+        }
+        Clue::Either {
+            tile,
+            first,
+            second,
+        } => {
+            let (ma, mb, mc) = (state.mask(tile), state.mask(first), state.mask(second));
+            if first == second
+                || first.category != second.category
+                || tile.category == first.category
+            {
+                state.restrict_into(tile, 0, &mut dirty);
+                state.restrict_into(first, 0, &mut dirty);
+                state.restrict_into(second, 0, &mut dirty);
+                return dirty;
+            }
+            let keep_a = (mb & other_pos(mc)) | (mc & other_pos(mb));
+            let keep_b = (ma & other_pos(mc)) | other_pos(ma & mc);
+            let keep_c = (ma & other_pos(mb)) | other_pos(ma & mb);
+            state.restrict_into(tile, keep_a, &mut dirty);
+            state.restrict_into(first, keep_b, &mut dirty);
+            state.restrict_into(second, keep_c, &mut dirty);
         }
     }
     dirty
@@ -945,6 +1192,85 @@ mod tests {
         assert_eq!(mask(&c, 0, 0), 0b0110);
     }
 
+    // Worked example 5b: Either narrows to the union of its branches and
+    // collapses once one branch is ruled out.
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn either_narrows_to_branch_union_and_collapses() {
+        let clues = [
+            Clue::Open {
+                tile: tile(1, 0),
+                position: 0,
+            },
+            Clue::Open {
+                tile: tile(1, 1),
+                position: 2,
+            },
+            Clue::Either {
+                tile: tile(0, 0),
+                first: tile(1, 0),
+                second: tile(1, 1),
+            },
+        ];
+        let c = deduce(board(3, 4), &clues);
+        assert_eq!(mask(&c, 0, 0), 0b0101);
+        // Ruling out position 0 forces tile (0,0) onto position 2.
+        let narrowed = narrow(c.without_tile_at(tile(0, 0), 0), &clues);
+        assert_eq!(mask(&narrowed, 0, 0), 0b0100);
+    }
+
+    // Worked example 5b: when local GAC stalls with both Either branches live,
+    // 1-ply branch refutation tests each branch under bounded GAC and commits
+    // the surviving branch when the other leads to a contradiction.
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn either_branch_refutation_solves_when_local_gac_stalls() {
+        let b = board(3, 4);
+        let clues = [
+            Clue::Open {
+                tile: tile(2, 2),
+                position: 2,
+            },
+            Clue::Open {
+                tile: tile(2, 1),
+                position: 1,
+            },
+            Clue::Open {
+                tile: tile(1, 0),
+                position: 0,
+            },
+            Clue::Open {
+                tile: tile(2, 0),
+                position: 0,
+            },
+            Clue::Either {
+                tile: tile(0, 1),
+                first: tile(1, 2),
+                second: tile(1, 3),
+            },
+            Clue::Between {
+                middle: tile(2, 2),
+                a: tile(1, 1),
+                b: tile(0, 0),
+            },
+            Clue::Either {
+                tile: tile(2, 1),
+                first: tile(0, 1),
+                second: tile(0, 3),
+            },
+            Clue::Near(tile(2, 1), tile(1, 3)),
+        ];
+        let mut gac_only = Candidates::new(b);
+        let full = crate::tile_mask::TileMask::full(b);
+        super::narrow_dirty_in_place(&mut gac_only, &clues, &full, true, &mut super::NoStats);
+        assert!(!gac_only.is_solved(), "local GAC alone should stall");
+
+        let solved = deduce(b, &clues);
+        assert!(solved.is_solved(), "Either refutation should solve");
+        let (with_stats, _) = deduce_with_stats(b, &clues);
+        assert_eq!(solved, with_stats);
+    }
+
     // Worked example 6: naked single.
     #[test]
     #[wasm_bindgen_test::wasm_bindgen_test]
@@ -1004,6 +1330,11 @@ mod tests {
             },
         ];
         assert!(deduce(board(3, 4), &clues).is_contradiction());
+        // Ruling every tile of a category out of one position is also a contradiction.
+        let no_first = (0..4).fold(Candidates::new(board(3, 4)), |c, i| {
+            c.without_tile_at(tile(0, i), 0)
+        });
+        assert!(no_first.is_contradiction());
     }
 
     #[test]
@@ -1321,15 +1652,21 @@ mod tests {
         changed
     }
 
+    fn assert_filter_matches_ref(base: &Candidates, clue: Clue) {
+        let mut fast = base.clone();
+        let mut reference = base.clone();
+        let fast_changed = super::filter_clue(&mut fast, clue);
+        let ref_changed = ref_filter_clue(&mut reference, clue);
+        assert_eq!((fast_changed, fast), (ref_changed, reference), "{clue:?}");
+    }
+
     #[test]
     #[wasm_bindgen_test::wasm_bindgen_test]
     fn bitmask_filter_matches_reference_exhaustively_on_small_board() {
         let b = board(3, 4);
         let sample_masks = [0u16, 0b0001, 0b0010, 0b0100, 0b1000, 0b0101, 0b1010, 0b1111];
-        let t0 = tile(0, 0);
-        let t1 = tile(1, 0);
-        let t2 = tile(2, 0);
-        let same_cat = tile(0, 1);
+        let (t0, t1, t2, same_cat, same_cat_1) =
+            (tile(0, 0), tile(1, 0), tile(2, 0), tile(0, 1), tile(1, 1));
         for &m0 in &sample_masks {
             for &m1 in &sample_masks {
                 let mut base = Candidates::new(b);
@@ -1369,15 +1706,12 @@ mod tests {
                     },
                 ];
                 for clue in clues {
-                    let mut fast = base.clone();
-                    let mut reference = base.clone();
-                    let fast_changed = super::filter_clue(&mut fast, clue);
-                    let ref_changed = ref_filter_clue(&mut reference, clue);
-                    assert_eq!((fast_changed, fast), (ref_changed, reference), "{clue:?}");
+                    assert_filter_matches_ref(&base, clue);
                 }
                 for &m2 in &sample_masks {
                     let mut base3 = base.clone();
                     base3.restrict(t2, m2);
+                    base3.restrict(same_cat_1, m2);
                     for clue in [
                         Clue::Between {
                             middle: t0,
@@ -1394,16 +1728,87 @@ mod tests {
                             a: t0,
                             b: t2,
                         },
+                        Clue::Either {
+                            tile: t0,
+                            first: t1,
+                            second: same_cat_1,
+                        },
+                        Clue::Either {
+                            tile: t0,
+                            first: t1,
+                            second: t2,
+                        },
+                        Clue::Either {
+                            tile: t0,
+                            first: t1,
+                            second: t1,
+                        },
+                        Clue::Either {
+                            tile: t0,
+                            first: same_cat,
+                            second: tile(0, 2),
+                        },
                     ] {
-                        let mut fast = base3.clone();
-                        let mut reference = base3.clone();
-                        let fast_changed = super::filter_clue(&mut fast, clue);
-                        let ref_changed = ref_filter_clue(&mut reference, clue);
-                        assert_eq!((fast_changed, fast), (ref_changed, reference), "{clue:?}");
+                        assert_filter_matches_ref(&base3, clue);
                     }
                 }
             }
         }
+    }
+    #[test]
+    fn shave_either_continues_past_noop_commit_to_later_either_clues() {
+        // Construct a board where the first `Either` clue refutes branch 1
+        // (emptying position 2 in category 1), yet committing branch 2 narrows
+        // zero mask bits (`committed.is_empty()`). `shave_either_in_place`
+        // must continue to the second `Either` clue instead of spinning
+        // `MAX_SHAVE_ROUNDS` times on the first clue.
+        let board = board(3, 4);
+        let a0 = tile(0, 0);
+        let a1 = tile(0, 1);
+        let b0 = tile(1, 0);
+        let b1 = tile(1, 1);
+        let b2 = tile(1, 2);
+        let b3 = tile(1, 3);
+        let c0 = tile(2, 0);
+        let c1 = tile(2, 1);
+        let c2 = tile(2, 2);
+
+        let mut state = Candidates::new(board)
+            .without_tile_at(a0, 2)
+            .without_tile_at(a0, 3)
+            .without_tile_at(a1, 0)
+            .without_tile_at(a1, 1)
+            .without_tile_at(b0, 3)
+            .without_tile_at(b1, 2)
+            .without_tile_at(b1, 3)
+            .without_tile_at(b2, 2)
+            .without_tile_at(b3, 2)
+            .without_tile_at(c0, 2)
+            .without_tile_at(c0, 3)
+            .with_tile_at(c1, 2)
+            .with_tile_at(c2, 3);
+
+        let clues = [
+            Clue::Either {
+                tile: a0,
+                first: b0,
+                second: b1,
+            },
+            Clue::Either {
+                tile: a1,
+                first: c1,
+                second: c2,
+            },
+            Clue::Near(a1, c0),
+        ];
+        let mut metrics = super::DeduceStats::default();
+        super::shave_either_in_place(&mut state, &clues, &mut metrics);
+        assert_eq!(state.mask(a1), 1u16 << 2);
+        assert!(
+            metrics.sweeps < 10,
+            "unexpected spin: {} sweeps",
+            metrics.sweeps
+        );
     }
 }
 
@@ -1477,12 +1882,18 @@ mod properties {
                     }
                 }
             }
+            let t1_alt = Tile {
+                category: t1.category,
+                index: (t1.index + 1) % pos,
+            };
             let clues = [
                 Clue::Open { tile: t0, position: open_pos },
                 Clue::Vertical(t0, t1),
                 Clue::Near(t0, t1),
                 Clue::Directional { left: t0, right: t1 },
                 Clue::Between { middle: t0, a: t1, b: t2 },
+                Clue::Either { tile: t0, first: t1, second: t2 },
+                Clue::Either { tile: t0, first: t1, second: t1_alt },
             ];
             for clue in clues {
                 let mut fast = state.clone();
@@ -1514,7 +1925,12 @@ mod proofs {
             Clue::Near(a, b) | Clue::Vertical(a, b) | Clue::Directional { left: a, right: b } => {
                 ([a, b, zero], 2)
             }
-            Clue::Between { middle, a, b } => ([middle, a, b], 3),
+            Clue::Between { middle, a, b }
+            | Clue::Either {
+                tile: middle,
+                first: a,
+                second: b,
+            } => ([middle, a, b], 3),
         }
     }
 
@@ -1544,7 +1960,7 @@ mod proofs {
 
     fn any_clue() -> Clue {
         let kind: u8 = kani::any();
-        match kind % 5 {
+        match kind % 6 {
             0 => Clue::Near(any_tile(), any_tile()),
             1 => Clue::Directional {
                 left: any_tile(),
@@ -1555,6 +1971,11 @@ mod proofs {
                 middle: any_tile(),
                 a: any_tile(),
                 b: any_tile(),
+            },
+            4 => Clue::Either {
+                tile: any_tile(),
+                first: any_tile(),
+                second: any_tile(),
             },
             _ => Clue::Open {
                 tile: any_tile(),
@@ -1668,7 +2089,7 @@ mod proofs {
         let mut pin = |tile: Tile| -> u8 {
             let pos: u8 = kani::any();
             kani::assume(pos < board.positions());
-            state = state.with_tile_at(tile, pos);
+            state.set_tile_at(tile, pos);
             pos
         };
         let p0 = pin(t0);

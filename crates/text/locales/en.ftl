@@ -10,6 +10,7 @@ clue-near = { $a } is next to { $b }.
 clue-directional = { $a } is somewhere to the left of { $b }.
 clue-directional-turned = { $a } is somewhere above { $b }.
 clue-vertical = { $a } is in the same position as { $b }.
+clue-either = { $a } is in the same position as either { $b } or { $c }.
 clue-between = { $a } is directly between { $b } and { $c }.
 clue-open = { $a } is in position { $position }.
 
@@ -101,6 +102,7 @@ clue-kind-near = Next to
 clue-kind-directional = Left of
 clue-kind-directional-turned = Above
 clue-kind-vertical = Same position
+clue-kind-either = Either
 clue-kind-between = Between
 clue-kind-open = Open clue
 clue-view-label = Clue view
@@ -132,6 +134,7 @@ dock-none-match = No clues match these filters. Turn a filter back on to see mor
 dock-all-hidden = Every clue is hidden. Turn on “Hidden clues” to see them.
 clue-explain = What kind of clue is this?
 clue-used = hidden
+clue-trial-used = hidden while trying
 
 setup-heading = New puzzle
 setup-size = Board size
@@ -272,6 +275,8 @@ teach-directional-text-turned = One tile is somewhere above the other, not neces
 teach-vertical-title = Same position
 teach-vertical-text = Two tiles from different categories are in the same position, one above the other.
 teach-vertical-text-turned = Two tiles from different categories are in the same position, side by side.
+teach-either-title = Either
+teach-either-text = One tile is in the same position as either of two tiles from another category.
 teach-between-title = Between
 teach-between-text = One tile is exactly between two others, one position away from each. The outer two can be in either order.
 teach-open-title = Open clue
@@ -344,3 +349,29 @@ stats-results-help = Also gives your win rate, and wrong moves and flawless wins
 stats-wrong-toggle = Count wrong moves
 stats-wrong-help = Also counts your flawless wins, the ones without a wrong move.
 stats-choose = You choose what is counted in Settings. Times are kept only while the timer is on.
+
+trial-start = Try a path
+trial-short = Try
+trial-finish = Finish path
+trial-finish-short = Finish
+trial-resume = Back to path
+trial-active = Trying a path
+trial-moves =
+    { $count ->
+        [one] { $count } change
+       *[other] { $count } changes
+    }
+trial-keep = Keep
+trial-discard = Discard
+trial-explain = Explain trying a path
+announce-trial-started = Trying a path. Moves are not checked until you keep them.
+announce-trial-discarded = Discarded the tried path.
+announce-trial-kept = Kept the tried path.
+cell-trial-answered = { $family }, position { $position }: { $tile }, tried.
+cell-trial-locked = { $family }, position { $position }: { $tile }, locked while trying.
+candidate-trial-hidden = { $tile }, hidden while trying
+candidate-trial-locked = { $tile }, hidden before trying
+candidate-trial-ruled-out = { $tile }, ruled out while trying
+teach-trial-title = Try a path
+teach-trial-text = Test an idea on the board without checking it against the solution. Discard snaps back to where you started; keep applies your changes as real moves.
+teach-trial-example = Handy when an either clue leaves two branches: try one branch, follow the clues, and discard if it hits a dead end.

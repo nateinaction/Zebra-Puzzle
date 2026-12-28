@@ -41,6 +41,13 @@ pub(crate) fn all_clues(b: Board) -> Vec<Clue> {
                         b: z,
                     });
                 }
+                if y.category == z.category && y < z && x.category != y.category {
+                    out.push(Clue::Either {
+                        tile: x,
+                        first: y,
+                        second: z,
+                    });
+                }
             }
         }
     }

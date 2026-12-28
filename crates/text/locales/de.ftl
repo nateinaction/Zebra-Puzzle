@@ -31,6 +31,7 @@ clue-near = { $a } ist neben { $b_dat }.
 clue-directional = { $a } ist irgendwo links von { $b_dat }.
 clue-directional-turned = { $a } ist irgendwo oberhalb von { $b_dat }.
 clue-vertical = { $a } ist in derselben Position wie { $b }.
+clue-either = { $a } ist in derselben Position wie { $b } oder { $c }.
 clue-between = { $a } ist direkt zwischen { $b_dat } und { $c_dat }.
 clue-open = { $a } ist in Position { $position }.
 
@@ -122,6 +123,7 @@ clue-kind-near = Neben
 clue-kind-directional = Links von
 clue-kind-directional-turned = Oberhalb von
 clue-kind-vertical = Gleiche Position
+clue-kind-either = Entweder oder
 clue-kind-between = Zwischen
 clue-kind-open = Offener Hinweis
 clue-view-label = Anzeige der Hinweise
@@ -153,6 +155,7 @@ dock-none-match = Kein Hinweis passt zu diesen Filtern. Schalte einen Filter wie
 dock-all-hidden = Alle Hinweise sind ausgeblendet. Schalte „Ausgeblendete“ ein, um sie zu sehen.
 clue-explain = Was für ein Hinweis ist das?
 clue-used = ausgeblendet
+clue-trial-used = beim Testen ausgeblendet
 
 setup-heading = Neues Rätsel
 setup-size = Brettgröße
@@ -293,6 +296,8 @@ teach-directional-text-turned = Eine Kachel ist irgendwo oberhalb der anderen, n
 teach-vertical-title = Gleiche Position
 teach-vertical-text = Zwei Kacheln aus verschiedenen Kategorien stehen auf derselben Position, eine über der anderen.
 teach-vertical-text-turned = Zwei Kacheln aus verschiedenen Kategorien stehen auf derselben Position, nebeneinander.
+teach-either-title = Entweder oder
+teach-either-text = Eine Kachel steht auf derselben Position wie eine von zwei Kacheln aus einer anderen Kategorie.
 teach-between-title = Zwischen
 teach-between-text = Eine Kachel ist genau zwischen zwei anderen, je eine Position von jeder entfernt. Die beiden äußeren können in beliebiger Reihenfolge stehen.
 teach-open-title = Offener Hinweis
@@ -365,3 +370,29 @@ stats-results-help = Ergibt auch deine Siegquote sowie falsche Züge und fehlerf
 stats-wrong-toggle = Falsche Züge zählen
 stats-wrong-help = Zählt auch deine fehlerfreien Siege, also die ohne falschen Zug.
 stats-choose = In den Einstellungen wählst du, was gezählt wird. Zeiten werden nur gespeichert, solange die Stoppuhr an ist.
+
+trial-start = Pfad testen
+trial-short = Testen
+trial-finish = Pfad beenden
+trial-finish-short = Fertig
+trial-resume = Zurück zum Pfad
+trial-active = Pfad wird getestet
+trial-moves =
+    { $count ->
+        [one] { $count } Änderung
+       *[other] { $count } Änderungen
+    }
+trial-keep = Übernehmen
+trial-discard = Verwerfen
+trial-explain = Pfad testen erklären
+announce-trial-started = Pfad wird getestet. Züge werden erst geprüft, wenn du sie übernimmst.
+announce-trial-discarded = Getesteter Pfad verworfen.
+announce-trial-kept = Getesteter Pfad übernommen.
+cell-trial-answered = { $family }, Position { $position }: { $tile }, getestet.
+cell-trial-locked = { $family }, Position { $position }: { $tile }, beim Testen gesperrt.
+candidate-trial-hidden = { $tile }, beim Testen ausgeblendet
+candidate-trial-locked = { $tile }, vor dem Testen ausgeblendet
+candidate-trial-ruled-out = { $tile }, beim Testen ausgeschlossen
+teach-trial-title = Pfad testen
+teach-trial-text = Probiere eine Idee auf dem Spielfeld aus, ohne sie gegen die Lösung zu prüfen. Verwerfen springt zum Ausgangspunkt zurück; Übernehmen führt deine Änderungen als echte Züge aus.
+teach-trial-example = Praktisch, wenn ein Entweder-Hinweis zwei Zweige offenlässt: Teste einen Zweig, folge den Hinweisen und verwirf ihn, wenn er in eine Sackgasse führt.

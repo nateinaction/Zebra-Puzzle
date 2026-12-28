@@ -9,7 +9,7 @@
 //! sentence names the clue, and the arrows are never the sole carrier of
 //! meaning.
 
-use leptos::either::EitherOf5;
+use leptos::either::EitherOf6;
 use leptos::ev;
 use leptos::prelude::*;
 use zebra_core::clue::Clue;
@@ -24,7 +24,7 @@ use crate::teach::Topic;
 use crate::teach_view::order_note;
 use crate::ui::{bool_attr, boxed_ev, boxed_fn, say_text};
 
-/// The five kinds of clue, in the order the panel groups them.
+/// The six kinds of clue, in the order the panel groups them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     /// Adjacent positions.
@@ -33,6 +33,8 @@ pub enum Kind {
     Directional,
     /// Same position.
     Vertical,
+    /// Same position as either of two tiles.
+    Either,
     /// Directly between two tiles.
     Between,
     /// A revealed position.
@@ -47,11 +49,12 @@ pub const fn listed(kind: Kind) -> bool {
 }
 
 /// The panel's group order.
-pub const ORDER: [Kind; 5] = [
+pub const ORDER: [Kind; 6] = [
     Kind::Open,
     Kind::Near,
     Kind::Directional,
     Kind::Vertical,
+    Kind::Either,
     Kind::Between,
 ];
 
@@ -63,6 +66,7 @@ impl Kind {
             Clue::Near(..) => Self::Near,
             Clue::Directional { .. } => Self::Directional,
             Clue::Vertical(..) => Self::Vertical,
+            Clue::Either { .. } => Self::Either,
             Clue::Between { .. } => Self::Between,
             Clue::Open { .. } => Self::Open,
         }
@@ -75,6 +79,7 @@ impl Kind {
             Self::Near => "near",
             Self::Directional => "directional",
             Self::Vertical => "vertical",
+            Self::Either => "either",
             Self::Between => "between",
             Self::Open => "open",
         }
@@ -87,6 +92,7 @@ impl Kind {
             Self::Near => Topic::Near,
             Self::Directional => Topic::Directional,
             Self::Vertical => Topic::Vertical,
+            Self::Either => Topic::Either,
             Self::Between => Topic::Between,
             Self::Open => Topic::Open,
         }
@@ -99,6 +105,7 @@ impl Kind {
             Self::Near => "clue-kind-near",
             Self::Directional => "clue-kind-directional",
             Self::Vertical => "clue-kind-vertical",
+            Self::Either => "clue-kind-either",
             Self::Between => "clue-kind-between",
             Self::Open => "clue-kind-open",
         }
@@ -121,6 +128,11 @@ pub fn mentions(clue: &Clue, category: u8, index: u8) -> bool {
     match *clue {
         Clue::Near(a, b) | Clue::Vertical(a, b) => is(a) || is(b),
         Clue::Directional { left, right } => is(left) || is(right),
+        Clue::Either {
+            tile,
+            first,
+            second,
+        } => is(tile) || is(first) || is(second),
         Clue::Between { middle, a, b } => is(middle) || is(a) || is(b),
         Clue::Open { tile, .. } => is(tile),
     }
@@ -146,12 +158,14 @@ pub fn group_listed<T>(items: Vec<T>, kind_of: impl Fn(&T) -> Kind) -> Vec<(Kind
     let mut near = Vec::new();
     let mut directional = Vec::new();
     let mut vertical = Vec::new();
+    let mut either = Vec::new();
     let mut between = Vec::new();
     for item in items {
         match kind_of(&item) {
             Kind::Near => near.push(item),
             Kind::Directional => directional.push(item),
             Kind::Vertical => vertical.push(item),
+            Kind::Either => either.push(item),
             Kind::Between => between.push(item),
             Kind::Open => {}
         }
@@ -160,6 +174,7 @@ pub fn group_listed<T>(items: Vec<T>, kind_of: impl Fn(&T) -> Kind) -> Vec<(Kind
         (Kind::Near, near),
         (Kind::Directional, directional),
         (Kind::Vertical, vertical),
+        (Kind::Either, either),
         (Kind::Between, between),
     ]
     .into_iter()
@@ -203,26 +218,49 @@ pub fn tile_box(art: impl IntoView) -> impl IntoView {
 pub fn picture(clue: &Clue, families: StoredValue<Vec<Family>>) -> AnyView {
     let boxed = |t: Tile| tile_box(tile_art(families, t));
     match *clue {
-        Clue::Near(a, b) => EitherOf5::A(view! {
+        Clue::Near(a, b) => EitherOf6::A(view! {
             <span class="picture">{boxed(a)}{arrow(false, true, false)}{boxed(b)}</span>
         }),
-        Clue::Directional { left, right } => EitherOf5::B(view! {
+        Clue::Directional { left, right } => EitherOf6::B(view! {
             <span class="picture">{boxed(left)}{arrow(false, false, true)}{boxed(right)}</span>
         }),
-        Clue::Vertical(a, b) => EitherOf5::C(view! {
+        Clue::Vertical(a, b) => EitherOf6::C(view! {
             <span class="picture stack">{boxed(a)}<span class="tag">"="</span>{boxed(b)}</span>
         }),
-        Clue::Between { middle, a, b } => EitherOf5::D(view! {
+        Clue::Either {
+            tile,
+            first,
+            second,
+        } => EitherOf6::D(view! {
+            <span class="picture either">
+                {boxed(tile)}
+                <svg class="fork" viewBox="0 0 28 36" aria-hidden="true">
+                    <path d="M1 14.5H9M1 21.5H9M13 18H19M27 7H19V29H27" />
+                </svg>
+                <span class="either-pair">
+                    {boxed(first)}
+                    {boxed(second)}
+                </span>
+            </span>
+        }),
+        Clue::Between { middle, a, b } => EitherOf6::E(view! {
             <span class="picture">
                 {boxed(a)}{arrow(false, false, false)}{boxed(middle)}
                 {arrow(true, false, false)}{boxed(b)}
             </span>
         }),
-        Clue::Open { tile, position } => EitherOf5::E(view! {
+        Clue::Open { tile, position } => EitherOf6::F(view! {
             <span class="picture">{boxed(tile)}<span class="tag">{format!("#{}", position + 1)}</span></span>
         }),
     }
     .into_any()
+}
+
+/// Whether the clue at `index` was crossed out while trying a path: it is now,
+/// and was not in `before`, the marks from when the path started.
+#[must_use]
+pub fn hidden_on_path(index: usize, marks: &[bool], before: Option<&[bool]>) -> bool {
+    marks.get(index) == Some(&true) && before.is_some_and(|b| b.get(index) != Some(&true))
 }
 
 /// The groups and cards.
@@ -244,6 +282,8 @@ pub fn Panel(
     mode: Signal<Mode>,
     /// Which clues the player has crossed out.
     used: RwSignal<Vec<bool>>,
+    /// Which clues were crossed out when the path being tried started, if any.
+    marks_before: Signal<Option<Vec<bool>>>,
     /// The clue whose tiles are lit on the board.
     highlight: RwSignal<Option<usize>>,
     /// The clue whose popup is open, shared so the board can close it.
@@ -265,6 +305,7 @@ pub fn Panel(
     on_cleanup(move || on_doc_click.remove());
     let shared = Shared {
         used,
+        marks_before,
         highlight,
         popup,
         undone,
@@ -294,6 +335,8 @@ pub fn Panel(
 struct Shared {
     /// Which clues the player has crossed out.
     used: RwSignal<Vec<bool>>,
+    /// Which clues were crossed out when the path being tried started, if any.
+    marks_before: Signal<Option<Vec<bool>>>,
     /// The clue whose tiles are lit on the board.
     highlight: RwSignal<Option<usize>>,
     /// The clue whose popup is open.
@@ -315,6 +358,7 @@ fn card(
 ) -> impl IntoView {
     let Shared {
         used,
+        marks_before,
         highlight,
         popup,
         undone,
@@ -328,6 +372,11 @@ fn card(
     } = item;
     let clue_picture = picture(&clue, families);
     let is_used = move || used.with(|u| u.get(index).copied().unwrap_or(false));
+    let is_tried = move || {
+        used.with(|marks| {
+            marks_before.with(|before| hidden_on_path(index, marks, before.as_deref()))
+        })
+    };
     let is_lit = move || highlight.get() == Some(index);
     let is_open = move || popup.get() == Some(index);
     let close = move || {
@@ -340,6 +389,7 @@ fn card(
             id=dom_ids::clue_id(index)
             data-kind=kind.attr()
             data-used=boxed_fn(Box::new(move || bool_attr(is_used())))
+            data-trial=boxed_fn(Box::new(move || bool_attr(is_tried())))
             data-lit=boxed_fn(Box::new(move || bool_attr(is_lit())))
             data-undone=boxed_fn(Box::new(move || bool_attr(undone.get() == Some(index))))
             // Escape closes the popup from the card or from inside the popup.
@@ -372,7 +422,11 @@ fn card(
                 </span>
                 <span class="words" hidden=boxed_fn(Box::new(move || mode.get() != Mode::Words))>{boxed_fn(Box::new(move || sentence.get()))}</span>
             </button>
-            <span class="visually-hidden" hidden=boxed_fn(Box::new(move || !is_used()))>{say_text(i18n, "clue-used")}</span>
+            <span class="visually-hidden" hidden=boxed_fn(Box::new(move || !is_used()))>
+                {boxed_fn(Box::new(move || {
+                    i18n.say(if is_tried() { "clue-trial-used" } else { "clue-used" }, &[])
+                }))}
+            </span>
             <Show when=boxed_fn(Box::new(is_open))>
                 {move || card_popover(index, kind, sentence, shared, i18n)}
             </Show>
@@ -465,7 +519,7 @@ fn card_popover(
 
 #[cfg(test)]
 mod tests {
-    use super::{group_listed, listed, mentions, Kind};
+    use super::{group_listed, hidden_on_path, listed, mentions, Kind};
     use zebra_core::clue::Clue;
     use zebra_core::grid::Tile;
 
@@ -503,6 +557,15 @@ mod tests {
     }
 
     #[test]
+    fn only_clues_crossed_out_since_the_path_started_are_hidden_on_it() {
+        let before = [true, false, false];
+        let now = [true, true, false];
+        let tried = |i| hidden_on_path(i, &now, Some(&before));
+        assert_eq!([0, 1, 2, 3].map(tried), [false, true, false, false]);
+        assert!(!hidden_on_path(1, &now, None), "no path is being tried");
+    }
+
+    #[test]
     fn a_clue_names_the_tiles_it_mentions() {
         let between = Clue::Between {
             middle: t(0, 0),
@@ -516,12 +579,25 @@ mod tests {
             position: 2,
         };
         assert!(mentions(&open, 1, 1));
+        let either = Clue::Either {
+            tile: t(0, 1),
+            first: t(1, 0),
+            second: t(1, 2),
+        };
+        assert!(mentions(&either, 0, 1) && mentions(&either, 1, 0) && mentions(&either, 1, 2));
+        assert!(!mentions(&either, 1, 1));
     }
 
     #[test]
     fn open_clues_are_the_only_kind_left_out_of_the_panel() {
         assert!(!listed(Kind::Open));
-        for kind in [Kind::Near, Kind::Directional, Kind::Vertical, Kind::Between] {
+        for kind in [
+            Kind::Near,
+            Kind::Directional,
+            Kind::Vertical,
+            Kind::Either,
+            Kind::Between,
+        ] {
             assert!(listed(kind));
         }
     }
@@ -532,6 +608,7 @@ mod tests {
             Kind::Near,
             Kind::Directional,
             Kind::Vertical,
+            Kind::Either,
             Kind::Between,
             Kind::Open,
         ];

@@ -186,7 +186,8 @@ fn find_relational_conflict(base: &Candidates, clues: &[Clue]) -> Option<usize> 
             continue;
         }
         let mut trial = base.clone();
-        if filter_clue(&mut trial, clue)
+        let changed = filter_clue(&mut trial, clue);
+        if (changed || matches!(clue, Clue::Either { .. }))
             && (trial.is_contradiction() || narrow(trial, &[clue]).is_contradiction())
         {
             return Some(index);
@@ -194,12 +195,15 @@ fn find_relational_conflict(base: &Candidates, clues: &[Clue]) -> Option<usize> 
     }
     let mut prefix = Vec::with_capacity(clues.len());
     let mut state = base.clone();
+    let mut has_either = false;
     for (index, &clue) in clues.iter().enumerate() {
         if matches!(clue, Clue::Open { .. }) {
             continue;
         }
+        has_either |= matches!(clue, Clue::Either { .. });
         prefix.push(clue);
-        if !filter_clue(&mut state, clue) {
+        let changed = filter_clue(&mut state, clue);
+        if !changed && !has_either {
             continue;
         }
         if state.is_contradiction() {
@@ -220,8 +224,11 @@ fn find_any_conflict(base: &Candidates, clues: &[Clue]) -> Option<usize> {
         return None;
     }
     let mut state = base.clone();
+    let mut has_either = false;
     for (index, &clue) in clues.iter().enumerate() {
-        if !filter_clue(&mut state, clue) {
+        has_either |= matches!(clue, Clue::Either { .. });
+        let changed = filter_clue(&mut state, clue);
+        if !changed && !has_either {
             continue;
         }
         if state.is_contradiction() {
@@ -306,6 +313,40 @@ impl Play {
             Err(refusal) => self.refuse(refusal),
             Ok(()) => self.apply_checked(action),
         }
+    }
+
+    /// Applies `action` as a tentative scratchpad move without checking the
+    /// solution or ending the puzzle.
+    ///
+    /// Structural legality is still enforced (`Finished`, `OutOfRange`, `Given`,
+    /// `NotACandidate`, `Answered`, `NoChange`), while `status` remains
+    /// [`Status::InProgress`] even if every cell is filled so trial mode can
+    /// never act as a spoiler or oracle (ADR 0009).
+    #[must_use]
+    pub fn step_trial(&self, action: Action) -> (Self, Outcome) {
+        if self.status != Status::InProgress {
+            return self.refuse(Refusal::Finished);
+        }
+        match self.check(action) {
+            Err(refusal) => self.refuse(refusal),
+            Ok(()) => (self.with_action(action), Outcome::Applied),
+        }
+    }
+
+    /// The tile currently answered (or given) in `id`, if any.
+    #[must_use]
+    pub fn cell_answer(&self, id: CellId) -> Option<u8> {
+        self.state(id).and_then(|s| s.answer)
+    }
+
+    /// True when `tile` is manually hidden in `id`.
+    #[must_use]
+    pub fn is_hidden(&self, id: CellId, tile: u8) -> bool {
+        if tile >= self.puzzle.board().positions() {
+            return false;
+        }
+        self.state(id)
+            .is_some_and(|s| s.hidden & (1u16 << tile) != 0)
     }
 
     /// A choice the board forces: the first open cell with exactly one
@@ -1933,6 +1974,40 @@ mod tests {
         };
         assert_eq!(find_any_conflict(&base, &[open(1, 0), open(0, 0)]), Some(1));
         assert_eq!(find_any_conflict(&base, &[open(1, 0), open(0, 1)]), None);
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn relational_conflict_finds_contradiction_requiring_either_branch_refutation() {
+        // Every clue is locally GAC-consistent with `state` (`filter_clue` returns
+        // false on each clue): `a` is in {1, 2}, `b0` is in {0, 1}, `b1` is in
+        // {2, 3}. Testing `a == b0` pins both to 1 (violating `b0 < a`), and
+        // committing `a == b1` pins both to 2 (violating `a < b1`). Both
+        // conflict finders must name clue 2 instead of returning `None`.
+        let state = Candidates::new(board(2, 4))
+            .without_tile_at(tile(0, 0), 0)
+            .without_tile_at(tile(0, 0), 3)
+            .without_tile_at(tile(1, 0), 2)
+            .without_tile_at(tile(1, 0), 3)
+            .without_tile_at(tile(1, 1), 0)
+            .without_tile_at(tile(1, 1), 1);
+        let clues = [
+            Clue::Directional {
+                left: tile(1, 0),
+                right: tile(0, 0),
+            },
+            Clue::Directional {
+                left: tile(0, 0),
+                right: tile(1, 1),
+            },
+            Clue::Either {
+                tile: tile(0, 0),
+                first: tile(1, 0),
+                second: tile(1, 1),
+            },
+        ];
+        assert_eq!(find_relational_conflict(&state, &clues), Some(2));
+        assert_eq!(find_any_conflict(&state, &clues), Some(2));
     }
 }
 

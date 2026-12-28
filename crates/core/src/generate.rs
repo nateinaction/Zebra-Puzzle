@@ -9,8 +9,8 @@ use rand_chacha::ChaCha8Rng;
 
 use crate::clue::Clue;
 use crate::deduce::{
-    deduce_with_sink, filter_clue_dirty, narrow_dirty_in_place, narrow_from_dirty_tiles,
-    Candidates, DeduceSink, NoStats, SweepCounter,
+    both_branches_live, deduce_with_sink, filter_clue_dirty, narrow_dirty_in_place,
+    narrow_from_dirty_tiles, shave_either_in_place, Candidates, DeduceSink, NoStats, SweepCounter,
 };
 use crate::grid::{Board, Grid, Tile};
 use crate::params::Params;
@@ -18,10 +18,11 @@ use crate::puzzle::Puzzle;
 use crate::tile_mask::TileMask;
 use crate::verify::VerifyError;
 
-/// Per-kind draw weights per round-robin cycle (`[Vertical, Near, Directional,
-/// Between]`): 2-tile clues draw twice per 3-tile `Between` clue so higher-arity
-/// `Between` clues do not dominate larger boards.
-const KIND_WEIGHTS: [usize; 4] = [2, 2, 2, 1];
+/// Per-kind draw weights per round-robin cycle (`[Vertical, Either, Near,
+/// Directional, Between]`): `Either` joins the initial pool alongside `Near`
+/// and `Directional`, while `Vertical` and `Between` draw once per cycle so
+/// neither strong binary/ternary clues nor `Vertical` dominate larger boards.
+const KIND_WEIGHTS: [usize; 5] = [1, 2, 2, 2, 1];
 /// How many random solutions to try before giving up.
 const MAX_ATTEMPTS: usize = 4;
 /// How many times to top up Open clues after pruning.
@@ -46,6 +47,8 @@ pub struct ClueCounts {
     pub open: u32,
     /// Number of [`Clue::Vertical`] clues.
     pub vertical: u32,
+    /// Number of [`Clue::Either`] clues.
+    pub either: u32,
     /// Number of [`Clue::Near`] clues.
     pub near: u32,
     /// Number of [`Clue::Directional`] clues.
@@ -63,6 +66,7 @@ impl ClueCounts {
             match clue {
                 Clue::Open { .. } => counts.open = counts.open.saturating_add(1),
                 Clue::Vertical(..) => counts.vertical = counts.vertical.saturating_add(1),
+                Clue::Either { .. } => counts.either = counts.either.saturating_add(1),
                 Clue::Near(..) => counts.near = counts.near.saturating_add(1),
                 Clue::Directional { .. } => {
                     counts.directional = counts.directional.saturating_add(1);
@@ -73,11 +77,12 @@ impl ClueCounts {
         counts
     }
 
-    /// Total number of clues across all five kinds.
+    /// Total number of clues across all six kinds.
     #[must_use]
     pub const fn total(self) -> u32 {
         self.open
             .saturating_add(self.vertical)
+            .saturating_add(self.either)
             .saturating_add(self.near)
             .saturating_add(self.directional)
             .saturating_add(self.between)
@@ -87,6 +92,7 @@ impl ClueCounts {
     #[must_use]
     pub const fn relational(self) -> u32 {
         self.vertical
+            .saturating_add(self.either)
             .saturating_add(self.near)
             .saturating_add(self.directional)
             .saturating_add(self.between)
@@ -102,7 +108,7 @@ impl ClueCounts {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct GenerateStats {
     /// Random-solution attempts executed before returning a verified puzzle
-    /// (`1..=4`).
+    /// (`1..=branch_attempt_budget(board)`, up to 32 on small boards).
     pub attempts: u32,
     /// Total prune and open-clue top-up rounds executed across all attempts.
     pub rounds: u32,
@@ -226,18 +232,85 @@ pub fn generate_with_stats(params: &Params) -> Result<(Puzzle, GenerateStats), G
     Ok((puzzle, stats))
 }
 
+/// True when pure local GAC (without `Either` branch refutation) alone reaches
+/// `solution`.
+fn is_solved_by_local_gac(board: Board, clues: &[Clue], solution: &Grid) -> bool {
+    let mut state = Candidates::new(board);
+    let full = TileMask::full(board);
+    narrow_dirty_in_place(&mut state, clues, &full, true, &mut NoStats);
+    candidates_match_grid(&state, solution)
+}
+
+/// Maximum total attempts to search for a puzzle that requires at least one
+/// true `Either` branching deduction (pure local GAC stalls while `es_refute_h6`
+/// solves). Scales down with board size and open-clue saturation so small and
+/// low-open boards search deeper while large or heavily-opened boards stay
+/// well within latency budgets.
+fn branch_attempt_budget(board: Board, open: u8) -> usize {
+    let cells = board.categories() as usize * board.positions() as usize;
+    let cap = crate::params::recommended_open_cap(board.categories(), board.positions());
+    let high_open = open > cap / 2;
+    if cells <= 25 {
+        if high_open {
+            8
+        } else {
+            32
+        }
+    } else if cells <= 48 {
+        if high_open {
+            4
+        } else {
+            12
+        }
+    } else if cells <= 64 {
+        if open > (cap * 3) / 4 {
+            1
+        } else if high_open {
+            2
+        } else {
+            4
+        }
+    } else if open > 0 && open >= cap / 2 {
+        1
+    } else {
+        3
+    }
+}
+
+struct BuiltClues {
+    clues: Vec<Clue>,
+    pool_len: usize,
+    grown_len: usize,
+}
+
+struct FallbackPuzzle {
+    puzzle: Puzzle,
+    has_either: bool,
+    pool_len: usize,
+    grown_len: usize,
+}
+
 fn generate_with_sink<S: GenerateSink>(
     params: &Params,
     sink: &mut S,
 ) -> Result<Puzzle, GenerateError> {
     let board = params.board();
     let mut rng = Rng::seeded(*params.seed());
-    for _ in 0..MAX_ATTEMPTS {
+    let max_attempts = branch_attempt_budget(board, params.open_clues());
+    let mut fallback: Option<FallbackPuzzle> = None;
+    let min_attempts = MAX_ATTEMPTS.max(max_attempts);
+    for attempt in 0..min_attempts {
+        if attempt >= MAX_ATTEMPTS && fallback.is_none() {
+            break;
+        }
+        if attempt >= max_attempts && fallback.is_some() {
+            break;
+        }
         sink.on_attempt();
         let Some(solution) = random_solution(board, &mut rng) else {
             continue;
         };
-        let Some(clues) = build_clues_with_sink(
+        let Some(built) = build_clues_with_sink(
             board,
             &solution,
             usize::from(params.open_clues()),
@@ -247,15 +320,41 @@ fn generate_with_sink<S: GenerateSink>(
             continue;
         };
         let puzzle =
-            Puzzle::new(board, clues, solution.cells()).map_err(GenerateError::Unverified)?;
+            Puzzle::new(board, built.clues, solution.cells()).map_err(GenerateError::Unverified)?;
         // The deduction rules alone must reach the solution.
         let mut deduce_sink = S::Deduce::default();
         let solved = deduce_with_sink(board, puzzle.clues(), &mut deduce_sink);
         sink.on_deduce(deduce_sink);
         if candidates_match_grid(&solved, puzzle.solution()) {
-            sink.on_finish(puzzle.clues());
-            return Ok(puzzle);
+            if !is_solved_by_local_gac(board, puzzle.clues(), puzzle.solution()) {
+                sink.on_pool(built.pool_len);
+                sink.on_grown(built.grown_len);
+                sink.on_finish(puzzle.clues());
+                return Ok(puzzle);
+            }
+            let has_either = puzzle
+                .clues()
+                .iter()
+                .any(|c| matches!(c, Clue::Either { .. }));
+            let replace = match &fallback {
+                None => true,
+                Some(prev) => !prev.has_either && has_either,
+            };
+            if replace {
+                fallback = Some(FallbackPuzzle {
+                    puzzle,
+                    has_either,
+                    pool_len: built.pool_len,
+                    grown_len: built.grown_len,
+                });
+            }
         }
+    }
+    if let Some(chosen) = fallback {
+        sink.on_pool(chosen.pool_len);
+        sink.on_grown(chosen.grown_len);
+        sink.on_finish(chosen.puzzle.clues());
+        return Ok(chosen.puzzle);
     }
     Err(GenerateError::NoPuzzleFound)
 }
@@ -458,16 +557,51 @@ pub(crate) fn true_clues(board: Board, solution: &Grid) -> Vec<Clue> {
         .collect()
 }
 
+/// Builds one deterministic `Clue::Either` per ordered same-position tile pair
+/// `(a, b)` in `solution` by sampling a distinct decoy from `b`'s category.
+fn true_either_clues(board: Board, solution: &Grid, rng: &mut Rng) -> Vec<Clue> {
+    let by_pos = tiles_by_position(board, solution);
+    let c = usize::from(board.categories());
+    let p = usize::from(board.positions());
+    let mut out = Vec::with_capacity(p * c * c.saturating_sub(1));
+    for pos_idx in 0..p {
+        let col = by_pos
+            .get(pos_idx * c..(pos_idx + 1) * c)
+            .unwrap_or_default();
+        for &a in col {
+            for &b in col {
+                if a.category == b.category {
+                    continue;
+                }
+                let mut decoy_idx = u8::try_from(rng.below(p.saturating_sub(1))).unwrap_or(0);
+                if decoy_idx >= b.index {
+                    decoy_idx = decoy_idx.saturating_add(1);
+                }
+                let decoy = Tile {
+                    category: b.category,
+                    index: decoy_idx,
+                };
+                out.push(Clue::Either {
+                    tile: a,
+                    first: b,
+                    second: decoy,
+                });
+            }
+        }
+    }
+    out
+}
+
 /// Shuffled per-kind clue buckets with their round-robin visit order, avoiding
 /// materializing a full interleaved copy when `grow` only inspects a prefix.
 struct BalancedPool {
-    buckets: [Vec<Clue>; 4],
-    order: [usize; 4],
+    buckets: [Vec<Clue>; 5],
+    order: [usize; 5],
     total: usize,
 }
 
 /// Shuffles each clue-kind bucket independently and picks a shuffled kind
-/// order so all four relational kinds get fair representation on larger boards.
+/// order so all five relational kinds get fair representation on larger boards.
 fn balanced_pool(board: Board, solution: &Grid, rng: &mut Rng) -> BalancedPool {
     let ClueBuckets {
         vertical,
@@ -475,12 +609,13 @@ fn balanced_pool(board: Board, solution: &Grid, rng: &mut Rng) -> BalancedPool {
         directional,
         between,
     } = true_clue_buckets(board, solution);
-    let mut buckets = [vertical, near, directional, between];
+    let either = true_either_clues(board, solution, rng);
+    let mut buckets = [vertical, either, near, directional, between];
     let total: usize = buckets.iter().map(Vec::len).sum();
     for bucket in &mut buckets {
         rng.shuffle(bucket);
     }
-    let mut order = [0usize, 1, 2, 3];
+    let mut order = [0usize, 1, 2, 3, 4];
     rng.shuffle(&mut order);
     BalancedPool {
         buckets,
@@ -490,13 +625,166 @@ fn balanced_pool(board: Board, solution: &Grid, rng: &mut Rng) -> BalancedPool {
 }
 
 /// Randomises the two interchangeable tiles of a symmetric clue so earlier
-/// categories or further-left positions are not always named first.
+/// categories, further-left positions, or true matches are not always named first.
 fn orient_clue(clue: Clue, rng: &mut Rng) -> Clue {
     match clue {
         Clue::Near(a, b) if rng.coin() => Clue::Near(b, a),
         Clue::Vertical(a, b) if rng.coin() => Clue::Vertical(b, a),
+        Clue::Either {
+            tile,
+            first,
+            second,
+        } if rng.coin() => Clue::Either {
+            tile,
+            first: second,
+            second: first,
+        },
         Clue::Between { middle, a, b } if rng.coin() => Clue::Between { middle, a: b, b: a },
         other => other,
+    }
+}
+
+/// Collects live `Clue::Either` candidates obtained by relaxing `Vertical(a, b)`
+/// with any same-category decoy whose branch stays live under `open_state`.
+fn collect_either_candidates(
+    open_state: &Candidates,
+    positions: u8,
+    a: Tile,
+    b: Tile,
+    out: &mut Vec<Clue>,
+) {
+    out.clear();
+    for decoy_idx in 0..positions {
+        if decoy_idx != b.index {
+            let decoy = Tile {
+                category: b.category,
+                index: decoy_idx,
+            };
+            if both_branches_live(open_state, a, b, decoy) {
+                out.push(Clue::Either {
+                    tile: a,
+                    first: b,
+                    second: decoy,
+                });
+            }
+        }
+        if decoy_idx != a.index {
+            let decoy = Tile {
+                category: a.category,
+                index: decoy_idx,
+            };
+            if both_branches_live(open_state, b, a, decoy) {
+                out.push(Clue::Either {
+                    tile: b,
+                    first: a,
+                    second: decoy,
+                });
+            }
+        }
+    }
+}
+
+/// Weakens up to half (rounded up) of the pruned `Vertical` clues into
+/// `Either` clues whose decoy branch stays live after `Open` clues and singles,
+/// keeping the puzzle solvable by the deduction rules alone.
+///
+/// Because weakening a clue is monotone under local GAC, every remaining clue
+/// (including every `Open` clue) remains strictly necessary.
+fn relax_to_either<S: GenerateSink>(
+    board: Board,
+    clues: &mut [Clue],
+    solution: &Grid,
+    rng: &mut Rng,
+    sink: &mut S,
+) {
+    let mut v_indices: Vec<usize> = clues
+        .iter()
+        .enumerate()
+        .filter_map(|(i, c)| matches!(c, Clue::Vertical(..)).then_some(i))
+        .collect();
+    let mut budget = v_indices.len().div_ceil(2);
+    if budget == 0 {
+        return;
+    }
+    rng.shuffle(&mut v_indices);
+
+    let opens: Vec<Clue> = clues
+        .iter()
+        .copied()
+        .filter(|c| matches!(c, Clue::Open { .. }))
+        .collect();
+    let mut open_sink = S::Deduce::default();
+    let open_state = deduce_with_sink(board, &opens, &mut open_sink);
+    sink.on_deduce(open_sink);
+
+    let positions = board.positions();
+    let mut candidates: Vec<Clue> = Vec::with_capacity(usize::from(positions) * 2);
+    let mut others: Vec<Clue> = Vec::with_capacity(clues.len());
+    let full = TileMask::full(board);
+
+    for idx in v_indices {
+        if budget == 0 {
+            break;
+        }
+        let Some(Clue::Vertical(a, b)) = clues.get(idx).copied() else {
+            continue;
+        };
+        collect_either_candidates(&open_state, positions, a, b, &mut candidates);
+        if candidates.is_empty() {
+            continue;
+        }
+        rng.shuffle(&mut candidates);
+
+        // Compute the local-GAC fixed point of all other clues once, then test
+        // each candidate decoy incrementally from that base state.
+        others.clear();
+        for (i, &c) in clues.iter().enumerate() {
+            if i != idx {
+                others.push(c);
+            }
+        }
+        let mut base_state = Candidates::new(board);
+        let mut base_sink = S::Deduce::default();
+        narrow_dirty_in_place(&mut base_state, &others, &full, true, &mut base_sink);
+        sink.on_deduce(base_sink);
+
+        let orig = Clue::Vertical(a, b);
+        let mut fallback: Option<Clue> = None;
+        let mut chosen: Option<Clue> = None;
+        for &cand in &candidates {
+            if let Some(slot) = clues.get_mut(idx) {
+                *slot = cand;
+            }
+            let mut step_sink = S::Deduce::default();
+            let mut solved = base_state.clone();
+            let dirty = filter_clue_dirty(&mut solved, cand);
+            if !dirty.is_empty() {
+                narrow_from_dirty_tiles(&mut solved, clues, dirty, false, &mut step_sink);
+            }
+            let gac_only = candidates_match_grid(&solved, solution);
+            if !gac_only {
+                shave_either_in_place(&mut solved, clues, &mut step_sink);
+            }
+            sink.on_deduce(step_sink);
+            if candidates_match_grid(&solved, solution) {
+                if !gac_only {
+                    // Prefer a decoy that genuinely requires an Either branch test.
+                    chosen = Some(cand);
+                    break;
+                }
+                if fallback.is_none() {
+                    fallback = Some(cand);
+                }
+            }
+        }
+        if let Some(cand) = chosen.or(fallback) {
+            if let Some(slot) = clues.get_mut(idx) {
+                *slot = cand;
+            }
+            budget -= 1;
+        } else if let Some(slot) = clues.get_mut(idx) {
+            *slot = orig;
+        }
     }
 }
 
@@ -585,7 +873,7 @@ pub(crate) fn build_clues(
     open: usize,
     rng: &mut Rng,
 ) -> Option<Vec<Clue>> {
-    build_clues_with_sink(board, solution, open, rng, &mut NoGenerateStats)
+    build_clues_with_sink(board, solution, open, rng, &mut NoGenerateStats).map(|b| b.clues)
 }
 
 fn build_clues_with_sink<S: GenerateSink>(
@@ -594,7 +882,7 @@ fn build_clues_with_sink<S: GenerateSink>(
     open: usize,
     rng: &mut Rng,
     sink: &mut S,
-) -> Option<Vec<Clue>> {
+) -> Option<BuiltClues> {
     // At most `positions - 1` Open clues can be necessary in any category.
     let max_open =
         usize::from(board.categories()) * usize::from(board.positions()).saturating_sub(1);
@@ -609,9 +897,9 @@ fn build_clues_with_sink<S: GenerateSink>(
         return None;
     }
     let pool = balanced_pool(board, solution, rng);
-    sink.on_pool(pool.total);
+    let pool_len = pool.total;
     clues = grow(board, clues, &pool, sink)?;
-    sink.on_grown(clues.len());
+    let grown_len = clues.len();
 
     let mut before_opens = TileMask::empty(board);
     let mut after_opens = TileMask::empty(board);
@@ -624,13 +912,18 @@ fn build_clues_with_sink<S: GenerateSink>(
                 before_opens.insert(tile);
             }
         }
-        prune(board, &mut clues, rng, sink, &mut scratch);
+        prune(board, &mut clues, solution, open, rng, sink, &mut scratch);
         let have = open_count(&clues);
         if have == open {
+            relax_to_either(board, &mut clues, solution, rng, sink);
             for clue in &mut clues {
                 *clue = orient_clue(*clue, rng);
             }
-            return Some(clues);
+            return Some(BuiltClues {
+                clues,
+                pool_len,
+                grown_len,
+            });
         }
         after_opens.clear();
         for clue in &clues {
@@ -680,7 +973,7 @@ fn grow<S: GenerateSink>(
         .map(|(bucket, weight)| bucket.len().div_ceil(weight))
         .max()
         .unwrap_or(0);
-    let mut cursors = [0usize; 4];
+    let mut cursors = [0usize; 5];
     for _ in 0..rounds {
         for &kind in &pool.order {
             let Some(bucket) = pool.buckets.get(kind) else {
@@ -713,8 +1006,8 @@ fn grow<S: GenerateSink>(
     state.is_solved().then_some(clues)
 }
 
-/// Advances `state` (already a fixed point of `fixed[..base_len]`) after
-/// appending `fixed[base_len..]` to `fixed`.
+/// Advances `state` (already a local-GAC fixed point of `fixed[..base_len]`)
+/// after appending `fixed[base_len..]` to `fixed`.
 fn advance_state<S: GenerateSink>(
     board: Board,
     mut state: Candidates,
@@ -781,12 +1074,82 @@ fn prune_range<S: GenerateSink>(
     fixed.truncate(base_len);
 }
 
-/// One greedy removal pass in seeded order: a clue goes if the rest still
-/// solve. Open clues are visited last. A clue kept was needed when visited,
-/// and later removals only make that truer, so the result is irredundant.
+/// Divide-and-conquer exact greedy removal pass over `rem` under full
+/// deduction (local GAC + 6-sweep `Either` refutation).
+///
+/// Invariant: `state` is the pure local-GAC fixed point of `fixed`, which holds
+/// all already-kept prefix clues plus all not-yet-visited suffix clues. At each
+/// leaf `[only]`, `state` is already narrowed by every other clue, so only
+/// `shave_either_in_place` runs when `state` is not solved and `fixed` holds an
+/// `Either` clue.
+fn prune_range_full<S: GenerateSink>(
+    board: Board,
+    state: &Candidates,
+    rem: &[Clue],
+    fixed: &mut Vec<Clue>,
+    kept: &mut Vec<Clue>,
+    sink: &mut S,
+) {
+    if rem.is_empty() || state.is_solved() {
+        return;
+    }
+    if let [only] = rem {
+        if fixed.iter().any(|c| matches!(c, Clue::Either { .. })) {
+            let mut full = state.clone();
+            let mut step_sink = S::Deduce::default();
+            shave_either_in_place(&mut full, fixed, &mut step_sink);
+            sink.on_deduce(step_sink);
+            if full.is_solved() {
+                return;
+            }
+        }
+        kept.push(*only);
+        return;
+    }
+    let mid = rem.len() / 2;
+    let (left, right) = rem.split_at(mid);
+
+    let base_len = fixed.len();
+    fixed.extend_from_slice(right);
+    let state_with_right = advance_state(board, state.clone(), fixed, base_len, sink);
+    let kept_before_left = kept.len();
+    prune_range_full(board, &state_with_right, left, fixed, kept, sink);
+    fixed.truncate(base_len);
+
+    if kept.len() == kept_before_left {
+        prune_range_full(board, state, right, fixed, kept, sink);
+    } else {
+        if let Some(kept_left) = kept.get(kept_before_left..) {
+            fixed.extend_from_slice(kept_left);
+        }
+        let state_with_left = advance_state(board, state.clone(), fixed, base_len, sink);
+        prune_range_full(board, &state_with_left, right, fixed, kept, sink);
+    }
+    fixed.truncate(base_len);
+}
+
+/// Relational kind bucket index for balanced-kind pruning.
+fn prune_kind_index(clue: Clue) -> Option<usize> {
+    match clue {
+        Clue::Vertical(..) => Some(0),
+        Clue::Near(..) => Some(1),
+        Clue::Directional { .. } => Some(2),
+        Clue::Between { .. } => Some(3),
+        Clue::Either { .. } => Some(4),
+        Clue::Open { .. } => None,
+    }
+}
+
+/// One greedy removal pass in kind-balanced seeded order: a clue goes if the
+/// rest still solve. Over-represented relational kinds are visited earlier so
+/// scarcer kinds survive more often, and Open clues are visited last. A clue
+/// kept was needed when visited, and later removals only make that truer, so
+/// the result is irredundant.
 fn prune<S: GenerateSink>(
     board: Board,
     clues: &mut Vec<Clue>,
+    solution: &Grid,
+    target_open: usize,
     rng: &mut Rng,
     sink: &mut S,
     scratch: &mut PruneScratch,
@@ -801,13 +1164,83 @@ fn prune<S: GenerateSink>(
         }
     }
     rng.shuffle(&mut scratch.order);
+    let mut by_kind: [Vec<Clue>; 5] = [Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new()];
+    for &c in &scratch.order {
+        if let Some(idx) = prune_kind_index(c) {
+            if let Some(bucket) = by_kind.get_mut(idx) {
+                bucket.push(c);
+            }
+        }
+    }
+    let total = scratch.order.len();
+    scratch.order.clear();
+    for _ in 0..total {
+        let mut best_k = None;
+        let mut best_len = 0usize;
+        for (k, bucket) in by_kind.iter().enumerate() {
+            if bucket.len() > best_len {
+                best_len = bucket.len();
+                best_k = Some(k);
+            }
+        }
+        let Some(k) = best_k else {
+            break;
+        };
+        if let Some(clue) = by_kind.get_mut(k).and_then(Vec::pop) {
+            scratch.order.push(clue);
+        }
+    }
     rng.shuffle(&mut scratch.opens);
     scratch.order.extend_from_slice(&scratch.opens);
 
+    let initial = Candidates::new(board);
+    let has_either = scratch
+        .order
+        .iter()
+        .any(|c| matches!(c, Clue::Either { .. }));
+    if !has_either || is_solved_by_local_gac(board, &scratch.order, solution) {
+        clues.clear();
+        scratch.fixed.clear();
+        // Stage 1: fast O(M log M) divide-and-conquer prune under pure local GAC.
+        prune_range(
+            board,
+            &initial,
+            &scratch.order,
+            &mut scratch.fixed,
+            clues,
+            sink,
+        );
+        // If Stage 1 already dropped Open clues, the caller will top up and
+        // prune again, so skip Stage 2 on this intermediate round.
+        if open_count(clues) < target_open
+            || !clues.iter().any(|c| matches!(c, Clue::Either { .. }))
+        {
+            return;
+        }
+        scratch.order.clear();
+        for &c in clues.iter() {
+            if !matches!(c, Clue::Either { .. } | Clue::Open { .. }) {
+                scratch.order.push(c);
+            }
+        }
+        for &c in clues.iter() {
+            if matches!(c, Clue::Either { .. }) {
+                scratch.order.push(c);
+            }
+        }
+        for &c in clues.iter() {
+            if matches!(c, Clue::Open { .. }) {
+                scratch.order.push(c);
+            }
+        }
+    }
+    // Stage 2: divide-and-conquer prune under full deduction (GAC + 6-sweep
+    // Either refutation). Definite relational clues are visited before `Either`
+    // clues (keeping forks alive so definite clues drop first and force true
+    // branching), and `Open` clues are visited last.
     clues.clear();
     scratch.fixed.clear();
-    let initial = Candidates::new(board);
-    prune_range(
+    prune_range_full(
         board,
         &initial,
         &scratch.order,
@@ -861,6 +1294,16 @@ mod tests {
                 Clue::Open { tile: t, position } => {
                     out.extend([5].into_iter().chain(tile(t)).chain([position]));
                 }
+                Clue::Either {
+                    tile: t,
+                    first,
+                    second,
+                } => out.extend(
+                    [6].into_iter()
+                        .chain(tile(t))
+                        .chain(tile(first))
+                        .chain(tile(second)),
+                ),
             }
         }
         out
@@ -885,13 +1328,13 @@ mod tests {
     #[wasm_bindgen_test::wasm_bindgen_test]
     fn golden_vectors() {
         let vectors: [(u8, u8, u8, u8, u64, usize); 7] = [
-            (3, 4, 0, 1, 0xacac_b35c_a07a_8ca7, 6),
-            (3, 4, 2, 2, 0x4d7c_9526_6d6b_f145, 6),
-            (4, 4, 1, 3, 0x3e4a_a7df_43ab_391a, 10),
-            (5, 5, 3, 4, 0xf70f_15cf_887c_fb02, 14),
-            (6, 6, 4, 5, 0x2fa4_443e_ba1d_9a93, 25),
-            (16, 9, 6, 6, 0x02eb_f2ff_0bc1_1803, 86),
-            (16, 8, 6, 6, 0x5515_9579_7b6f_9208, 79),
+            (3, 4, 0, 1, 0x22bf_096a_6f4c_b9e0, 7),
+            (3, 4, 2, 2, 0x12a6_55d8_8eec_f775, 7),
+            (4, 4, 1, 3, 0x00d3_613c_bd0f_1a99, 9),
+            (5, 5, 3, 4, 0x5f27_dbaa_0d01_72a4, 17),
+            (6, 6, 4, 5, 0x1b05_f692_9a72_ea6f, 22),
+            (16, 9, 6, 6, 0x4b33_8f2f_c355_0d6a, 95),
+            (16, 8, 6, 6, 0x9af5_c143_16c6_3031, 81),
         ];
         for (c, p, o, n, hash, clues) in vectors {
             let puz = make(c, p, o, n);
@@ -956,6 +1399,7 @@ mod tests {
     #[wasm_bindgen_test::wasm_bindgen_test]
     fn symmetric_clues_randomise_subject_order() {
         let mut vertical = (0usize, 0usize);
+        let mut either = (0usize, 0usize);
         let mut near = (0usize, 0usize);
         let mut between = (0usize, 0usize);
         for s in 1..=12u8 {
@@ -967,6 +1411,13 @@ mod tests {
                             vertical.0 += 1;
                         } else {
                             vertical.1 += 1;
+                        }
+                    }
+                    Clue::Either { tile, first, .. } => {
+                        if puz.solution().position_of(tile) == puz.solution().position_of(first) {
+                            either.0 += 1;
+                        } else {
+                            either.1 += 1;
                         }
                     }
                     Clue::Near(a, b) => {
@@ -990,6 +1441,10 @@ mod tests {
         assert!(
             vertical.0 > 0 && vertical.1 > 0,
             "Vertical order biased: {vertical:?}"
+        );
+        assert!(
+            either.0 > 0 && either.1 > 0,
+            "Either branch order biased: {either:?}"
         );
         assert!(near.0 > 0 && near.1 > 0, "Near order biased: {near:?}");
         assert!(
@@ -1154,6 +1609,7 @@ mod properties {
     fn larger_boards_have_balanced_clue_variety() {
         for (categories, positions) in [(6u8, 6u8), (8, 8)] {
             let mut vertical = 0usize;
+            let mut either = 0usize;
             let mut near = 0usize;
             let mut directional = 0usize;
             let mut between = 0usize;
@@ -1164,6 +1620,7 @@ mod properties {
                 for clue in puz.clues() {
                     match clue {
                         Clue::Vertical(..) => vertical += 1,
+                        Clue::Either { .. } => either += 1,
                         Clue::Near(..) => near += 1,
                         Clue::Directional { .. } => directional += 1,
                         Clue::Between { .. } => between += 1,
@@ -1171,13 +1628,17 @@ mod properties {
                     }
                 }
             }
-            let total = vertical + near + directional + between;
+            let total = vertical + either + near + directional + between;
             assert!(total > 0);
-            // Every relational kind gets fair representation; Between no longer
-            // dominates and Vertical/Near are well represented.
+            // Every relational kind gets fair representation; Between does not
+            // dominate and Vertical/Either/Near are all well represented.
             assert!(
-                vertical * 100 >= total * 15,
+                vertical * 100 >= total * 8,
                 "{categories}x{positions}: Vertical too low ({vertical}/{total})"
+            );
+            assert!(
+                either * 100 >= total * 8,
+                "{categories}x{positions}: Either too low ({either}/{total})"
             );
             assert!(
                 near * 100 >= total * 8,

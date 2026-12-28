@@ -3,7 +3,7 @@
 
 use std::collections::VecDeque;
 
-use crate::play::{Action, Failure, Outcome, Play, Status, View};
+use crate::play::{Action, CellId, Failure, Outcome, Play, Refusal, Status, View};
 use crate::puzzle::Puzzle;
 
 /// Maximum number of player turns kept in either the undo or redo stack.
@@ -83,14 +83,23 @@ struct RedoEntry {
     step: StepOutcome,
 }
 
-/// A puzzle in play with exact step history, forced-move cascading, and
-/// bounded undo/redo stacks.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct TrialState {
+    base: Play,
+    undo_stack: VecDeque<UndoEntry>,
+    redo_stack: VecDeque<RedoEntry>,
+    moves: Vec<Action>,
+}
+
+/// A puzzle in play with exact step history, forced-move cascading, bounded
+/// undo/redo stacks, and an optional scratchpad ("Try a path") checkpoint.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Session {
     play: Play,
     undo_stack: VecDeque<UndoEntry>,
     redo_stack: VecDeque<RedoEntry>,
     moves: Vec<Action>,
+    trial: Option<TrialState>,
 }
 
 impl Session {
@@ -102,6 +111,7 @@ impl Session {
             undo_stack: VecDeque::new(),
             redo_stack: VecDeque::new(),
             moves: Vec::new(),
+            trial: None,
         }
     }
 
@@ -148,25 +158,210 @@ impl Session {
     }
 
     /// Whether a turn can be taken back. Finished puzzles cannot be undone.
+    /// While trying a path, reflects only moves taken inside the trial.
     #[must_use]
     pub fn can_undo(&self) -> bool {
-        self.play.status() == Status::InProgress && !self.undo_stack.is_empty()
+        if self.play.status() != Status::InProgress {
+            return false;
+        }
+        self.trial
+            .as_ref()
+            .map_or(!self.undo_stack.is_empty(), |t| !t.undo_stack.is_empty())
     }
 
     /// Whether an undone turn can be re-applied.
     #[must_use]
     pub fn can_redo(&self) -> bool {
-        self.play.status() == Status::InProgress && !self.redo_stack.is_empty()
+        if self.play.status() != Status::InProgress {
+            return false;
+        }
+        self.trial
+            .as_ref()
+            .map_or(!self.redo_stack.is_empty(), |t| !t.redo_stack.is_empty())
+    }
+
+    /// Whether the session is currently in scratchpad ("Try a path") mode.
+    #[must_use]
+    pub const fn is_trying(&self) -> bool {
+        self.trial.is_some()
+    }
+
+    /// The committed [`Play`] snapshot saved when Try mode began, if active.
+    #[must_use]
+    pub fn trial_base(&self) -> Option<&Play> {
+        self.trial.as_ref().map(|t| &t.base)
+    }
+
+    /// Semantic [`View`] of the committed checkpoint saved when Try mode began,
+    /// if active. Lets front ends distinguish tentative state using only `View`
+    /// (ADR 0007).
+    #[must_use]
+    pub fn trial_base_view(&self) -> Option<View> {
+        self.trial.as_ref().map(|t| t.base.view())
+    }
+
+    /// True when `cell` holds a tentative answer placed during Try mode.
+    #[must_use]
+    pub fn is_trial_answer(&self, cell: CellId) -> bool {
+        self.trial.as_ref().is_some_and(|t| {
+            t.base.cell_answer(cell).is_none() && self.play.cell_answer(cell).is_some()
+        })
+    }
+
+    /// True when `tile` in `cell` was tentatively hidden during Try mode.
+    #[must_use]
+    pub fn is_trial_hidden(&self, cell: CellId, tile: u8) -> bool {
+        self.trial
+            .as_ref()
+            .is_some_and(|t| !t.base.is_hidden(cell, tile) && self.play.is_hidden(cell, tile))
+    }
+
+    /// Net tentative moves currently differing from the checkpoint (surviving
+    /// trial hides on still-open cells followed by surviving trial answers, in
+    /// the order the player placed them, plus any surviving cascaded answers).
+    #[must_use]
+    pub fn trial_net_moves(&self) -> Vec<Action> {
+        let Some(trial) = self.trial.as_ref() else {
+            return Vec::new();
+        };
+        let mut hides = Vec::new();
+        let mut answers = Vec::new();
+        for &action in &trial.moves {
+            match action {
+                Action::Hide { cell, tile }
+                    if self.play.cell_answer(cell).is_none()
+                        && !trial.base.is_hidden(cell, tile)
+                        && self.play.is_hidden(cell, tile)
+                        && !hides.contains(&action) =>
+                {
+                    hides.push(action);
+                }
+                Action::Choose { cell, tile }
+                    if trial.base.cell_answer(cell).is_none()
+                        && self.play.cell_answer(cell) == Some(tile)
+                        && !answers.contains(&action) =>
+                {
+                    answers.push(action);
+                }
+                _ => {}
+            }
+        }
+        // Include any surviving trial answers filled by forced cascading (or
+        // surviving hides/answers evicted past `MAX_HISTORY`) that are no
+        // longer listed in `trial.moves`.
+        let board = self.play.board();
+        for c in 0..board.categories() {
+            for p in 0..board.positions() {
+                let cell = CellId {
+                    category: c,
+                    position: p,
+                };
+                if trial.base.cell_answer(cell).is_none() {
+                    if let Some(tile) = self.play.cell_answer(cell) {
+                        let act = Action::Choose { cell, tile };
+                        if !answers.contains(&act) {
+                            answers.push(act);
+                        }
+                    } else {
+                        for tile in 0..board.positions() {
+                            if !trial.base.is_hidden(cell, tile) && self.play.is_hidden(cell, tile)
+                            {
+                                let act = Action::Hide { cell, tile };
+                                if !hides.contains(&act) {
+                                    hides.push(act);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        hides.extend(answers);
+        hides
+    }
+
+    /// Number of surviving tentative changes currently on the board in Try mode.
+    #[must_use]
+    pub fn trial_change_count(&self) -> usize {
+        self.trial_net_moves().len()
+    }
+
+    /// Drops a checkpoint on the current board and enters Try mode.
+    ///
+    /// Returns `false` if the puzzle is already finished or already in Try mode.
+    pub fn start_trial(&mut self) -> bool {
+        if self.play.status() != Status::InProgress || self.trial.is_some() {
+            return false;
+        }
+        self.trial = Some(TrialState {
+            base: self.play.clone(),
+            undo_stack: VecDeque::new(),
+            redo_stack: VecDeque::new(),
+            moves: Vec::new(),
+        });
+        true
+    }
+
+    /// Leaves Try mode and restores the exact committed board checkpoint,
+    /// leaving committed history, warnings, and stats untouched.
+    pub fn discard_trial(&mut self) -> bool {
+        let Some(trial) = self.trial.take() else {
+            return false;
+        };
+        self.play = trial.base;
+        true
+    }
+
+    /// Leaves Try mode and commits all surviving tentative moves onto the real
+    /// board through normal [`Self::apply`] rules (including checking and
+    /// cascades). Stops at the first warning or terminal outcome (`Won`/`Lost`).
+    pub fn keep_trial(&mut self) -> Vec<StepOutcome> {
+        let net = self.trial_net_moves();
+        let Some(trial) = self.trial.take() else {
+            return Vec::new();
+        };
+        self.play = trial.base;
+        let mut outcomes = Vec::with_capacity(net.len());
+        for action in net {
+            if self.play.status() != Status::InProgress {
+                break;
+            }
+            // Skip actions already satisfied by an earlier forced cascade.
+            let redundant = match action {
+                Action::Choose { cell, tile } => self.play.cell_answer(cell) == Some(tile),
+                Action::Hide { cell, tile } => {
+                    self.play.cell_answer(cell).is_some() || self.play.is_hidden(cell, tile)
+                }
+                Action::Restore { .. } | Action::Clear { .. } => true,
+            };
+            if redundant {
+                continue;
+            }
+            let step = self.apply(action);
+            let halt = matches!(
+                step.final_outcome(),
+                Outcome::Warning { .. } | Outcome::Won | Outcome::Lost { .. }
+            );
+            outcomes.push(step);
+            if halt {
+                break;
+            }
+        }
+        outcomes
     }
 
     /// Applies a player action and runs any bounded forced-move cascade it
     /// triggers.
     ///
-    /// A warning or refusal leaves the session and redo stack unchanged.
-    /// Backing out with [`Action::Clear`] or [`Action::Restore`] never triggers
-    /// a forced cascade, and [`Play::forced`] already returns `None` under
-    /// [`Failure::Quiet`].
+    /// While in Try mode (`is_trying()`), applies the action as an unchecked
+    /// scratchpad move with forced-move cascading (except under
+    /// [`Failure::Quiet`]) without checking the solution or ending the puzzle,
+    /// and locks pre-checkpoint answers and hides against overwriting,
+    /// clearing, or restoring.
     pub fn apply(&mut self, action: Action) -> StepOutcome {
+        if self.trial.is_some() {
+            return self.apply_trial(action);
+        }
         let (mut next, outcome) = self.play.step(action);
         if !is_taken(outcome) {
             return StepOutcome {
@@ -216,12 +411,96 @@ impl Session {
         step
     }
 
+    fn apply_trial(&mut self, action: Action) -> StepOutcome {
+        let locked = self.trial.as_ref().is_some_and(|t| match action {
+            Action::Choose { cell, .. } | Action::Clear { cell } => {
+                t.base.cell_answer(cell).is_some()
+            }
+            Action::Restore { cell, tile } => t.base.is_hidden(cell, tile),
+            Action::Hide { .. } => false,
+        });
+        if locked {
+            return StepOutcome {
+                action,
+                outcome: Outcome::Refused(Refusal::Given),
+                forced: Vec::new(),
+            };
+        }
+        let (mut next, outcome) = self.play.step_trial(action);
+        if !is_taken(outcome) {
+            return StepOutcome {
+                action,
+                outcome,
+                forced: Vec::new(),
+            };
+        }
+        let mut forced = Vec::new();
+        if outcome == Outcome::Applied
+            && self.play.failure() != Failure::Quiet
+            && !matches!(action, Action::Clear { .. } | Action::Restore { .. })
+        {
+            let board = next.board();
+            let max_cells = usize::from(board.categories()) * usize::from(board.positions());
+            for _ in 0..max_cells {
+                if next.has_dead_end() {
+                    break;
+                }
+                let Some(next_action) = next.forced() else {
+                    break;
+                };
+                let (after, next_outcome) = next.step_trial(next_action);
+                if next_outcome != Outcome::Applied {
+                    break;
+                }
+                next = after;
+                forced.push(ForcedMove {
+                    action: next_action,
+                    outcome: next_outcome,
+                });
+            }
+        }
+        let before = std::mem::replace(&mut self.play, next);
+        let step = StepOutcome {
+            action,
+            outcome,
+            forced,
+        };
+        if let Some(trial) = self.trial.as_mut() {
+            if trial.undo_stack.len() == MAX_HISTORY {
+                let _ = trial.undo_stack.pop_front();
+                if !trial.moves.is_empty() {
+                    let _ = trial.moves.remove(0);
+                }
+            }
+            trial.moves.push(action);
+            trial.undo_stack.push_back(UndoEntry {
+                before,
+                step: step.clone(),
+            });
+            trial.redo_stack.clear();
+        }
+        step
+    }
+
     /// Takes back the most recent player turn together with every forced move
     /// it cascaded, returning the undone turn. Returns `None` if there is
     /// nothing to undo or the puzzle has finished.
     pub fn undo(&mut self) -> Option<StepOutcome> {
         if !self.can_undo() {
             return None;
+        }
+        if let Some(trial) = self.trial.as_mut() {
+            let entry = trial.undo_stack.pop_back()?;
+            let _ = trial.moves.pop();
+            let after = std::mem::replace(&mut self.play, entry.before);
+            if trial.redo_stack.len() == MAX_HISTORY {
+                let _ = trial.redo_stack.pop_front();
+            }
+            trial.redo_stack.push_back(RedoEntry {
+                after,
+                step: entry.step.clone(),
+            });
+            return Some(entry.step);
         }
         let entry = self.undo_stack.pop_back()?;
         let _ = self.moves.pop();
@@ -239,6 +518,22 @@ impl Session {
     pub fn redo(&mut self) -> Option<StepOutcome> {
         if !self.can_redo() {
             return None;
+        }
+        if let Some(trial) = self.trial.as_mut() {
+            let entry = trial.redo_stack.pop_back()?;
+            let before = std::mem::replace(&mut self.play, entry.after);
+            if trial.undo_stack.len() == MAX_HISTORY {
+                let _ = trial.undo_stack.pop_front();
+                if !trial.moves.is_empty() {
+                    let _ = trial.moves.remove(0);
+                }
+            }
+            trial.moves.push(entry.step.action);
+            trial.undo_stack.push_back(UndoEntry {
+                before,
+                step: entry.step.clone(),
+            });
+            return Some(entry.step);
         }
         let entry = self.redo_stack.pop_back()?;
         let before = std::mem::replace(&mut self.play, entry.after);
@@ -553,6 +848,236 @@ mod tests {
             undone_count += 1;
         }
         assert_eq!(undone_count, MAX_HISTORY);
+    }
+
+    #[test]
+    fn trial_mode_allows_unchecked_moves_and_discard_restores_checkpoint() {
+        let puzzle = sample_puzzle();
+        let mut session = Session::from_puzzle(puzzle.clone(), Failure::LossOnFail);
+        let (cell, candidates) = first_open_cell(&session);
+        let truth =
+            puzzle.solution().cells()[usize::from(cell.category)][usize::from(cell.position)];
+        let wrong = candidates.into_iter().find(|&t| t != truth).unwrap();
+
+        let base_view = session.view();
+        assert!(session.start_trial());
+        assert!(session.is_trying());
+        assert!(!session.can_undo());
+
+        // Even under LossOnFail, a wrong choice inside Try mode is applied
+        // unchecked without ending the puzzle or touching committed history.
+        let step = session.apply(Action::Choose { cell, tile: wrong });
+        assert_eq!(step.outcome, Outcome::Applied);
+        assert_eq!(session.status(), Status::InProgress);
+        assert!(session.is_trial_answer(cell));
+        assert!(session.trial_change_count() >= 1);
+        assert!(session.player_moves().is_empty());
+        assert!(session.can_undo());
+
+        // Discard restores the exact checkpoint and leaves committed history clean.
+        assert!(session.discard_trial());
+        assert!(!session.is_trying());
+        assert_eq!(session.view(), base_view);
+        assert_eq!(session.status(), Status::InProgress);
+        assert!(session.player_moves().is_empty());
+        assert!(!session.can_undo());
+    }
+
+    #[test]
+    fn trial_mode_locks_committed_cells_and_supports_undo_redo() {
+        let puzzle = sample_puzzle();
+        let mut session = Session::from_puzzle(puzzle.clone(), Failure::WarningOnly);
+        let (committed_cell, candidates) = first_open_cell(&session);
+        let truth = puzzle.solution().cells()[usize::from(committed_cell.category)]
+            [usize::from(committed_cell.position)];
+        let wrong_hide = candidates.into_iter().find(|&t| t != truth).unwrap();
+        assert!(session
+            .apply(Action::Hide {
+                cell: committed_cell,
+                tile: wrong_hide
+            })
+            .applied());
+        let committed_moves = session.player_moves().to_vec();
+
+        assert!(session.start_trial());
+        // Restoring a pre-checkpoint hide is refused so committed work stays locked.
+        let refused = session.apply(Action::Restore {
+            cell: committed_cell,
+            tile: wrong_hide,
+        });
+        assert_eq!(
+            refused.outcome,
+            Outcome::Refused(crate::play::Refusal::Given)
+        );
+
+        // Making a trial move can be undone and redone inside Try mode.
+        let trial_action = Action::Choose {
+            cell: committed_cell,
+            tile: truth,
+        };
+        assert!(session.apply(trial_action).applied());
+        assert!(session.is_trial_answer(committed_cell));
+        assert!(session.undo().is_some());
+        assert!(!session.is_trial_answer(committed_cell));
+        assert!(!session.can_undo());
+        assert!(session.redo().is_some());
+        assert!(session.is_trial_answer(committed_cell));
+
+        assert!(session.discard_trial());
+        assert_eq!(session.player_moves(), committed_moves.as_slice());
+        assert!(session.can_undo());
+    }
+
+    #[test]
+    fn trial_keep_replays_only_surviving_net_moves_through_normal_rules() {
+        let puzzle = sample_puzzle();
+        let mut session = Session::from_puzzle(puzzle.clone(), Failure::LossOnFail);
+        let (cell, candidates) = first_open_cell(&session);
+        let truth =
+            puzzle.solution().cells()[usize::from(cell.category)][usize::from(cell.position)];
+        let wrong = candidates.into_iter().find(|&t| t != truth).unwrap();
+
+        assert!(session.start_trial());
+        // Place wrong tile, change mind and clear it, then place the right tile.
+        assert!(session
+            .apply(Action::Choose { cell, tile: wrong })
+            .applied());
+        assert!(session.apply(Action::Clear { cell }).applied());
+        assert_eq!(session.trial_change_count(), 0);
+        assert!(session
+            .apply(Action::Choose { cell, tile: truth })
+            .applied());
+        assert_eq!(session.trial_change_count(), 1);
+
+        // Keep replays ONLY the surviving right move, so LossOnFail does not trigger.
+        let steps = session.keep_trial();
+        assert!(!session.is_trying());
+        assert_eq!(steps.len(), 1);
+        assert!(steps[0].applied());
+        assert_ne!(session.status(), Status::Lost);
+        assert_eq!(session.play().cell_answer(cell), Some(truth));
+    }
+
+    #[test]
+    fn trial_mode_never_spoils_even_when_whole_board_is_filled() {
+        let puzzle = sample_puzzle();
+        let mut session = Session::from_puzzle(puzzle.clone(), Failure::WarningOnly);
+        assert!(session.start_trial());
+        for (c, row) in puzzle.solution().cells().iter().enumerate() {
+            for (p, &tile) in row.iter().enumerate() {
+                let cell = CellId {
+                    category: u8::try_from(c).unwrap(),
+                    position: u8::try_from(p).unwrap(),
+                };
+                if session.play().cell_answer(cell).is_none() {
+                    let step = session.apply(Action::Choose { cell, tile });
+                    assert_eq!(step.outcome, Outcome::Applied);
+                    assert_eq!(session.status(), Status::InProgress);
+                }
+            }
+        }
+        // Even with the exact solution filled in Try mode, status never flips to Won
+        // until the player explicitly chooses Keep.
+        assert_eq!(session.status(), Status::InProgress);
+        let steps = session.keep_trial();
+        assert!(!steps.is_empty());
+        assert_eq!(session.status(), Status::Won);
+    }
+
+    #[test]
+    fn trial_mode_cascades_forced_moves_and_reverts_atomically_on_undo() {
+        let puzzle = sample_puzzle();
+        let mut session = Session::from_puzzle(puzzle.clone(), Failure::WarningOnly);
+        let (cell, candidates) = first_open_cell(&session);
+        assert!(candidates.len() >= 2);
+
+        assert!(session.start_trial());
+        // Hide all but the last candidate in `cell`; the final Hide should
+        // auto-choose the sole remaining tile in pencil style.
+        let mut last_step = None;
+        for &tile in &candidates[..candidates.len() - 1] {
+            last_step = Some(session.apply(Action::Hide { cell, tile }));
+        }
+        let step = last_step.expect("at least one hide");
+        assert!(
+            step.forced
+                .iter()
+                .any(|f| matches!(f.action, Action::Choose { cell: c, .. } if c == cell)),
+            "sole remaining candidate should auto-choose in Try mode"
+        );
+        assert!(session.is_trial_answer(cell));
+        assert_eq!(session.play().cell_answer(cell), candidates.last().copied());
+
+        // Undoing that final Hide reverts both the Hide and its cascaded Choose.
+        let undone = session.undo().expect("undo trial cascade");
+        assert!(!undone.forced.is_empty());
+        assert!(!session.is_trial_answer(cell));
+        assert_eq!(session.play().cell_answer(cell), None);
+
+        // Under Quiet mode, Try mode does NOT auto-cascade either.
+        let mut quiet = Session::from_puzzle(puzzle, Failure::Quiet);
+        assert!(quiet.start_trial());
+        for &tile in &candidates[..candidates.len() - 1] {
+            let s = quiet.apply(Action::Hide { cell, tile });
+            assert!(s.forced.is_empty());
+        }
+        assert_eq!(quiet.play().cell_answer(cell), None);
+    }
+
+    #[test]
+    fn trial_mode_blocks_choose_overwrite_on_pre_checkpoint_answer() {
+        let puzzle = sample_puzzle();
+        let mut session = Session::from_puzzle(puzzle.clone(), Failure::WarningOnly);
+        let (cell, candidates) = first_open_cell(&session);
+        let truth =
+            puzzle.solution().cells()[usize::from(cell.category)][usize::from(cell.position)];
+        let other = candidates.into_iter().find(|&t| t != truth).unwrap();
+
+        assert!(session
+            .apply(Action::Choose { cell, tile: truth })
+            .applied());
+        assert!(session.start_trial());
+
+        // Overwriting a pre-checkpoint answer with Choose must be refused.
+        let overwrite = session.apply(Action::Choose { cell, tile: other });
+        assert_eq!(
+            overwrite.outcome,
+            Outcome::Refused(crate::play::Refusal::Given)
+        );
+        assert_eq!(session.play().cell_answer(cell), Some(truth));
+        assert!(!session.is_trial_answer(cell));
+    }
+
+    #[test]
+    fn trial_net_moves_recovers_hides_missing_from_trial_move_log() {
+        let puzzle = sample_puzzle();
+        let mut session = Session::from_puzzle(puzzle, Failure::Quiet);
+        let (cell, candidates) = first_open_cell(&session);
+        let hidden_tile = candidates[0];
+
+        assert!(session.start_trial());
+        assert!(session
+            .apply(Action::Hide {
+                cell,
+                tile: hidden_tile,
+            })
+            .applied());
+        assert!(session.is_trial_hidden(cell, hidden_tile));
+        // Simulate MAX_HISTORY eviction removing the hide from `trial.moves`.
+        if let Some(trial) = session.trial.as_mut() {
+            trial.moves.clear();
+        }
+        let net = session.trial_net_moves();
+        assert_eq!(
+            net,
+            vec![Action::Hide {
+                cell,
+                tile: hidden_tile,
+            }]
+        );
+        let steps = session.keep_trial();
+        assert_eq!(steps.len(), 1);
+        assert!(session.play().is_hidden(cell, hidden_tile));
     }
 }
 

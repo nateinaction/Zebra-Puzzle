@@ -29,3 +29,6 @@ mod oracle;
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod pareto_research;
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod disjunctive_research;
