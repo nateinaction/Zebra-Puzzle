@@ -1,7 +1,6 @@
-//! Deduction rule set v1.
+//! Deduction rule set (shipped with `GENERATOR_VERSION = 3`).
 //!
-//! Three rules, repeated until nothing changes, so the order of the clues
-//! never matters:
+//! Three local constraint-propagation rules repeat to a fixed point:
 //!
 //! 1. **Clue consistency:** a tile keeps a position only if the clue can
 //!    still be satisfied with it, given where the clue's other tiles may be.
@@ -10,7 +9,15 @@
 //! 3. **Hidden single:** a position only one tile of a category can take
 //!    belongs to that tile.
 //!
-//! There is no guessing and no look-ahead.
+//! When local propagation stalls without solving or contradicting, one
+//! bounded branching rule applies:
+//!
+//! 4. **1-ply `Either` branch refutation:** for each live `Either` clue, test
+//!    each of its two branches under at most `EITHER_SHAVE_MAX_SWEEPS` (6)
+//!    sweeps of local propagation; if one branch hits a contradiction, commit
+//!    the other branch and resume local propagation.
+//!
+//! There is no guessing and no recursive backtracking.
 
 use crate::clue::Clue;
 use crate::grid::{Board, Grid, Tile, MAX_POSITIONS};
@@ -33,7 +40,7 @@ fn pos_bit(position: u8) -> u16 {
 
 /// Positions that leave at least one *different* position available in `m`.
 #[inline]
-const fn other_pos(m: u16) -> u16 {
+pub(crate) const fn other_pos(m: u16) -> u16 {
     if m == 0 {
         0
     } else if m.is_power_of_two() {
@@ -41,6 +48,21 @@ const fn other_pos(m: u16) -> u16 {
     } else {
         u16::MAX
     }
+}
+
+/// True when both branches of a [`Clue::Either`] still have at least one valid
+/// tuple under `state`, so neither branch is already ruled out.
+#[inline]
+pub(crate) fn both_branches_live(
+    state: &Candidates,
+    tile: Tile,
+    first: Tile,
+    second: Tile,
+) -> bool {
+    let (ma, mb, mc) = (state.mask(tile), state.mask(first), state.mask(second));
+    let branch_first = (ma & mb) & other_pos(mc);
+    let branch_second = (ma & mc) & other_pos(mb);
+    branch_first != 0 && branch_second != 0
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -78,6 +100,20 @@ impl Candidates {
             MaskStore::Large(vec![all; cats * pos])
         };
         Self { board, masks }
+    }
+
+    /// Copies `other`'s masks into `self`, reusing heap storage when both
+    /// have the same board size.
+    pub(crate) fn copy_from(&mut self, other: &Self) {
+        self.board = other.board;
+        match (&mut self.masks, &other.masks) {
+            (MaskStore::Small(dst), MaskStore::Small(src)) => *dst = *src,
+            (MaskStore::Large(dst), MaskStore::Large(src)) => {
+                dst.clear();
+                dst.extend_from_slice(src);
+            }
+            _ => self.masks = other.masks.clone(),
+        }
     }
 
     /// The positions a tile may still take, one bit each (bit 0 is the first
@@ -464,6 +500,26 @@ pub(crate) fn deduce_with_sink<S: DeduceSink>(
     state
 }
 
+struct RefuteScratch {
+    prev_dirty: TileMask,
+    active_dirty: TileMask,
+    sweep_dirty: TileMask,
+    singles_seed: TileMask,
+    singles_out: TileMask,
+}
+
+impl RefuteScratch {
+    fn new(board: Board) -> Self {
+        Self {
+            prev_dirty: TileMask::empty(board),
+            active_dirty: TileMask::empty(board),
+            sweep_dirty: TileMask::empty(board),
+            singles_seed: TileMask::empty(board),
+            singles_out: TileMask::empty(board),
+        }
+    }
+}
+
 /// Runs at most `max_sweeps` of local GAC from `initial_dirty` and returns
 /// `true` iff `state` reaches a contradiction within that bound.
 fn gac_bounded_refutes(
@@ -471,47 +527,44 @@ fn gac_bounded_refutes(
     clues: &[Clue],
     initial_dirty: DirtyTiles,
     max_sweeps: u32,
+    scratch: &mut RefuteScratch,
 ) -> bool {
     if state.is_contradiction() {
         return true;
     }
-    let board = state.board;
-    let mut prev_dirty = TileMask::empty(board);
-    prev_dirty.insert_many(initial_dirty);
-    if prev_dirty.is_empty() {
+    scratch.prev_dirty.clear();
+    scratch.prev_dirty.insert_many(initial_dirty);
+    if scratch.prev_dirty.is_empty() {
         return false;
     }
-    let mut active_dirty = TileMask::empty(board);
-    let mut sweep_dirty = TileMask::empty(board);
-    let mut singles_seed = prev_dirty.clone();
-    let mut singles_out = TileMask::empty(board);
+    scratch.singles_seed.copy_from(&scratch.prev_dirty);
 
     for _ in 0..max_sweeps {
-        sweep_dirty.clear();
-        active_dirty.copy_from(&prev_dirty);
+        scratch.sweep_dirty.clear();
+        scratch.active_dirty.copy_from(&scratch.prev_dirty);
         for &clue in clues {
             if matches!(clue, Clue::Open { .. }) {
                 continue;
             }
-            if !active_dirty.is_full() && !active_dirty.intersects_clue(clue) {
+            if !scratch.active_dirty.is_full() && !scratch.active_dirty.intersects_clue(clue) {
                 continue;
             }
             let bits = filter_clue_dirty(state, clue);
             if !bits.is_empty() {
-                sweep_dirty.insert_many(bits);
-                active_dirty.insert_many(bits);
+                scratch.sweep_dirty.insert_many(bits);
+                scratch.active_dirty.insert_many(bits);
             }
         }
-        singles_seed.or_assign(&sweep_dirty);
-        singles_out.clear();
-        apply_singles_fixed_point(state, &singles_seed, &mut singles_out);
-        singles_seed.clear();
+        scratch.singles_seed.or_assign(&scratch.sweep_dirty);
+        scratch.singles_out.clear();
+        apply_singles_fixed_point(state, &scratch.singles_seed, &mut scratch.singles_out);
+        scratch.singles_seed.clear();
         if state.is_contradiction() {
             return true;
         }
-        prev_dirty.copy_from(&sweep_dirty);
-        prev_dirty.or_assign(&singles_out);
-        if prev_dirty.is_empty() {
+        scratch.prev_dirty.copy_from(&scratch.sweep_dirty);
+        scratch.prev_dirty.or_assign(&scratch.singles_out);
+        if scratch.prev_dirty.is_empty() {
             return false;
         }
     }
@@ -534,6 +587,8 @@ pub(crate) fn shave_either_in_place<S: DeduceSink>(
     {
         return;
     }
+    let mut trial = state.clone();
+    let mut scratch = RefuteScratch::new(state.board);
     for _ in 0..MAX_SHAVE_ROUNDS {
         if state.is_solved() || state.is_contradiction() {
             break;
@@ -548,29 +603,30 @@ pub(crate) fn shave_either_in_place<S: DeduceSink>(
             else {
                 continue;
             };
-            let (ma, mb, mc) = (state.mask(tile), state.mask(first), state.mask(second));
-            let live_first = (ma & mb) & other_pos(mc) != 0;
-            let live_second = (ma & mc) & other_pos(mb) != 0;
-            if !live_first || !live_second {
+            if !both_branches_live(state, tile, first, second) {
                 continue;
             }
 
-            let mut trial = state.clone();
+            trial.copy_from(state);
             let d1 = filter_clue_dirty(&mut trial, Clue::Vertical(tile, first));
-            if gac_bounded_refutes(&mut trial, clues, d1, EITHER_SHAVE_MAX_SWEEPS) {
+            if gac_bounded_refutes(&mut trial, clues, d1, EITHER_SHAVE_MAX_SWEEPS, &mut scratch) {
                 let committed = filter_clue_dirty(state, Clue::Vertical(tile, second));
-                propagate_after_shave(state, clues, committed, sink);
-                progress = true;
-                break;
+                if !committed.is_empty() {
+                    propagate_after_shave(state, clues, committed, sink);
+                    progress = true;
+                    break;
+                }
             }
 
-            let mut trial2 = state.clone();
-            let d2 = filter_clue_dirty(&mut trial2, Clue::Vertical(tile, second));
-            if gac_bounded_refutes(&mut trial2, clues, d2, EITHER_SHAVE_MAX_SWEEPS) {
+            trial.copy_from(state);
+            let d2 = filter_clue_dirty(&mut trial, Clue::Vertical(tile, second));
+            if gac_bounded_refutes(&mut trial, clues, d2, EITHER_SHAVE_MAX_SWEEPS, &mut scratch) {
                 let committed = filter_clue_dirty(state, Clue::Vertical(tile, first));
-                propagate_after_shave(state, clues, committed, sink);
-                progress = true;
-                break;
+                if !committed.is_empty() {
+                    propagate_after_shave(state, clues, committed, sink);
+                    progress = true;
+                    break;
+                }
             }
         }
         if !progress {
@@ -1698,6 +1754,61 @@ mod tests {
                 }
             }
         }
+    }
+    #[test]
+    fn shave_either_continues_past_noop_commit_to_later_either_clues() {
+        // Construct a board where the first `Either` clue refutes branch 1
+        // (emptying position 2 in category 1), yet committing branch 2 narrows
+        // zero mask bits (`committed.is_empty()`). `shave_either_in_place`
+        // must continue to the second `Either` clue instead of spinning
+        // `MAX_SHAVE_ROUNDS` times on the first clue.
+        let board = board(3, 4);
+        let a0 = tile(0, 0);
+        let a1 = tile(0, 1);
+        let b0 = tile(1, 0);
+        let b1 = tile(1, 1);
+        let b2 = tile(1, 2);
+        let b3 = tile(1, 3);
+        let c0 = tile(2, 0);
+        let c1 = tile(2, 1);
+        let c2 = tile(2, 2);
+
+        let mut state = Candidates::new(board)
+            .without_tile_at(a0, 2)
+            .without_tile_at(a0, 3)
+            .without_tile_at(a1, 0)
+            .without_tile_at(a1, 1)
+            .without_tile_at(b0, 3)
+            .without_tile_at(b1, 2)
+            .without_tile_at(b1, 3)
+            .without_tile_at(b2, 2)
+            .without_tile_at(b3, 2)
+            .without_tile_at(c0, 2)
+            .without_tile_at(c0, 3)
+            .with_tile_at(c1, 2)
+            .with_tile_at(c2, 3);
+
+        let clues = [
+            Clue::Either {
+                tile: a0,
+                first: b0,
+                second: b1,
+            },
+            Clue::Either {
+                tile: a1,
+                first: c1,
+                second: c2,
+            },
+            Clue::Near(a1, c0),
+        ];
+        let mut metrics = super::DeduceStats::default();
+        super::shave_either_in_place(&mut state, &clues, &mut metrics);
+        assert_eq!(state.mask(a1), 1u16 << 2);
+        assert!(
+            metrics.sweeps < 10,
+            "unexpected spin: {} sweeps",
+            metrics.sweeps
+        );
     }
 }
 

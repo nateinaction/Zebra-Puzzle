@@ -424,7 +424,7 @@ fn Game(
     );
 
     let trying = RwSignal::new(false);
-    let trial_base = RwSignal::new(None::<Play>);
+    let trial_base = RwSignal::new(None::<zebra_core::play::View>);
     let trial_changes = RwSignal::new(0usize);
     // The crossed-out clues as they were when the path started, if one is active.
     let trial_marks_base = RwSignal::new(None::<Vec<bool>>);
@@ -645,7 +645,7 @@ fn Game(
             return;
         }
         trial_marks_base.set(Some(clues_used.get_untracked()));
-        trial_base.set(session.with_value(|s| s.trial_base().cloned()));
+        trial_base.set(session.with_value(session::WebSession::trial_base_view));
         trying.set(true);
         trial_changes.set(0);
         can_undo.set(false);
@@ -655,24 +655,7 @@ fn Game(
         announcer.announce(say("announce-trial-started", &[]));
     };
 
-    let discard_trial = move || {
-        let had_changes = can_undo.get_untracked();
-        let discarded = session
-            .try_update_value(session::WebSession::discard_trial)
-            .unwrap_or(false);
-        if !discarded {
-            return;
-        }
-        let restored_marks = trial_marks_base.get_untracked();
-        trial_marks_base.set(None);
-        if let Some(marks) = restored_marks {
-            if let Some(lit) = highlight.get_untracked() {
-                if marks.get(lit).copied().unwrap_or(false) {
-                    highlight.set(None);
-                }
-            }
-            clues_used.set(marks);
-        }
+    let finish_trial_ui = move || {
         play.set(session.with_value(|s| s.play().clone()));
         trial_base.set(None);
         trying.set(false);
@@ -681,6 +664,34 @@ fn Game(
         undone.set(Vec::new());
         popover_open.set(false);
         clue_pop.set(None);
+    };
+
+    let restore_trial_marks = move |base_marks: Option<Vec<bool>>| {
+        if let Some(marks) = base_marks {
+            if let Some(lit) = highlight.get_untracked() {
+                if marks.get(lit).copied().unwrap_or(false) {
+                    highlight.set(None);
+                }
+            }
+            clues_used.set(marks);
+        }
+    };
+
+    let discard_trial = move || {
+        let restored_marks = trial_marks_base.get_untracked();
+        let marks_changed = restored_marks
+            .as_ref()
+            .is_some_and(|base| clues_used.with_untracked(|cur| cur != base));
+        let had_changes = trial_changes.get_untracked() > 0 || marks_changed;
+        let discarded = session
+            .try_update_value(session::WebSession::discard_trial)
+            .unwrap_or(false);
+        if !discarded {
+            return;
+        }
+        trial_marks_base.set(None);
+        restore_trial_marks(restored_marks);
+        finish_trial_ui();
         let discarded = say("announce-trial-discarded", &[]);
         if had_changes {
             show(discarded, false);
@@ -698,24 +709,28 @@ fn Game(
         let Some(steps) = session.try_update_value(session::WebSession::keep_trial) else {
             return;
         };
-        if let Some(base) = base_marks {
+        let problem = steps.iter().any(|step| {
+            matches!(
+                step.final_outcome(),
+                Outcome::Warning { .. } | Outcome::Lost { .. } | Outcome::Refused(_)
+            )
+        });
+        if problem {
+            restore_trial_marks(base_marks);
+        } else if let Some(base) = base_marks {
             for (idx, (&was, &now)) in base.iter().zip(&current_marks).enumerate() {
                 if was != now {
-                    if let Ok(step_idx) = u16::try_from(idx) {
-                        session.update_value(|s| s.record_clue(step_idx, now));
+                    match u16::try_from(idx) {
+                        Ok(step_idx) => session.update_value(|s| s.record_clue(step_idx, now)),
+                        Err(_) => {
+                            tracing::error!(index = idx, "more clues than a step can name");
+                        }
                     }
                 }
             }
         }
         warnings.set(session.with_value(session::WebSession::warnings));
-        play.set(session.with_value(|s| s.play().clone()));
-        trial_base.set(None);
-        trying.set(false);
-        trial_changes.set(0);
-        can_undo.set(session.with_value(session::WebSession::can_undo));
-        undone.set(Vec::new());
-        popover_open.set(false);
-        clue_pop.set(None);
+        finish_trial_ui();
         save_steps();
 
         let mut chosen_cue = None;
@@ -727,7 +742,7 @@ fn Game(
             let final_out = step.final_outcome();
             if matches!(
                 final_out,
-                Outcome::Warning { .. } | Outcome::Won | Outcome::Lost { .. }
+                Outcome::Warning { .. } | Outcome::Won | Outcome::Lost { .. } | Outcome::Refused(_)
             ) {
                 report_outcome(step.final_action(), final_out, false);
                 reported_special = true;
@@ -739,8 +754,10 @@ fn Game(
         if let Some(which) = chosen_cue {
             cue(which);
         }
-        if session.with_value(session::WebSession::status) == Status::InProgress {
-            focus_soon(dom_ids::TRIAL_START.to_string());
+        match session.with_value(session::WebSession::status) {
+            Status::InProgress => focus_soon(dom_ids::TRIAL_START.to_string()),
+            Status::Lost => focus_soon(dom_ids::STATUS_TRY_AGAIN.to_string()),
+            Status::Won => focus_soon(dom_ids::STATUS_NEW_PUZZLE.to_string()),
         }
     };
 
@@ -949,6 +966,7 @@ fn Game(
                 mode=clue_mode
                 on_screen
                 popup=clue_pop
+                board_popover=popover_open.into()
                 reveal
                 can_undo=can_undo.into()
                 on_undo=Callback::new(move |()| undo())
@@ -956,7 +974,14 @@ fn Game(
                     in_progress: Signal::derive(move || view.with(|v| v.status == Status::InProgress)),
                     trying: trying.into(),
                     changes: trial_changes.into(),
-                    dirty: Signal::derive(move || trying.get() && can_undo.get()),
+                    dirty: Signal::derive(move || {
+                        trying.get()
+                            && (trial_changes.get() > 0
+                                || trial_marks_base.with(|b| {
+                                    b.as_ref()
+                                        .is_some_and(|base| clues_used.with(|cur| cur != base))
+                                }))
+                    }),
                     marks_before: trial_marks_base.into(),
                     on_start: Callback::new(move |()| start_trial()),
                     on_discard: Callback::new(move |()| discard_trial()),

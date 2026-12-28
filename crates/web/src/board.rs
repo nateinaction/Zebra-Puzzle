@@ -12,7 +12,7 @@ use leptos::prelude::*;
 use leptos::wasm_bindgen::JsCast;
 use zebra_core::clue::Clue;
 use zebra_core::grid::Tile;
-use zebra_core::play::{Action, CellContent, CellId, CellView, Play, Status, View};
+use zebra_core::play::{Action, CellContent, CellId, CellView, Status, View};
 use zebra_core::tiles::{Family, Name};
 use zebra_text::Arg;
 
@@ -35,18 +35,6 @@ use crate::ui::{bool_attr, boxed_ev, boxed_fn, say_text};
 /// saturating fallback is never reached and could only fail to match.
 fn small(n: usize) -> u8 {
     u8::try_from(n).unwrap_or(u8::MAX)
-}
-
-/// Whether `play` has `tile` placed anywhere in its category, given or answered,
-/// which rules the tile out of every other cell of that category.
-fn is_placed(play: &Play, category: u8, tile: u8, positions: usize) -> bool {
-    (0..positions).any(|p| {
-        let cell = CellId {
-            category,
-            position: small(p),
-        };
-        play.cell_answer(cell) == Some(tile)
-    })
 }
 
 /// Compact `Copy` summary of one cell's state so per-cell memos avoid cloning
@@ -146,8 +134,8 @@ pub fn Board(
     failed: RwSignal<Option<(usize, usize, Option<usize>)>>,
     /// Steps reverted by the most recent undo, marked until the next action.
     undone: RwSignal<Vec<Step>>,
-    /// Committed checkpoint saved when Try-a-path mode is active, if any.
-    trial_base: RwSignal<Option<Play>>,
+    /// Semantic view of the committed checkpoint saved when Try-a-path mode is active, if any.
+    trial_base: RwSignal<Option<View>>,
     /// Dispatches a player board action.
     on_action: Callback<Action>,
     /// Announces a message to screen readers.
@@ -295,21 +283,29 @@ pub fn Board(
     let with_cell_untracked = move |r: usize, c: usize, f: &dyn Fn(&CellView) -> bool| {
         view.with_untracked(|v| v.cells.get(r).and_then(|row| row.get(c)).is_some_and(f))
     };
+    let with_base_cell = move |r: usize, c: usize, f: &dyn Fn(&CellView) -> bool| {
+        trial_base.with(|base| {
+            base.as_ref()
+                .and_then(|v| v.cells.get(r))
+                .and_then(|row| row.get(c))
+                .is_some_and(f)
+        })
+    };
+    let with_base_cell_untracked = move |r: usize, c: usize, f: &dyn Fn(&CellView) -> bool| {
+        trial_base.with_untracked(|base| {
+            base.as_ref()
+                .and_then(|v| v.cells.get(r))
+                .and_then(|row| row.get(c))
+                .is_some_and(f)
+        })
+    };
 
     let open_popover = move |r: usize, c: usize, t: Option<usize>| {
         if let Some(t) = t {
-            let locked_hidden = trial_base.with_untracked(|base| {
-                base.as_ref().is_some_and(|b| {
-                    b.is_hidden(
-                        CellId {
-                            category: small(r),
-                            position: small(c),
-                        },
-                        small(t),
-                    )
-                })
-            });
+            let locked_hidden = with_base_cell_untracked(r, c, &|cv| cv.hidden.contains(&small(t)));
             if locked_hidden {
+                popover.set(None);
+                popover_open.set(false);
                 return;
             }
             let ruled_out = with_cell_untracked(r, c, &|cv| {
@@ -328,16 +324,12 @@ pub fn Board(
                 return;
             }
         } else {
-            let locked_answer = trial_base.with_untracked(|base| {
-                base.as_ref().is_some_and(|b| {
-                    b.cell_answer(CellId {
-                        category: small(r),
-                        position: small(c),
-                    })
-                    .is_some()
-                })
+            let locked_answer = with_base_cell_untracked(r, c, &|cv| {
+                matches!(cv.content, CellContent::Answered(_))
             });
             if locked_answer {
+                popover.set(None);
+                popover_open.set(false);
                 return;
             }
         }
@@ -495,16 +487,13 @@ pub fn Board(
             let h = popover.get().map(|p| (p.r, p.c)).or_else(|| hover.get());
             (reach_attr(game::reach(h, r, c)), game::band(h, r, c))
         });
-        let cell_id_core = CellId {
-            category: small(r),
-            position: small(c),
-        };
         let is_trial_answer = Memo::new(move |_| {
-            trial_base.with(|base| {
-                base.as_ref().is_some_and(|b| {
-                    b.cell_answer(cell_id_core).is_none() && answer.get().is_some()
-                })
-            })
+            matches!(summary.get(), CellSummary::Answered(_))
+                && with_base_cell(r, c, &|cv| matches!(cv.content, CellContent::Open(_)))
+        });
+        let is_locked_answer = Memo::new(move |_| {
+            matches!(summary.get(), CellSummary::Answered(_))
+                && with_base_cell(r, c, &|cv| matches!(cv.content, CellContent::Answered(_)))
         });
         let brief = move || match summary.get() {
             CellSummary::Given(t) => say(
@@ -518,6 +507,8 @@ pub fn Board(
             CellSummary::Answered(t) => say(
                 if is_trial_answer.get() {
                     "cell-trial-answered"
+                } else if is_locked_answer.get() {
+                    "cell-trial-locked"
                 } else {
                     "cell-answered"
                 },
@@ -548,33 +539,28 @@ pub fn Board(
                 });
                 let tile_lit = lit_tile.get(r).and_then(|row| row.get(t)).copied();
                 let is_trial_hidden = Memo::new(move |_| {
-                    trial_base.with(|base| {
-                        base.as_ref().is_some_and(|b| {
-                            !b.is_hidden(cell_id_core, small(t))
-                                && status.get() == TileStatus::Hidden
-                        })
-                    })
+                    status.get() == TileStatus::Hidden
+                        && with_base_cell(r, c, &|cv| !cv.hidden.contains(&small(t)))
                 });
                 // Ruled out only by a tile the path placed, not by the checkpoint.
                 let is_trial_ruled_out = Memo::new(move |_| {
-                    trial_base.with(|base| {
-                        base.as_ref().is_some_and(|b| {
-                            status.get() == TileStatus::RuledOut
-                                && !is_placed(b, small(r), small(t), positions)
+                    status.get() == TileStatus::RuledOut
+                        && with_base_cell(r, c, &|cv| {
+                            tile_status(cv, small(t)) != TileStatus::RuledOut
                         })
-                    })
                 });
                 let is_locked_hidden = Memo::new(move |_| {
-                    trial_base.with(|base| {
-                        base.as_ref()
-                            .is_some_and(|b| b.is_hidden(cell_id_core, small(t)))
-                    })
+                    with_base_cell(r, c, &|cv| cv.hidden.contains(&small(t)))
                 });
                 let label = move || {
                     let id = match status.get() {
                         TileStatus::Candidate => "candidate-open",
                         TileStatus::Hidden if is_trial_hidden.get() => "candidate-trial-hidden",
+                        TileStatus::Hidden if is_locked_hidden.get() => "candidate-trial-locked",
                         TileStatus::Hidden => "candidate-hidden",
+                        TileStatus::RuledOut if is_trial_ruled_out.get() => {
+                            "candidate-trial-ruled-out"
+                        }
                         TileStatus::RuledOut => "candidate-ruled-out",
                     };
                     say(id, &[("tile", Arg::from(tile_name(r, t)))])
@@ -664,6 +650,7 @@ pub fn Board(
                 class="cell"
                 tabindex=boxed_fn(Box::new(move || if cursor.get() == (r, c) { "0" } else { "-1" }))
                 aria-label=boxed_fn(Box::new(brief))
+                aria-disabled=boxed_fn(Box::new(move || is_locked_answer.get().then_some("true")))
                 data-state=boxed_fn(Box::new(move || summary.get().state()))
                 data-lit="false"
                 data-failed=boxed_fn(Box::new(move || bool_attr(failed.get().is_some_and(|(fr, fc, _)| fr == r && fc == c))))

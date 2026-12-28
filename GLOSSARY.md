@@ -56,7 +56,7 @@ A clue saying one tile is in the same position as either of two distinct tiles f
 A clue saying one tile is exactly one position from each of two others, in either order.
 
 **Deduction rule set**:
-The fixed rules by which a player (or the generator's solver) narrows candidates from the clues, with no guessing or look-ahead. A puzzle is solvable when these rules alone determine every cell.
+The fixed rules by which a player (or the generator's solver) narrows candidates from the clues: local constraint propagation plus 1-ply `Either` branch refutation (up to 6 sweeps), with no guessing or arbitrary backtracking. A puzzle is solvable when these rules alone determine every cell.
 _Avoid_: Solver, strategy
 
 **Open clue**:

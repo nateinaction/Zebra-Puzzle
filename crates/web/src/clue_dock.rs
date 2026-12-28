@@ -486,8 +486,11 @@ fn filters(
         .into_iter()
         .map(|kind| {
             let desc_id = dom_ids::dock_filter_count_id(kind.attr());
-            let counts =
-                move || clues.with_value(|all| used.with(|marks| kind_counts(all, marks, kind)));
+            let counts = move || {
+                let away =
+                    used.with(|marks| trial.marks_before.with(|b| put_away(marks, b.as_deref())));
+                clues.with_value(|all| kind_counts(all, &away, kind))
+            };
             let badge = move || {
                 let (remaining, total) = counts();
                 kind_count_badge(remaining, total)
@@ -707,7 +710,7 @@ fn trial_button(
             {trial_icon()}
             <span class="trial-label-full" aria-hidden="true">{boxed_fn(Box::new(move || i18n.say(face.get().words().0, &[])))}</span>
             <span class="trial-label-short" aria-hidden="true">{boxed_fn(Box::new(move || i18n.say(face.get().words().1, &[])))}</span>
-            <Show when=boxed_fn(Box::new(move || face.get() == TrialFace::Trying && trial.dirty.get()))>
+            <Show when=boxed_fn(Box::new(move || face.get() == TrialFace::Trying && trial.changes.get() > 0))>
                 <span class="trial-badge" aria-hidden="true">{boxed_fn(Box::new(move || trial.changes.get().to_string()))}</span>
             </Show>
         </button>
@@ -717,14 +720,29 @@ fn trial_button(
     }
 }
 
-/// Whether the player asked to finish the path. Playing on, or anything that
-/// leaves nothing to decide, takes the question back.
-fn track_asked(trial: TrialDock, popup: RwSignal<Option<usize>>) -> RwSignal<bool> {
+/// Whether the player asked to finish the path. Playing on (by pointer or
+/// keyboard), opening any popover, or anything that leaves nothing to decide
+/// takes the question back.
+fn track_asked(
+    trial: TrialDock,
+    popup: RwSignal<Option<usize>>,
+    board_popover: Signal<bool>,
+    used: RwSignal<Vec<bool>>,
+) -> RwSignal<bool> {
     let asked = RwSignal::new(false);
     Effect::new(move |_| {
-        if !trial.dirty.get() || popup.get().is_some() {
+        if !trial.dirty.get() || popup.get().is_some() || board_popover.get() {
             asked.set(false);
         }
+    });
+    // Playing on with keyboard (e.g. a quick action or clue toggle) dismisses
+    // the Discard/Keep row just like clicking outside the dock bar.
+    Effect::new(move |prev: Option<(usize, Vec<bool>)>| {
+        let now = (trial.changes.get(), used.get());
+        if prev.is_some_and(|p| p != now) {
+            asked.set(false);
+        }
+        now
     });
     // On pointerdown, since tiles and clue cards stop their clicks.
     let on_elsewhere = window_event_listener(ev::pointerdown, move |ev| {
@@ -761,6 +779,8 @@ pub fn ClueDock(
     on_screen: Memo<bool>,
     /// The clue whose popup is open; turning the page closes it.
     popup: RwSignal<Option<usize>>,
+    /// Whether a board tile/cell popover is open (playing via keyboard dismisses Deciding).
+    board_popover: Signal<bool>,
     /// A clue to bring onto the page; cleared once done.
     reveal: RwSignal<Option<usize>>,
     /// Whether there is a move to take back.
@@ -841,9 +861,8 @@ pub fn ClueDock(
     };
 
     let all_crossed_out = move || {
-        used.with(|marks| {
-            listed_clues.with_value(|all| all.iter().all(|&i| marks.get(i) == Some(&true)))
-        })
+        let away = used.with(|marks| trial.marks_before.with(|b| put_away(marks, b.as_deref())));
+        listed_clues.with_value(|all| all.iter().all(|&i| away.get(i) == Some(&true)))
     };
     let show_all_visible =
         move || passing.with(Vec::is_empty) && !listed_clues.with_value(Vec::is_empty);
@@ -860,7 +879,7 @@ pub fn ClueDock(
         })
     };
 
-    let asked = track_asked(trial, popup);
+    let asked = track_asked(trial, popup, board_popover, used);
     let face = Memo::new(move |_| {
         let trying = trial.in_progress.get() && trial.trying.get();
         TrialFace::of(trying, trial.dirty.get(), asked.get())
@@ -896,11 +915,16 @@ pub fn ClueDock(
                             id=dom_ids::DOCK_SHOW_ALL
                             class="dock-show-all"
                             on:click=boxed_ev(Box::new(move |_| {
-                                let include_hidden = used.with_untracked(|marks| {
+                                let include_hidden = {
+                                    let away = used.with_untracked(|marks| {
+                                        trial
+                                            .marks_before
+                                            .with_untracked(|b| put_away(marks, b.as_deref()))
+                                    });
                                     listed_clues.with_value(|all| {
-                                        all.iter().all(|&i| marks.get(i) == Some(&true))
+                                        all.iter().all(|&i| away.get(i) == Some(&true))
                                     })
-                                });
+                                };
                                 pager.update(|p| *p = p.show_all(include_hidden));
                             }))
                         >

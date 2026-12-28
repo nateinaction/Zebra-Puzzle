@@ -192,6 +192,14 @@ impl Session {
         self.trial.as_ref().map(|t| &t.base)
     }
 
+    /// Semantic [`View`] of the committed checkpoint saved when Try mode began,
+    /// if active. Lets front ends distinguish tentative state using only `View`
+    /// (ADR 0007).
+    #[must_use]
+    pub fn trial_base_view(&self) -> Option<View> {
+        self.trial.as_ref().map(|t| t.base.view())
+    }
+
     /// True when `cell` holds a tentative answer placed during Try mode.
     #[must_use]
     pub fn is_trial_answer(&self, cell: CellId) -> bool {
@@ -238,8 +246,9 @@ impl Session {
                 _ => {}
             }
         }
-        // Include any surviving trial answers filled by forced cascading inside
-        // Try mode that were not direct player Choose actions.
+        // Include any surviving trial answers filled by forced cascading (or
+        // surviving hides/answers evicted past `MAX_HISTORY`) that are no
+        // longer listed in `trial.moves`.
         let board = self.play.board();
         for c in 0..board.categories() {
             for p in 0..board.positions() {
@@ -252,6 +261,16 @@ impl Session {
                         let act = Action::Choose { cell, tile };
                         if !answers.contains(&act) {
                             answers.push(act);
+                        }
+                    } else {
+                        for tile in 0..board.positions() {
+                            if !trial.base.is_hidden(cell, tile) && self.play.is_hidden(cell, tile)
+                            {
+                                let act = Action::Hide { cell, tile };
+                                if !hides.contains(&act) {
+                                    hides.push(act);
+                                }
+                            }
                         }
                     }
                 }
@@ -335,8 +354,10 @@ impl Session {
     /// triggers.
     ///
     /// While in Try mode (`is_trying()`), applies the action as an unchecked
-    /// scratchpad move without cascading or ending the puzzle, and locks
-    /// pre-checkpoint answers/hides against clearing or restoring.
+    /// scratchpad move with forced-move cascading (except under
+    /// [`Failure::Quiet`]) without checking the solution or ending the puzzle,
+    /// and locks pre-checkpoint answers and hides against overwriting,
+    /// clearing, or restoring.
     pub fn apply(&mut self, action: Action) -> StepOutcome {
         if self.trial.is_some() {
             return self.apply_trial(action);
@@ -392,9 +413,11 @@ impl Session {
 
     fn apply_trial(&mut self, action: Action) -> StepOutcome {
         let locked = self.trial.as_ref().is_some_and(|t| match action {
-            Action::Clear { cell } => t.base.cell_answer(cell).is_some(),
+            Action::Choose { cell, .. } | Action::Clear { cell } => {
+                t.base.cell_answer(cell).is_some()
+            }
             Action::Restore { cell, tile } => t.base.is_hidden(cell, tile),
-            Action::Choose { .. } | Action::Hide { .. } => false,
+            Action::Hide { .. } => false,
         });
         if locked {
             return StepOutcome {
@@ -999,6 +1022,62 @@ mod tests {
             assert!(s.forced.is_empty());
         }
         assert_eq!(quiet.play().cell_answer(cell), None);
+    }
+
+    #[test]
+    fn trial_mode_blocks_choose_overwrite_on_pre_checkpoint_answer() {
+        let puzzle = sample_puzzle();
+        let mut session = Session::from_puzzle(puzzle.clone(), Failure::WarningOnly);
+        let (cell, candidates) = first_open_cell(&session);
+        let truth =
+            puzzle.solution().cells()[usize::from(cell.category)][usize::from(cell.position)];
+        let other = candidates.into_iter().find(|&t| t != truth).unwrap();
+
+        assert!(session
+            .apply(Action::Choose { cell, tile: truth })
+            .applied());
+        assert!(session.start_trial());
+
+        // Overwriting a pre-checkpoint answer with Choose must be refused.
+        let overwrite = session.apply(Action::Choose { cell, tile: other });
+        assert_eq!(
+            overwrite.outcome,
+            Outcome::Refused(crate::play::Refusal::Given)
+        );
+        assert_eq!(session.play().cell_answer(cell), Some(truth));
+        assert!(!session.is_trial_answer(cell));
+    }
+
+    #[test]
+    fn trial_net_moves_recovers_hides_missing_from_trial_move_log() {
+        let puzzle = sample_puzzle();
+        let mut session = Session::from_puzzle(puzzle, Failure::Quiet);
+        let (cell, candidates) = first_open_cell(&session);
+        let hidden_tile = candidates[0];
+
+        assert!(session.start_trial());
+        assert!(session
+            .apply(Action::Hide {
+                cell,
+                tile: hidden_tile,
+            })
+            .applied());
+        assert!(session.is_trial_hidden(cell, hidden_tile));
+        // Simulate MAX_HISTORY eviction removing the hide from `trial.moves`.
+        if let Some(trial) = session.trial.as_mut() {
+            trial.moves.clear();
+        }
+        let net = session.trial_net_moves();
+        assert_eq!(
+            net,
+            vec![Action::Hide {
+                cell,
+                tile: hidden_tile,
+            }]
+        );
+        let steps = session.keep_trial();
+        assert_eq!(steps.len(), 1);
+        assert!(session.play().is_hidden(cell, hidden_tile));
     }
 }
 

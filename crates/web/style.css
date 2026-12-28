@@ -476,11 +476,12 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
   .chip-icon { display: block; width: 1.15rem; height: 1.15rem; margin-left: 0.7rem; fill: currentColor; stroke: currentColor; stroke-width: 2; }
   .dock-count { font-size: 0.72rem; line-height: 1; }
   .dock-bar .dock-undo, .dock-bar .dock-trial { flex: 1.15 1 0; flex-direction: column; gap: 2px; padding: 2px; font-size: 0.72rem; line-height: 1; }
+  .trial-badge { position: absolute; top: 2px; right: 2px; }
   .trial-label-full { display: none; }
   .trial-label-short { display: block; }
   /* The whole row turns into the choice, as tall as the filters were. */
   .clue-dock[data-trial="deciding"] .dock-filters { display: none; }
-  .clue-dock[data-trial="deciding"] .dock-bar button { flex: 1.6 1 0; min-height: 58px; font-size: 0.8rem; }
+  .clue-dock[data-trial="deciding"] .dock-bar button { flex: 1.6 1 0; min-height: 2.75rem; font-size: 0.8rem; }
   .clue-dock[data-trial="deciding"] .dock-bar .help { flex: 0 0 3rem; min-width: 2.75rem; }
   .clue-dock[data-trial="deciding"] .dock-bar .dock-trial { flex: 1.9 1 0; flex-direction: row; gap: 6px; line-height: 1.15; }
 }

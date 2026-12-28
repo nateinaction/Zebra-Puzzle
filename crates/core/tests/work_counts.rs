@@ -78,8 +78,8 @@ const CORPUS: &[CorpusSpec] = &[
         baseline: WorkTotals {
             attempts: 18,
             rounds: 18,
-            deduce_calls: 630,
-            deduce_sweeps: 2237,
+            deduce_calls: 674,
+            deduce_sweeps: 1310,
         },
     },
     CorpusSpec {
@@ -88,10 +88,10 @@ const CORPUS: &[CorpusSpec] = &[
         open_clues: full_open_cap,
         seeds: &[1, 2, 3, 4, 5],
         baseline: WorkTotals {
-            attempts: 118,
-            rounds: 350,
-            deduce_calls: 7424,
-            deduce_sweeps: 20540,
+            attempts: 34,
+            rounds: 93,
+            deduce_calls: 1868,
+            deduce_sweeps: 3974,
         },
     },
     CorpusSpec {
@@ -102,8 +102,8 @@ const CORPUS: &[CorpusSpec] = &[
         baseline: WorkTotals {
             attempts: 6,
             rounds: 6,
-            deduce_calls: 382,
-            deduce_sweeps: 1789,
+            deduce_calls: 409,
+            deduce_sweeps: 946,
         },
     },
     CorpusSpec {
@@ -112,10 +112,10 @@ const CORPUS: &[CorpusSpec] = &[
         open_clues: half_open_cap,
         seeds: &[1, 2, 3, 4],
         baseline: WorkTotals {
-            attempts: 25,
-            rounds: 45,
-            deduce_calls: 2537,
-            deduce_sweeps: 11752,
+            attempts: 20,
+            rounds: 30,
+            deduce_calls: 1805,
+            deduce_sweeps: 4099,
         },
     },
     CorpusSpec {
@@ -126,8 +126,8 @@ const CORPUS: &[CorpusSpec] = &[
         baseline: WorkTotals {
             attempts: 3,
             rounds: 3,
-            deduce_calls: 350,
-            deduce_sweeps: 2431,
+            deduce_calls: 398,
+            deduce_sweeps: 1108,
         },
     },
     CorpusSpec {
@@ -136,10 +136,10 @@ const CORPUS: &[CorpusSpec] = &[
         open_clues: half_open_cap,
         seeds: &[1, 2, 3],
         baseline: WorkTotals {
-            attempts: 7,
+            attempts: 8,
             rounds: 21,
-            deduce_calls: 1658,
-            deduce_sweeps: 10166,
+            deduce_calls: 1489,
+            deduce_sweeps: 4143,
         },
     },
     CorpusSpec {
@@ -150,8 +150,8 @@ const CORPUS: &[CorpusSpec] = &[
         baseline: WorkTotals {
             attempts: 3,
             rounds: 3,
-            deduce_calls: 430,
-            deduce_sweeps: 2319,
+            deduce_calls: 498,
+            deduce_sweeps: 1374,
         },
     },
     CorpusSpec {
@@ -160,10 +160,10 @@ const CORPUS: &[CorpusSpec] = &[
         open_clues: full_open_cap,
         seeds: &[1, 2, 3],
         baseline: WorkTotals {
-            attempts: 18,
-            rounds: 112,
-            deduce_calls: 8868,
-            deduce_sweeps: 43213,
+            attempts: 12,
+            rounds: 50,
+            deduce_calls: 3531,
+            deduce_sweeps: 9358,
         },
     },
     CorpusSpec {
@@ -174,8 +174,8 @@ const CORPUS: &[CorpusSpec] = &[
         baseline: WorkTotals {
             attempts: 3,
             rounds: 3,
-            deduce_calls: 669,
-            deduce_sweeps: 4914,
+            deduce_calls: 755,
+            deduce_sweeps: 2222,
         },
     },
     CorpusSpec {
@@ -184,10 +184,10 @@ const CORPUS: &[CorpusSpec] = &[
         open_clues: full_open_cap,
         seeds: &[1, 2],
         baseline: WorkTotals {
-            attempts: 7,
-            rounds: 36,
-            deduce_calls: 4347,
-            deduce_sweeps: 23101,
+            attempts: 8,
+            rounds: 52,
+            deduce_calls: 4479,
+            deduce_sweeps: 13972,
         },
     },
 ];

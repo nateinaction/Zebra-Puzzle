@@ -294,10 +294,11 @@ impl WebSession {
         self.core.trial_change_count()
     }
 
-    /// Committed board checkpoint saved when Try mode began, if active.
+    /// Semantic [`View`] of the committed checkpoint saved when Try mode began,
+    /// if active.
     #[must_use]
-    pub fn trial_base(&self) -> Option<&Play> {
-        self.core.trial_base()
+    pub fn trial_base_view(&self) -> Option<View> {
+        self.core.trial_base_view()
     }
 
     /// Drops a checkpoint and enters Try-a-path mode.
@@ -320,37 +321,42 @@ impl WebSession {
         }
     }
 
+    fn record_committed_step(&mut self, current_moves: &mut usize, step: &StepOutcome) {
+        if matches!(step.outcome, Outcome::Warning { .. })
+            || step
+                .forced
+                .iter()
+                .any(|f| matches!(f.outcome, Outcome::Warning { .. }))
+        {
+            self.warnings = self.warnings.saturating_add(1);
+        }
+        if step.applied() {
+            // If core history was at capacity, drop the oldest board move marker
+            // so `timeline` stays aligned with `core.player_moves()`.
+            if *current_moves == MAX_HISTORY {
+                if let Some(pos) = self
+                    .timeline
+                    .iter()
+                    .position(|item| matches!(item, TimelineItem::BoardMove))
+                {
+                    let _ = self.timeline.remove(pos);
+                }
+            } else {
+                *current_moves += 1;
+            }
+            self.push_timeline(TimelineItem::BoardMove);
+        }
+    }
+
     /// Leaves Try-a-path mode and commits all surviving tentative board moves
     /// through normal [`Session::apply`] rules, updating committed timeline and
     /// warning counts.
     pub fn keep_trial(&mut self) -> Vec<StepOutcome> {
         self.trial_timeline.clear();
-        let before_moves = self.core.player_moves().len();
+        let mut current_moves = self.core.player_moves().len();
         let steps = self.core.keep_trial();
-        let mut current_moves = before_moves;
         for step in &steps {
-            if matches!(step.outcome, Outcome::Warning { .. })
-                || step
-                    .forced
-                    .iter()
-                    .any(|f| matches!(f.outcome, Outcome::Warning { .. }))
-            {
-                self.warnings = self.warnings.saturating_add(1);
-            }
-            if step.applied() {
-                if current_moves == MAX_HISTORY {
-                    if let Some(pos) = self
-                        .timeline
-                        .iter()
-                        .position(|item| matches!(item, TimelineItem::BoardMove))
-                    {
-                        let _ = self.timeline.remove(pos);
-                    }
-                } else {
-                    current_moves += 1;
-                }
-                self.push_timeline(TimelineItem::BoardMove);
-            }
+            self.record_committed_step(&mut current_moves, step);
         }
         steps
     }
@@ -376,30 +382,9 @@ impl WebSession {
             }
             return step;
         }
-        let before_moves = self.core.player_moves().len();
+        let mut current_moves = self.core.player_moves().len();
         let step = self.core.apply(action);
-        if matches!(step.outcome, Outcome::Warning { .. })
-            || step
-                .forced
-                .iter()
-                .any(|f| matches!(f.outcome, Outcome::Warning { .. }))
-        {
-            self.warnings = self.warnings.saturating_add(1);
-        }
-        if step.applied() {
-            // If core history was at capacity, drop the oldest board move marker
-            // so `timeline` stays aligned with `core.player_moves()`.
-            if before_moves == MAX_HISTORY {
-                if let Some(pos) = self
-                    .timeline
-                    .iter()
-                    .position(|item| matches!(item, TimelineItem::BoardMove))
-                {
-                    let _ = self.timeline.remove(pos);
-                }
-            }
-            self.push_timeline(TimelineItem::BoardMove);
-        }
+        self.record_committed_step(&mut current_moves, &step);
         step
     }
 

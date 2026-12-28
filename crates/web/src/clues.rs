@@ -422,7 +422,11 @@ fn card(
                 </span>
                 <span class="words" hidden=boxed_fn(Box::new(move || mode.get() != Mode::Words))>{boxed_fn(Box::new(move || sentence.get()))}</span>
             </button>
-            <span class="visually-hidden" hidden=boxed_fn(Box::new(move || !is_used()))>{say_text(i18n, "clue-used")}</span>
+            <span class="visually-hidden" hidden=boxed_fn(Box::new(move || !is_used()))>
+                {boxed_fn(Box::new(move || {
+                    i18n.say(if is_tried() { "clue-trial-used" } else { "clue-used" }, &[])
+                }))}
+            </span>
             <Show when=boxed_fn(Box::new(is_open))>
                 {move || card_popover(index, kind, sentence, shared, i18n)}
             </Show>

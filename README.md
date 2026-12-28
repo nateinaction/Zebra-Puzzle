@@ -2,7 +2,7 @@
 
 A logic-deduction game (also known as Einstein's Puzzle) built in Rust and
 compiled to WebAssembly. Players use clues (near, directional, between,
-vertical, and open) to deduce which tile belongs in every cell of a board.
+vertical, either, and open) to deduce which tile belongs in every cell of a board.
 
 ## Design Principles
 

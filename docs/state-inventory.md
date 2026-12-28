@@ -16,6 +16,8 @@ style, a marker or a mark, not a color), **Color** or tone (never the only one),
 | Open cell | Text (accessible name "…: N candidates"), Shape (thin solid border, candidates shown), Announcement on detail request (`i`) |
 | Answered cell | Text (name "…: tile."), Shape (thick border, the tile shown; its name is in the accessible name, not on screen), Color (light blue fill), Announcement when chosen |
 | Open clue (given) cell | Text (name "…: tile, open clue."), Shape (double border), Color (grey fill) |
+| Tried answer (in Try a path) | Text (name "…: tile, tried."), Shape (dashed border), Color (violet tint), Announcement when chosen |
+| Locked answered cell (pre-checkpoint in Try a path) | Text (name "…: tile, locked while trying."), `aria-disabled="true"`, Shape (solid thick border, distinct from dashed tried answers) |
 | Popup open (answered cell) | Text (the popup is a dialog named by the tile), Shape (a ring round the cell and rails along its row and column), focus moves to the popup |
 
 ## Candidates inside an open cell
@@ -24,7 +26,10 @@ style, a marker or a mark, not a color), **Color** or tone (never the only one),
 |---|---|
 | Candidate | Text (name "tile, candidate"), Shape (solid border, full strength) |
 | Hidden | Text (name "tile, hidden"), Shape (dashed border, struck through), Color (dimmed) |
+| Tried hidden (in Try a path) | Text (name "tile, hidden while trying"), Shape (dashed border, struck through), Color (violet tint) |
+| Locked hidden (pre-checkpoint in Try a path) | Text (name "tile, hidden before trying"), `aria-disabled="true"`, Shape (dashed border, struck through), Color (dimmed) |
 | Used elsewhere (ruled out) | Text (name "tile, used elsewhere in this category"), Shape (dotted border and a × mark), `aria-disabled`, Color (dimmed) |
+| Tried ruled out (ruled out by a tried placement) | Text (name "tile, ruled out while trying"), Shape (dotted border and a × mark), `aria-disabled`, Color (violet tint) |
 | Popup open | Text (the popup is a dialog named by the tile), Shape (a ring on the tile and round its cell, and rails along its row and column), focus moves to the popup |
 
 ## Clues
@@ -32,7 +37,8 @@ style, a marker or a mark, not a color), **Color** or tone (never the only one),
 | State | Channels |
 |---|---|
 | Normal | Text (sentence as the name), Shape (picture with arrows), the kind's name in the group heading, Color (tint per kind) |
-| Crossed out | Text (the word "used"; the clue popup button reads "Uncross"), Shape (a line through), Color (dimmed) |
+| Crossed out | Text (the word "hidden"; the clue popup button reads "Show"), Shape (a line through), Color (dimmed) |
+| Tried crossed out (in Try a path) | Text (the words "hidden while trying"; the clue popup button reads "Show"), Shape (dashed border, a line through, and a ✎ badge; stays visible in the list until kept), Color (violet tint) |
 | Highlighted | Text (the clue popup button reads "Remove highlight"), Shape (a ring on the card and fill on its tiles, plus a ring and fill on its tiles on the board), Color (yellow fill) |
 | Popup open | Text (the popup is a dialog named by the clue's sentence), `aria-expanded` on the card, Shape (a ring round the card) |
 | Changed by the latest undo (also a candidate or an answered cell) | Text (a notification says what was undone), Announcement (the same words), Shape (a dashed ring and a ↶ mark in the corner), Color (purple) |
@@ -62,6 +68,8 @@ style, a marker or a mark, not a color), **Color** or tone (never the only one),
 | Asking before data is removed | Text (a question as the title of a dialog, and what will be gone), Shape (the dialog over a dimmed page), focus moves to Cancel |
 | Page arrow of the clues | Text (accessible name), Shape (an arrow; it is there only when there is a page that way) |
 | Disabled | `disabled` or `aria-disabled`, Shape (dimmed with the same label) |
+| Try a path active (`Trying`) | Text (button label "Finish path", change count in `aria-describedby` and rail caption, live announcement on start), Shape (dashed violet outline around board and dock, fork icon, numeric badge when changes > 0), Color (violet) |
+| Try a path deciding (`Deciding`) | Text (button label "Back to path", group with "Discard", "Keep", and "?" buttons), `aria-expanded="true"`, Shape (in-place dock action group replacing Undo), Color (violet) |
 
 ## Sound cues
 

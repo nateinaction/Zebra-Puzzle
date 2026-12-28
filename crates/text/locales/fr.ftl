@@ -151,6 +151,7 @@ dock-none-match = Aucun indice ne correspond à ces filtres. Réactivez un filtr
 dock-all-hidden = Tous les indices sont masqués. Activez « Indices masqués » pour les voir.
 clue-explain = De quel type d’indice s’agit-il ?
 clue-used = masqué
+clue-trial-used = masqué à l'essai
 
 setup-heading = Nouveau puzzle
 setup-size = Taille du plateau
@@ -368,9 +369,9 @@ stats-choose = Vous choisissez ce qui est compté dans les Réglages. Les temps 
 
 trial-start = Essayer une piste
 trial-short = Essai
-trial-finish = Terminer l’essai
+trial-finish = Terminer l'essai
 trial-finish-short = Fin
-trial-resume = Revenir à l’essai
+trial-resume = Revenir à l'essai
 trial-active = Essai en cours
 trial-moves =
     { $count ->
@@ -378,13 +379,16 @@ trial-moves =
        *[other] { $count } changements
     }
 trial-keep = Garder
-trial-discard = Annuler l’essai
+trial-discard = Annuler l'essai
 trial-explain = Expliquer comment essayer une piste
 announce-trial-started = Essai en cours. Les coups ne sont pas vérifiés tant que vous ne les gardez pas.
 announce-trial-discarded = Essai annulé.
 announce-trial-kept = Essai gardé.
 cell-trial-answered = { $family }, position { $position } : { $tile }, essai.
-candidate-trial-hidden = { $tile }, masqué à l’essai
+cell-trial-locked = { $family }, position { $position } : { $tile }, verrouillé à l'essai.
+candidate-trial-hidden = { $tile }, masqué à l'essai
+candidate-trial-locked = { $tile }, masqué avant l'essai
+candidate-trial-ruled-out = { $tile }, exclu à l'essai
 teach-trial-title = Essayer une piste
 teach-trial-text = Testez une hypothèse sur le plateau sans la vérifier par rapport à la solution. Annuler revient au point de départ ; garder applique vos changements comme de vrais coups.
-teach-trial-example = Pratique quand un indice « l’un ou l’autre » laisse deux branches : essayez une branche, suivez les indices et annulez si elle mène à une impasse.
+teach-trial-example = Pratique quand un indice « l'un ou l'autre » laisse deux branches : essayez une branche, suivez les indices et annulez si elle mène à une impasse.

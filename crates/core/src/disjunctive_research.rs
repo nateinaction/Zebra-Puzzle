@@ -1,9 +1,9 @@
-//! Reproducible 200-seed empirical prototype for GitHub issue #163:
-//! Disjunctive clues (`MatchesEither`, `MatchedPair`) via post-prune clue
-//! relaxation, evaluated under v1 deduction vs. v1 + Naked Pairs.
+//! Reproducible 200-seed empirical prototype harness for GitHub issue #163:
+//! Disjunctive clues (`MatchesEither`, `MatchedPair`), Naked Pairs, and
+//! `Either`-guided branch refutation (`es_refute_h6`).
 //!
-//! All production code paths (`clue`, `deduce`, `generate`, `GENERATOR_VERSION = 2`,
-//! and golden vectors) are completely untouched.
+//! Compiled only under `#[cfg(all(test, not(target_arch = "wasm32")))]` so it
+//! adds zero bytes to shipped WebAssembly builds.
 //!
 //! Run the release-mode 200-seed report with:
 //!

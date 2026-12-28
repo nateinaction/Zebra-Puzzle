@@ -872,7 +872,18 @@ test('a clue crossed out on a path stays in the list until the path is kept', as
   await crossOut();
   assert.equal(await used.getAttribute('data-trial'), 'true');
   assert.equal(await used.isVisible(), true);
+  // Screen-reader text distinguishes a trial cross-out from a committed one,
+  // and no "0" board-change badge is shown for clue-only edits.
+  assert.match(await used.locator('.visually-hidden').textContent(), /while trying/);
+  assert.equal(await page.locator('#trial-start .trial-badge').count(), 0);
+  // Uncrossing the clue returns to zero net changes, so one press exits Try mode.
+  await used.locator('.clue-btn').click();
+  await page.locator('#clue-pop-primary').click();
+  await page.locator('#trial-start').click();
+  await page.locator('.clue-dock[data-trial=idle]').waitFor();
 
+  await page.locator('#trial-start').click();
+  await crossOut();
   await finishPath(page, 'discard');
   assert.equal(await used.count(), 0);
 
@@ -885,6 +896,69 @@ test('a clue crossed out on a path stays in the list until the path is kept', as
   await page.reload();
   await page.waitForSelector('.clue[data-cur]');
   assert.equal(await used.count(), 1);
+});
+
+test('Try a path closes popovers on locked tiles, reverts clue marks on failed Keep, and keeps focus', async ({ page }) => {
+  const rows = await loseAndRead(page);
+  await page.evaluate(() => localStorage.clear());
+  await page.goto(`/?${settings}&failure=warning`);
+  await page.waitForSelector('[role=grid]');
+
+  // Commit one right answer before entering Try a path.
+  const firstOpen = page.locator('[data-state=open]').first();
+  const lockedId = await firstOpen.getAttribute('id');
+  const [, lr, lc] = lockedId.split('-').map(Number);
+  await firstOpen.locator(`button[aria-label^="${rows[lr][lc]},"]`).click();
+  await page.locator('#pop-primary').click();
+  await page.locator(`#${lockedId}[data-state=answered]`).waitFor();
+
+  // Start Try a path: committed cell is labelled locked and closes any open popover when clicked.
+  await page.locator('#trial-start').click();
+  await page.locator('.clue-dock[data-trial=trying]').waitFor();
+  assert.equal(await page.locator(`#${lockedId}`).getAttribute('aria-disabled'), 'true');
+  assert.match(await page.locator(`#${lockedId}`).getAttribute('aria-label'), /locked while trying/);
+
+  const secondOpen = page.locator('[data-state=open]').first();
+  const secondId = await secondOpen.getAttribute('id');
+  const [, sr, sc] = secondId.split('-').map(Number);
+  const openLabels = await secondOpen
+    .locator('button.cand[data-status=candidate]')
+    .evaluateAll((els) => els.map((e) => e.getAttribute('aria-label') ?? ''));
+  const wrong = rows[sr].find(
+    (name, i) => i !== sc && name !== rows[sr][sc] && openLabels.some((l) => l.startsWith(`${name},`)),
+  );
+  await secondOpen.locator(`button[aria-label^="${wrong},"]`).click();
+  await page.locator('.cell .popover').waitFor();
+  await page.locator(`#${lockedId}`).click({ position: { x: 3, y: 3 }, force: true });
+  assert.equal(await page.locator('.cell .popover').count(), 0, 'clicking a locked cell closes the open popover');
+
+  // Make a wrong move and cross out a clue; Keep hits Warning and must revert the clue cross-out.
+  await secondOpen.locator(`button[aria-label^="${wrong},"]`).click();
+  await page.locator('#pop-primary').click();
+  // Ruled-out tiles from the trial placement carry a distinct accessible label.
+  const trialOutLabel = await page.locator('.cand[data-trial-out=true]').first().getAttribute('aria-label');
+  assert.match(trialOutLabel, /ruled out while trying/);
+  await page.locator('.clue[data-cur] .clue-btn').first().click();
+  await page.locator('#clue-pop-primary').click();
+  assert.equal(await page.locator('.clue[data-used=true]').count(), 1);
+  await finishPath(page, 'keep');
+  await page.locator('.toast.warn').waitFor();
+  assert.equal(await page.locator('.clue[data-used=true]').count(), 0, 'failed Keep reverts tentative clue marks');
+
+  // Under Loss on fail, Keep ending the puzzle moves focus to Try again.
+  await page.evaluate(() => localStorage.clear());
+  await page.goto(`/?${settings}&failure=loss`);
+  await page.waitForSelector('[role=grid]');
+  const cell = page.locator('[data-state=open]').first();
+  const cid = await cell.getAttribute('id');
+  const [, r, c] = cid.split('-').map(Number);
+  const bad = rows[r].find((name, i) => i !== c && name !== rows[r][c]);
+  await page.locator('#trial-start').click();
+  await cell.locator(`button[aria-label^="${bad},"]`).click();
+  await page.locator('#pop-primary').click();
+  await finishPath(page, 'keep');
+  await page.locator('.status-lost').waitFor();
+  await page.waitForFunction(() => document.activeElement?.id === 'status-try-again');
 });
 
 // Pressing where Try was must never discard a path, whatever the layout and the

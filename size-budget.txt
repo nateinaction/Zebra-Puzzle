@@ -21,7 +21,7 @@
 # (measured about 14,000 B gzip, plus about 10%).
 # zebra-web_bg.wasm 490000 -> 550000, style.css 15500 -> 17000: #163 Either clue
 # (core v3 generator with 6-sweep Either refutation, fork pictogram, 6-language
-# copy, Help topic, 7-button mobile dock) and Try-a-path scratchpad mode
+# copy, Help topic, 8-button mobile dock) and Try-a-path scratchpad mode
 # (measured 499,227 B and 15,590 B gzip, plus about 10%).
 
 zebra-web_bg.wasm 550000
