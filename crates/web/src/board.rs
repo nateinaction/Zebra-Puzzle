@@ -17,7 +17,7 @@ use zebra_core::tiles::{Family, Name};
 use zebra_text::Arg;
 
 use crate::art::tile_art;
-use crate::clues::Mark;
+use crate::clues::{BranchesOut, Mark};
 use crate::dom::{
     close_on_tab_focusout, focus_id, focus_soon, is_portrait, keep_popover_in_view,
     schedule_tab_exit, target_within,
@@ -126,6 +126,8 @@ pub fn Board(
     clue_table: StoredValue<Vec<Clue>>,
     /// Currently highlighted clue index, if any.
     highlight: RwSignal<Option<usize>>,
+    /// Which branch of each Either clue is crossed out.
+    branches: RwSignal<BranchesOut>,
     /// Currently open clue popup, coordinated so only one popup is open.
     clue_pop: RwSignal<Option<usize>>,
     /// Board popover signal, shared so Undo can close it.
@@ -230,9 +232,10 @@ pub fn Board(
     });
 
     let highlighted_clue = Memo::new(move |_| {
-        highlight
-            .get()
-            .and_then(|i| clue_table.with_value(|t| t.get(i).copied()))
+        highlight.get().and_then(|i| {
+            let clue = clue_table.with_value(|t| t.get(i).copied())?;
+            Some((clue, branches.with(|b| b.get(i).copied().flatten())))
+        })
     });
     // One Memo per (category, tile) shared across every cell in that row so
     // toggling a clue highlight updates only the 2-3 tiles it mentions.
@@ -245,7 +248,9 @@ pub fn Board(
                             category: small(r),
                             index: small(t),
                         };
-                        highlighted_clue.get().and_then(|cl| Mark::of(&cl, tile))
+                        highlighted_clue
+                            .get()
+                            .and_then(|(clue, out)| Mark::with_out(&clue, out, tile))
                     })
                 })
                 .collect()
@@ -379,8 +384,13 @@ pub fn Board(
         view.with_untracked(|v| {
             indices
                 .iter()
-                .filter_map(|&i| v.clues.get(i))
-                .map(|cv| clue_sentence(&cv.clue))
+                .filter_map(|&i| Some((i, v.clues.get(i)?.clue)))
+                .map(|(i, clue)| {
+                    let out = branches.with_untracked(|b| b.get(i).copied().flatten());
+                    // What is left of the clue, as its card says.
+                    let left = out.and_then(|out| clue.without(out));
+                    clue_sentence(&left.unwrap_or(clue))
+                })
                 .collect::<Vec<_>>()
                 .join(" ")
         })

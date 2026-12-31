@@ -13,7 +13,7 @@
 use leptos::either::EitherOf6;
 use leptos::ev;
 use leptos::prelude::*;
-use zebra_core::clue::Clue;
+use zebra_core::clue::{Branch, Clue};
 use zebra_core::grid::Tile;
 use zebra_core::tiles::Family;
 
@@ -24,6 +24,7 @@ use crate::i18n::I18n;
 use crate::teach::Topic;
 use crate::teach_view::order_note;
 use crate::ui::{bool_attr, boxed_ev, boxed_fn, say_text};
+use zebra_text::Arg;
 
 /// The six kinds of clue, in the order the panel groups them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -160,6 +161,18 @@ impl Mark {
         }
     }
 
+    /// The border `clue` puts on `tile` while its branch `out` is crossed out:
+    /// none on that branch, and the same as before on the others.
+    #[must_use]
+    pub fn with_out(clue: &Clue, out: Option<Branch>, tile: Tile) -> Option<Self> {
+        let crossed = out.and_then(|branch| clue.branch(branch)) == Some(tile);
+        if crossed {
+            None
+        } else {
+            Self::of(clue, tile)
+        }
+    }
+
     /// The `data-mark` value the styles key on.
     #[must_use]
     pub const fn attr(self) -> &'static str {
@@ -257,22 +270,12 @@ pub fn picture(clue: &Clue, families: StoredValue<Vec<Family>>) -> AnyView {
         Clue::Vertical(a, b) => EitherOf6::C(view! {
             <span class="picture stack">{boxed(a)}<span class="tag">"="</span>{boxed(b)}</span>
         }),
-        Clue::Either {
-            tile,
-            first,
-            second,
-        } => EitherOf6::D(view! {
-            <span class="picture either">
-                {boxed(tile)}
-                <svg class="fork" viewBox="0 0 28 36" aria-hidden="true">
-                    <path d="M1 14.5H9M1 21.5H9M13 18H19M27 7H19V29H27" />
-                </svg>
-                <span class="either-pair">
-                    {boxed(first)}
-                    {boxed(second)}
-                </span>
-            </span>
-        }),
+        Clue::Either { first, second, .. } => EitherOf6::D(picture_of_fork(
+            *clue,
+            families,
+            boxed(first),
+            boxed(second),
+        )),
         Clue::Between { middle, a, b } => EitherOf6::E(view! {
             <span class="picture">
                 {boxed(a)}{arrow(false, false, false)}{boxed(middle)}
@@ -284,6 +287,113 @@ pub fn picture(clue: &Clue, families: StoredValue<Vec<Family>>) -> AnyView {
         }),
     }
     .into_any()
+}
+
+/// The branches crossed out, one entry per clue.
+pub type BranchesOut = Vec<Option<Branch>>;
+
+/// The branches of Either clues, and what a card needs to cross them out.
+#[derive(Clone, Copy)]
+pub struct Branches {
+    /// Which branch of each clue is crossed out.
+    pub out: RwSignal<BranchesOut>,
+    /// The same when the path being tried started, if any.
+    pub before: Signal<Option<BranchesOut>>,
+    /// Crosses out a branch of an Either clue, or brings it back.
+    pub on_cross: Callback<(usize, Branch)>,
+}
+
+/// The picture of an Either clue, which reads as a same-position clue once a
+/// branch is crossed out. As on the board, a right-click on a branch crosses
+/// it out, or brings it back.
+fn either_picture(index: usize, clue: Clue, shared: Shared) -> AnyView {
+    let families = shared.families;
+    let cross = move |branch: Branch| {
+        boxed_ev(Box::new(move |ev: web_sys::MouseEvent| {
+            ev.prevent_default();
+            ev.stop_propagation();
+            shared.branches.on_cross.run((index, branch));
+        }))
+    };
+    let branch = move |branch: Branch| {
+        let tile = clue.branch(branch)?;
+        let mark = Mark::of(&clue, tile).map(Mark::attr);
+        Some(view! {
+            <span class="tile" data-mark=mark on:contextmenu=cross(branch)>{tile_art(families, tile)}</span>
+        })
+    };
+    let out = Memo::new(move |_| branch_at(shared.branches, index));
+    (move || {
+        let Some(gone) = out.get() else {
+            return picture_of_fork(
+                clue,
+                families,
+                branch(Branch::First),
+                branch(Branch::Second),
+            );
+        };
+        let (kept, was) = match gone {
+            Branch::First => (Branch::Second, "first"),
+            Branch::Second => (Branch::First, "second"),
+        };
+        let lost = clue
+            .branch(gone)
+            .map(|t| view! { <span class="tile">{tile_art(families, t)}</span> });
+        view! {
+            <span class="picture either one-left">
+                {fixed_tile(clue, families)}
+                <span class="tag">"="</span>
+                {branch(kept)}
+                <span class="gone" data-was=was on:contextmenu=cross(gone)>{lost}</span>
+            </span>
+        }
+        .into_any()
+    })
+    .into_any()
+}
+
+/// The tile an Either clue places.
+fn fixed_tile(clue: Clue, families: StoredValue<Vec<Family>>) -> Option<impl IntoView> {
+    let Clue::Either { tile, .. } = clue else {
+        return None;
+    };
+    let mark = Mark::of(&clue, tile).map(Mark::attr);
+    Some(view! { <span class="tile" data-mark=mark>{tile_art(families, tile)}</span> })
+}
+
+/// An Either clue with both branches: its tile, a fork, and the two branches.
+fn picture_of_fork(
+    clue: Clue,
+    families: StoredValue<Vec<Family>>,
+    first: impl IntoView,
+    second: impl IntoView,
+) -> AnyView {
+    view! {
+        <span class="picture either">
+            {fixed_tile(clue, families)}
+            <svg class="fork" viewBox="0 0 28 36" aria-hidden="true">
+                <path d="M1 14.5H9M1 21.5H9M13 18H19M27 7H19V29H27" />
+            </svg>
+            <span class="either-pair">{first}{second}</span>
+        </span>
+    }
+    .into_any()
+}
+
+/// The branch of the clue at `index` that is crossed out, if any.
+fn branch_at(branches: Branches, index: usize) -> Option<Branch> {
+    branches.out.with(|b| b.get(index).copied().flatten())
+}
+
+/// Whether the clue at `index` had its crossed-out branch changed while trying
+/// a path: it differs from `before`, the branches from when the path started.
+#[must_use]
+pub fn branch_changed_on_path(
+    index: usize,
+    branches: &[Option<Branch>],
+    before: Option<&[Option<Branch>]>,
+) -> bool {
+    before.is_some_and(|b| b.get(index) != branches.get(index))
 }
 
 /// Whether the clue at `index` was crossed out while trying a path: it is now,
@@ -322,6 +432,10 @@ pub fn Panel(
     undone: Signal<Option<usize>>,
     /// Hides a clue, or shows it again.
     on_toggle: Callback<usize>,
+    /// The branches of Either clues, and crossing them out.
+    branches: Branches,
+    /// A tile's name, in the language in force.
+    name: Callback<Tile, String>,
     /// Interface text and language.
     i18n: I18n,
     /// The open explanation, shared across the page.
@@ -339,6 +453,9 @@ pub fn Panel(
     });
     on_cleanup(move || on_doc_click.remove());
     let shared = Shared {
+        families,
+        branches,
+        name,
         used,
         marks_before,
         highlight,
@@ -353,7 +470,7 @@ pub fn Panel(
         .map(|(kind, group)| {
             let cards = group
                 .into_iter()
-                .map(|item| card(item, families, mode, shared, i18n))
+                .map(|item| card(item, mode, shared, i18n))
                 .collect_view();
             view! {
                 <section class="clue-group">
@@ -375,6 +492,12 @@ fn unlight(highlight: RwSignal<Option<usize>>, index: usize) {
 /// What the cards share with the rest of the page.
 #[derive(Clone, Copy)]
 struct Shared {
+    /// Tile families drawn for each category.
+    families: StoredValue<Vec<Family>>,
+    /// The branches of Either clues, and crossing them out.
+    branches: Branches,
+    /// A tile's name.
+    name: Callback<Tile, String>,
     /// Which clues the player has crossed out.
     used: RwSignal<Vec<bool>>,
     /// Which clues were crossed out when the path being tried started, if any.
@@ -391,19 +514,14 @@ struct Shared {
     open: RwSignal<Option<Topic>>,
 }
 
-fn card(
-    item: Item,
-    families: StoredValue<Vec<Family>>,
-    mode: Signal<Mode>,
-    shared: Shared,
-    i18n: I18n,
-) -> impl IntoView {
+fn card(item: Item, mode: Signal<Mode>, shared: Shared, i18n: I18n) -> impl IntoView {
     let Shared {
         used,
         marks_before,
         highlight,
         popup,
         undone,
+        branches,
         ..
     } = shared;
     let Item {
@@ -412,7 +530,19 @@ fn card(
         clue,
         sentence,
     } = item;
-    let clue_picture = picture(&clue, families);
+    let clue_picture = if kind == Kind::Either {
+        either_picture(index, clue, shared)
+    } else {
+        picture(&clue, shared.families)
+    };
+    let branch_out = move || branch_at(branches, index).is_some();
+    let branch_tried = move || {
+        branches.out.with(|b| {
+            branches
+                .before
+                .with(|before| branch_changed_on_path(index, b, before.as_deref()))
+        })
+    };
     let is_used = move || used.with(|u| u.get(index).copied().unwrap_or(false));
     let is_tried = move || {
         used.with(|marks| {
@@ -432,6 +562,8 @@ fn card(
             data-kind=kind.attr()
             data-used=boxed_fn(Box::new(move || bool_attr(is_used())))
             data-trial=boxed_fn(Box::new(move || bool_attr(is_tried())))
+            data-branch-out=boxed_fn(Box::new(move || bool_attr(branch_out())))
+            data-branch-trial=boxed_fn(Box::new(move || bool_attr(branch_tried())))
             data-lit=boxed_fn(Box::new(move || bool_attr(is_lit())))
             data-undone=boxed_fn(Box::new(move || bool_attr(undone.get() == Some(index))))
             // Escape closes the popup from the card or from inside the popup.
@@ -478,19 +610,64 @@ fn card(
                 {say_text(i18n, "clue-lit")}
             </span>
             <Show when=boxed_fn(Box::new(is_open))>
-                {move || card_popover(index, kind, sentence, shared, i18n)}
+                {move || card_popover(index, clue, sentence, shared, i18n)}
             </Show>
         </li>
     }
 }
 
+/// The buttons for each branch of an Either clue; nothing for other clues.
+fn branch_buttons(
+    index: usize,
+    clue: Clue,
+    shared: Shared,
+    close: impl Fn() + Copy + Send + Sync + 'static,
+    i18n: I18n,
+) -> impl IntoView {
+    let button = move |branch: Branch| {
+        let tile = clue.branch(branch)?;
+        let is_out = move || branch_at(shared.branches, index) == Some(branch);
+        let label = move || {
+            let name = shared.name.run(tile);
+            let id = if is_out() {
+                "branch-restore-label"
+            } else {
+                "branch-cross-out-label"
+            };
+            i18n.say(id, &[("tile", Arg::from(&name))])
+        };
+        Some(view! {
+            <button
+                type="button"
+                class="branch-cross"
+                data-act=boxed_fn(Box::new(move || if is_out() { "show" } else { "hide" }))
+                aria-label=boxed_fn(Box::new(label))
+                on:click=boxed_ev(Box::new(move |_| {
+                    shared.branches.on_cross.run((index, branch));
+                    close();
+                }))
+            >
+                <span>{boxed_fn(Box::new(move || i18n.say(if is_out() { "branch-restore" } else { "branch-cross-out" }, &[])))}</span>
+                <span class="branch-art" aria-hidden="true">{tile_art(shared.families, tile)}</span>
+            </button>
+        })
+    };
+    let either = matches!(clue, Clue::Either { .. });
+    either.then(|| {
+        view! {
+            <div class="pop-branches">{button(Branch::First)}{button(Branch::Second)}</div>
+        }
+    })
+}
+
 fn card_popover(
     index: usize,
-    kind: Kind,
+    clue: Clue,
     sentence: Signal<String>,
     shared: Shared,
     i18n: I18n,
 ) -> impl IntoView {
+    let kind = Kind::of(&clue);
     let Shared {
         used,
         popup,
@@ -552,18 +729,47 @@ fn card_popover(
                 </button>
                 <button type="button" class="explain" aria-label=say_text(i18n, "clue-explain") on:click=boxed_ev(Box::new(explain))>"?"</button>
             </div>
+            {branch_buttons(index, clue, shared, close, i18n)}
         </div>
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{group_listed, hidden_on_path, listed, Kind, Mark};
-    use zebra_core::clue::Clue;
+    use super::{branch_changed_on_path, group_listed, hidden_on_path, listed, Kind, Mark};
+    use zebra_core::clue::{Branch, Clue};
     use zebra_core::grid::Tile;
 
     fn t(category: u8, index: u8) -> Tile {
         Tile { category, index }
+    }
+
+    #[test]
+    fn a_crossed_out_branch_loses_its_border_and_the_rest_keep_theirs() {
+        let (tile, first, second) = (t(0, 0), t(1, 0), t(1, 1));
+        let clue = Clue::Either {
+            tile,
+            first,
+            second,
+        };
+        let marks = |out| [tile, first, second].map(|x| Mark::with_out(&clue, out, x));
+        let (corners, solid, double) = (Some(Mark::Corners), Some(Mark::Solid), Some(Mark::Double));
+        assert_eq!(marks(None), [corners, solid, double]);
+        assert_eq!(marks(Some(Branch::First)), [corners, None, double]);
+        assert_eq!(marks(Some(Branch::Second)), [corners, solid, None]);
+    }
+
+    #[test]
+    fn a_branch_counts_as_tried_only_if_it_changed_on_the_path() {
+        let before = [None, Some(Branch::First), Some(Branch::First)];
+        let now = [
+            Some(Branch::First),
+            Some(Branch::First),
+            Some(Branch::Second),
+        ];
+        let tried = |i| branch_changed_on_path(i, &now, Some(&before));
+        assert_eq!([tried(0), tried(1), tried(2)], [true, false, true]);
+        assert!(!branch_changed_on_path(0, &now, None));
     }
 
     #[test]

@@ -209,7 +209,7 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
 /* ---------------------------------------------------------------------------
    Popovers (board tile actions and clue actions).
    --------------------------------------------------------------------------- */
-.popover { position: absolute; z-index: 5; left: 0; top: 100%; display: flex; align-items: center; gap: 8px 12px; padding: 8px; background: var(--cell); border: 1px solid var(--acc); border-radius: 12px; box-shadow: var(--float); transform: translateX(var(--shift, 0px)); }
+.popover { position: absolute; z-index: 5; left: 0; top: 100%; display: flex; align-items: center; gap: 8px 12px; padding: 8px; background: var(--cell); border: 1px solid var(--acc); border-radius: 12px; box-shadow: var(--float); transform: translate(var(--shift, 0px), var(--rise, 0px)); }
 .pop-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .pop-name { font-weight: 600; white-space: nowrap; }
 .pop-name::first-letter { text-transform: uppercase; }
@@ -327,7 +327,7 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
 }
 
 /* A clue's popup opens above the card, over the dock. */
-.clue-panel .popover { position: absolute; left: 0; right: auto; top: auto; bottom: calc(100% + 6px); z-index: 70; flex-direction: column; align-items: stretch; width: max-content; max-width: min(21rem, calc(100vw - 16px)); padding: 0; overflow: hidden; touch-action: none; }
+.clue-panel .popover { position: absolute; left: 0; right: auto; top: auto; bottom: calc(100% + 6px); z-index: 70; flex-direction: column; align-items: stretch; width: max-content; max-width: min(21rem, calc(100vw - 16px)); max-height: calc(100vh - 16px); padding: 0; overflow: hidden auto; overscroll-behavior: contain; touch-action: none; }
 .clue-panel .pop-head { flex-direction: column; align-items: flex-start; gap: 4px; padding: 10px 12px; background: var(--tint); }
 .pop-kind { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-weight: 700; }
 .clue-panel .pop-actions { flex-wrap: wrap; padding: 0 8px 8px; }
@@ -351,6 +351,23 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
 .clue .arrow, .example .arrow, .clue .fork, .example .fork { stroke: var(--fg); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 .clue .arrow, .example .arrow { width: 2.25rem; height: 1.4rem; fill: var(--fg); }
 .clue .fork, .example .fork { flex: none; width: 1.5rem; height: 2.25rem; fill: none; }
+/* With a branch crossed out, an Either clue takes a same-position clue's tint and
+   sign. The card keeps its size, and the tile that is out stays on its own side. */
+.clue[data-branch-out="true"] { --tint: var(--tint-vertical); }
+.clue-panel .one-left { position: relative; min-height: calc(2 * var(--gone-tile, 2.4rem) + 4px); padding-right: 1.6rem; }
+.clue .one-left .tag { flex: none; width: 1.5rem; font-size: 1.5rem; font-weight: 700; color: var(--fg); }
+.gone { position: absolute; right: 0; bottom: 0; display: inline-flex; border: 1px solid var(--fg); border-radius: 4px; }
+.gone[data-was="first"] { top: 0; bottom: auto; }
+.clue-panel .clue .gone .tile { width: 1.65rem; height: 1.65rem; font-size: 1.15rem; background: none; }
+.gone .tile > * { opacity: 0.8; filter: grayscale(1); }
+.gone::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to top right, transparent calc(50% - 0.75px), var(--fg) calc(50% - 0.75px), var(--fg) calc(50% + 0.75px), transparent calc(50% + 0.75px)); }
+.clue[data-branch-trial="true"] :is(.picture, .words) { outline: 2px dashed var(--undone); outline-offset: 1px; }
+.pop-branches { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px; border-top: 1px solid var(--edge); }
+.clue-panel .popover .branch-cross { flex: 1 0 auto; padding: 4px 8px; }
+/* A screen too short for a popup scrolls it, so a finger may drag it up and down. */
+@media (max-height: 24rem) { .clue-panel .popover, .clue-panel .popover button { touch-action: pan-y; } }
+.branch-art { display: inline-flex; font-size: 1.5rem; line-height: 1; }
+.branch-art .shape { width: 1.5rem; height: 1.5rem; }
 .clue .words { font-size: 0.9rem; padding: 2px 4px; max-width: 18rem; }
 .clue .tag { contain: inline-size; align-self: stretch; text-align: center; font-size: 0.65rem; color: var(--muted); overflow-wrap: anywhere; }
 .clue .picture .tag { contain: none; align-self: auto; }
@@ -362,7 +379,10 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
 .clue[data-used="true"] .clue-btn { opacity: 0.55; filter: grayscale(1); }
 .clue[data-trial="true"] { background: color-mix(in srgb, var(--undone) 34%, var(--cell)); outline: 2px dashed var(--undone); outline-offset: -2px; }
 .clue[data-used="true"][data-trial="true"] .clue-btn { opacity: 0.75; filter: none; }
-.clue[data-trial="true"]::after { content: "\270E" / ""; position: absolute; top: 2px; right: 3px; z-index: 2; padding: 1px 3px; border-radius: 4px; background: var(--undone); color: var(--bg); font-size: 0.7rem; line-height: 1; pointer-events: none; }
+.clue:is([data-trial="true"], [data-branch-trial="true"])::after { content: "\270E" / ""; position: absolute; top: 2px; right: 3px; z-index: 2; padding: 1px 3px; border-radius: 4px; background: var(--undone); color: var(--bg); font-size: 0.7rem; line-height: 1; pointer-events: none; }
+/* On the left, clear of the tile that is out. */
+.clue[data-branch-trial="true"]:not([data-trial="true"])::after { right: auto; left: 3px; }
+.clue[data-branch-trial="true"][data-undone="true"]:not([data-trial="true"])::after { left: 1.6rem; }
 .clue[data-used="true"] .picture-wrap::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(to top right, transparent calc(50% - 1.5px), var(--fg) calc(50% - 1.5px), var(--fg) calc(50% + 1.5px), transparent calc(50% + 1.5px)); }
 .clue[data-trial="true"] .picture-wrap::after { background: linear-gradient(to top right, transparent calc(50% - 1.5px), var(--undone) calc(50% - 1.5px), var(--undone) calc(50% + 1.5px), transparent calc(50% + 1.5px)); }
 
@@ -452,6 +472,8 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
   .clue-panel .either-pair { gap: 3px; }
   .clue-panel .fork { width: 0.9rem; height: 1.9rem; }
   .clue-panel .stretch-arrow { min-height: 1.2rem; padding: 0.4rem 0; }
+  .clue-panel .one-left { --gone-tile: var(--clue-tile); padding-right: 0; }
+  .clue-panel .one-left .tag { width: 0.9rem; }
   .clue-panel .picture.stack .tag { font-size: 1.1rem; line-height: 1; }
   .clue-group:has(.clue[data-kind="vertical"]) ul { display: grid; grid-auto-flow: column; grid-template-rows: repeat(2, minmax(0, 1fr)); gap: 6px; }
 

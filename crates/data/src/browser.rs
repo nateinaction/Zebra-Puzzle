@@ -4,6 +4,7 @@
 //! Kept free of browser APIs so they can be unit-tested on every target and
 //! fuzzed directly without `wasm32` bindings.
 
+use zebra_core::clue::Branch;
 use zebra_core::params::GENERATOR_VERSION;
 use zebra_core::play::{Action, CellId, Failure};
 
@@ -193,10 +194,21 @@ pub enum Step {
         /// Whether the step hid it.
         hidden: bool,
     },
+    /// The crossed-out branch of the Either clue with this index changed. It
+    /// holds both ends so that undo can go back from one branch to the other.
+    Branch {
+        /// Index in the puzzle's clue list.
+        index: u16,
+        /// The branch that was crossed out before, if any.
+        from: Option<Branch>,
+        /// The branch crossed out since, if any.
+        to: Option<Branch>,
+    },
 }
 
 /// A step as a `;`-terminated token: a move from [`encode_move`], or `K<index>;`
-/// (clue hidden) / `S<index>;` (clue shown).
+/// (clue hidden) / `S<index>;` (clue shown), or `B<index>.<from><to>;` (the
+/// crossed-out branch changed: 0 none, 1 first, 2 second).
 #[must_use]
 pub fn encode_step(step: Step) -> String {
     match step {
@@ -204,7 +216,28 @@ pub fn encode_step(step: Step) -> String {
         Step::Clue { index, hidden } => {
             format!("{}{index};", if hidden { 'K' } else { 'S' })
         }
+        Step::Branch { index, from, to } => {
+            format!("B{index}.{}{};", branch_digit(from), branch_digit(to))
+        }
     }
+}
+
+const fn branch_digit(out: Option<Branch>) -> char {
+    match out {
+        None => '0',
+        Some(Branch::First) => '1',
+        Some(Branch::Second) => '2',
+    }
+}
+
+/// The crossed-out branches before and after a change, or `None` if the text is
+/// not two different digits from [`branch_digit`].
+fn parse_branch_change(text: &str) -> Option<(Option<Branch>, Option<Branch>)> {
+    let states = [None, Some(Branch::First), Some(Branch::Second)];
+    let state = |digit: char| states.into_iter().find(|&s| branch_digit(s) == digit);
+    let mut digits = text.chars();
+    let (from, to) = (state(digits.next()?)?, state(digits.next()?)?);
+    (digits.next().is_none() && from != to).then_some((from, to))
 }
 
 fn decode_delimited_step(token: &str) -> Option<Step> {
@@ -216,6 +249,15 @@ fn decode_delimited_step(token: &str) -> Option<Step> {
             index: parse_u16(rest)?,
             hidden: kind == 'K',
         }),
+        'B' => {
+            let (index, change) = rest.split_once('.')?;
+            let (from, to) = parse_branch_change(change)?;
+            Some(Step::Branch {
+                index: parse_u16(index)?,
+                from,
+                to,
+            })
+        }
         'X' => {
             let (cat, pos) = rest.split_once('.')?;
             let cell = CellId {
@@ -338,6 +380,7 @@ mod tests {
         decode_steps, encode_step, parse_query, parse_setup, seed_hex, Config, ConfigError,
         SavedSetup, Step,
     };
+    use zebra_core::clue::Branch;
     use zebra_core::params::GENERATOR_VERSION;
     use zebra_core::play::{Action, CellId, Failure};
 
@@ -347,6 +390,33 @@ mod tests {
 
     fn random() -> Result<[u8; 32], String> {
         Ok([7; 32])
+    }
+
+    #[test]
+    fn branch_steps_round_trip_and_reject_bad_text() {
+        let states = [None, Some(Branch::First), Some(Branch::Second)];
+        for from in states {
+            for to in states.into_iter().filter(|&to| to != from) {
+                let step = Step::Branch {
+                    index: 300,
+                    from,
+                    to,
+                };
+                assert_eq!(decode_steps(&encode_step(step)), Some(vec![step]));
+            }
+        }
+        for bad in [
+            "B7;",
+            "B7.;",
+            "B7.1;",
+            "B7.11;",
+            "B7.03;",
+            "B7.012;",
+            "B.01;",
+            "B65536.01;",
+        ] {
+            assert_eq!(decode_steps(bad), None, "{bad}");
+        }
     }
 
     #[test]

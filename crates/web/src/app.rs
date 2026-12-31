@@ -7,7 +7,7 @@ use leptos::either::{Either, EitherOf3};
 use leptos::prelude::*;
 use leptos::wasm_bindgen::closure::Closure;
 use leptos::wasm_bindgen::{JsCast, JsValue};
-use zebra_core::clue::Clue;
+use zebra_core::clue::{Branch, Clue};
 use zebra_core::generate::{generate, GenerateError};
 use zebra_core::grid::Tile;
 use zebra_core::params::Params;
@@ -19,7 +19,7 @@ use zebra_text::Arg;
 use crate::announcer::{Announcer, LiveRegion};
 use crate::board::Board;
 use crate::clue_dock::ClueDock;
-use crate::clues::{self, Mode};
+use crate::clues::{self, BranchesOut, Mode};
 use crate::config::{parse_query, random_seed, seed_hex, Config};
 use crate::dom::focus_soon;
 use crate::dom_ids;
@@ -33,7 +33,7 @@ use crate::setup::{family_key, Planned, SetupError};
 use crate::setup_screen::SetupScreen;
 use crate::sound::{self, Cue};
 use crate::stats_view::StatsScreen;
-use crate::storage::{self, Notice};
+use crate::storage::{self, ClueMark, Notice};
 use crate::teach::{Topic, NOTE_BOARD, NOTE_WARNING};
 use crate::teach_view::{Explainer, HelpPage, Note};
 use crate::tile_shortage::{parse_categories, TileAvailability};
@@ -428,13 +428,24 @@ fn Game(
     let trial_changes = RwSignal::new(0usize);
     // The crossed-out clues as they were when the path started, if one is active.
     let trial_marks_base = RwSignal::new(None::<Vec<bool>>);
+    // The same for the crossed-out branches of Either clues.
+    let trial_branches_base = RwSignal::new(None::<BranchesOut>);
 
-    let clues_used = RwSignal::new(initial_marks);
+    let clues_used = RwSignal::new(initial_marks.iter().map(|m| m.hidden).collect::<Vec<_>>());
+    let branches_out = RwSignal::new(initial_marks.iter().map(|m| m.out).collect::<BranchesOut>());
     Effect::new(move |_| {
         if trying.get() {
             return;
         }
-        clues_used.with(|marks| puzzle_id.with_value(|id| storage::save_marks(id, marks)));
+        let marks: Vec<ClueMark> = clues_used.with(|used| {
+            branches_out.with(|branches| {
+                used.iter()
+                    .zip(branches)
+                    .map(|(&hidden, &out)| ClueMark { hidden, out })
+                    .collect()
+            })
+        });
+        puzzle_id.with_value(|id| storage::save_marks(id, &marks));
     });
     let failed = RwSignal::new(initial_failed);
     let highlight = RwSignal::new(None::<usize>);
@@ -553,15 +564,62 @@ fn Game(
         can_undo.set(session.with_value(session::WebSession::can_undo));
     };
 
+    let mark_branch = move |index: usize, out: Option<Branch>| {
+        branches_out.update(|branches| {
+            if let Some(mark) = branches.get_mut(index) {
+                *mark = out;
+            }
+        });
+    };
+    // The sentence of what a clue still says, given its crossed-out branch.
+    let sentence_left = move |index: usize| -> String {
+        let out = branches_out.with(|b| b.get(index).copied().flatten());
+        let clue = clue_table.with_value(|t| t.get(index).copied());
+        clue.map(|clue| out.and_then(|out| clue.without(out)).unwrap_or(clue))
+            .map(|left| clue_sentence(&left))
+            .unwrap_or_default()
+    };
+    // Says the change; the clue's sentence is as it stands after it.
+    let describe_branch = move |index: u16, from: Option<Branch>, to: Option<Branch>| -> String {
+        let clue = clue_table.with_value(|t| t.get(usize::from(index)).copied());
+        let named = |out: Option<Branch>| Some(name_of(clue?.branch(out?)?)?.text);
+        let (id, found) = match to {
+            Some(_) => ("announce-branch-out", named(to)),
+            None => ("announce-branch-restored", named(from)),
+        };
+        found.map_or_else(String::new, |tile| {
+            let sentence = untrack(|| sentence_left(usize::from(index)));
+            say(
+                id,
+                &[("tile", Arg::from(&tile)), ("clue", Arg::from(&sentence))],
+            )
+        })
+    };
+    let toggle_branch = move |(index, branch): (usize, Branch)| {
+        let Ok(step_index) = u16::try_from(index) else {
+            tracing::error!(index, "more clues than a step can name");
+            return;
+        };
+        let from = branches_out.with_untracked(|b| b.get(index).copied().flatten());
+        let to = (from != Some(branch)).then_some(branch);
+        mark_branch(index, to);
+        session.update_value(|s| s.record_branch(step_index, from, to));
+        if !trying.get_untracked() {
+            save_steps();
+        }
+        undone.set(Vec::new());
+        can_undo.set(session.with_value(session::WebSession::can_undo));
+        popover_open.set(false);
+        clue_pop.set(None);
+        announcer.announce(describe_branch(step_index, from, to));
+    };
+
     let describe_step = move |step: Step| -> String {
         match step {
+            Step::Branch { index, from, to } => describe_branch(index, from, to),
             Step::Move(action) => describe(action),
             Step::Clue { index, hidden } => {
-                let sentence = clue_table.with_value(|t| {
-                    t.get(usize::from(index))
-                        .map(clue_sentence)
-                        .unwrap_or_default()
-                });
+                let sentence = untrack(|| sentence_left(usize::from(index)));
                 let id = if hidden {
                     "announce-clue-hidden"
                 } else {
@@ -645,6 +703,7 @@ fn Game(
             return;
         }
         trial_marks_base.set(Some(clues_used.get_untracked()));
+        trial_branches_base.set(Some(branches_out.get_untracked()));
         trial_base.set(session.with_value(session::WebSession::trial_base_view));
         trying.set(true);
         trial_changes.set(0);
@@ -676,13 +735,26 @@ fn Game(
             clues_used.set(marks);
         }
     };
+    let restore_trial_branches = move |base: Option<BranchesOut>| {
+        if let Some(branches) = base {
+            branches_out.set(branches);
+        }
+    };
+    let branches_changed = move || {
+        trial_branches_base.with(|base| {
+            base.as_ref()
+                .is_some_and(|base| branches_out.with(|now| now != base))
+        })
+    };
 
     let discard_trial = move || {
         let restored_marks = trial_marks_base.get_untracked();
         let marks_changed = restored_marks
             .as_ref()
             .is_some_and(|base| clues_used.with_untracked(|cur| cur != base));
-        let had_changes = trial_changes.get_untracked() > 0 || marks_changed;
+        let had_changes =
+            trial_changes.get_untracked() > 0 || marks_changed || untrack(branches_changed);
+        let restored_branches = trial_branches_base.get_untracked();
         let discarded = session
             .try_update_value(session::WebSession::discard_trial)
             .unwrap_or(false);
@@ -690,7 +762,9 @@ fn Game(
             return;
         }
         trial_marks_base.set(None);
+        trial_branches_base.set(None);
         restore_trial_marks(restored_marks);
+        restore_trial_branches(restored_branches);
         finish_trial_ui();
         let discarded = say("announce-trial-discarded", &[]);
         if had_changes {
@@ -705,7 +779,10 @@ fn Game(
     let keep_trial = move || {
         let current_marks = clues_used.get_untracked();
         let base_marks = trial_marks_base.get_untracked();
+        let current_branches = branches_out.get_untracked();
+        let base_branches = trial_branches_base.get_untracked();
         trial_marks_base.set(None);
+        trial_branches_base.set(None);
         let Some(steps) = session.try_update_value(session::WebSession::keep_trial) else {
             return;
         };
@@ -717,15 +794,20 @@ fn Game(
         });
         if problem {
             restore_trial_marks(base_marks);
-        } else if let Some(base) = base_marks {
-            for (idx, (&was, &now)) in base.iter().zip(&current_marks).enumerate() {
+            restore_trial_branches(base_branches);
+        } else {
+            // `zip` ends with the clues, and a clue's index always fits: the
+            // steps that made these changes had to name it too.
+            let hidden = base_marks.unwrap_or_default();
+            for (index, (&was, &now)) in (0u16..).zip(hidden.iter().zip(&current_marks)) {
                 if was != now {
-                    match u16::try_from(idx) {
-                        Ok(step_idx) => session.update_value(|s| s.record_clue(step_idx, now)),
-                        Err(_) => {
-                            tracing::error!(index = idx, "more clues than a step can name");
-                        }
-                    }
+                    session.update_value(|s| s.record_clue(index, now));
+                }
+            }
+            let branches = base_branches.unwrap_or_default();
+            for (index, (&from, &to)) in (0u16..).zip(branches.iter().zip(&current_branches)) {
+                if from != to {
+                    session.update_value(|s| s.record_branch(index, from, to));
                 }
             }
         }
@@ -772,6 +854,10 @@ fn Game(
         match &reverted {
             UndoneStep::Clue { index, hidden } => {
                 mark_clue(usize::from(*index), !hidden);
+                reveal.set(Some(usize::from(*index)));
+            }
+            UndoneStep::Branch { index, from, .. } => {
+                mark_branch(usize::from(*index), *from);
                 reveal.set(Some(usize::from(*index)));
             }
             UndoneStep::Move(_) => {
@@ -845,6 +931,32 @@ fn Game(
         });
     on_cleanup(move || on_clear_highlight_key.remove());
 
+    // What a clue's card says: an Either clue with a branch crossed out reads as
+    // the same-position clue it now is, and names the branch that is gone, or the
+    // one a path brought back.
+    let sentence_now = move |index: usize, clue: Clue| -> String {
+        let out = branches_out.with(|b| b.get(index).copied().flatten());
+        // `Some` while a path is tried: the branch that was out when it started.
+        let before = trial_branches_base
+            .with(|b| Some(b.as_ref()?.get(index).copied().flatten()))
+            .filter(|&before| before != out);
+        let (id, branch) = match (out, before) {
+            (Some(out), Some(_)) => ("clue-with-branch-tried-out", Some(out)),
+            (Some(out), None) => ("clue-with-branch-out", Some(out)),
+            (None, before) => ("clue-with-branch-tried-back", before.flatten()),
+        };
+        let sentence = sentence_left(index);
+        let Some(tile) = branch.and_then(|b| name_of(clue.branch(b)?)) else {
+            return sentence;
+        };
+        say(
+            id,
+            &[
+                ("clue", Arg::from(&sentence)),
+                ("tile", Arg::from(&tile.text)),
+            ],
+        )
+    };
     let clue_items: Vec<clues::Item> = view
         .get_untracked()
         .clues
@@ -854,8 +966,8 @@ fn Game(
             kind: clues::Kind::of(&cv.clue),
             clue: cv.clue,
             sentence: {
-                let clue = cv.clue;
-                Signal::derive(move || clue_sentence(&clue))
+                let (index, clue) = (cv.index, cv.clue);
+                Signal::derive(move || sentence_now(index, clue))
             },
         })
         .collect();
@@ -863,7 +975,9 @@ fn Game(
         clue_items.iter().map(|i| (i.index, i.kind)).collect();
     let undone_clue = Signal::derive(move || {
         undone.with(|dropped| match dropped.first() {
-            Some(Step::Clue { index, .. }) => Some(usize::from(*index)),
+            Some(Step::Clue { index, .. } | Step::Branch { index, .. }) => {
+                Some(usize::from(*index))
+            }
             _ => None,
         })
     });
@@ -947,6 +1061,7 @@ fn Game(
                 families
                 clue_table
                 highlight
+                branches=branches_out
                 clue_pop
                 popover_open
                 failed
@@ -976,12 +1091,14 @@ fn Game(
                     dirty: Signal::derive(move || {
                         trying.get()
                             && (trial_changes.get() > 0
+                                || branches_changed()
                                 || trial_marks_base.with(|b| {
                                     b.as_ref()
                                         .is_some_and(|base| clues_used.with(|cur| cur != base))
                                 }))
                     }),
                     marks_before: trial_marks_base.into(),
+                    branches: branches_out.into(),
                     on_start: Callback::new(move |()| start_trial()),
                     on_discard: Callback::new(move |()| discard_trial()),
                     on_keep: Callback::new(move |()| keep_trial()),
@@ -993,7 +1110,7 @@ fn Game(
                 }
                 i18n
             >
-                <clues::Panel items=clue_items families mode=clue_mode used=clues_used marks_before=trial_marks_base.into() highlight popup=clue_pop undone=undone_clue on_toggle=Callback::new(toggle_clue) i18n open />
+                <clues::Panel items=clue_items families mode=clue_mode used=clues_used marks_before=trial_marks_base.into() highlight popup=clue_pop undone=undone_clue on_toggle=Callback::new(toggle_clue) branches=clues::Branches { out: branches_out, before: trial_branches_base.into(), on_cross: Callback::new(toggle_branch) } name=Callback::new(move |tile| name_of(tile).map(|n| n.text).unwrap_or_default()) i18n open />
             </ClueDock>
         </main>
     }

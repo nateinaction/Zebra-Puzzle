@@ -23,7 +23,9 @@
 # (core v3 generator with 6-sweep Either refutation, fork pictogram, 6-language
 # copy, Help topic, 8-button mobile dock) and Try-a-path scratchpad mode
 # (measured 499,227 B and 15,590 B gzip, plus about 10%).
+# style.css 17000 -> 19000: a border per tile of a highlighted clue, and Either
+# clues with a branch crossed out (measured 17,040 B gzip, plus about 10%).
 
 zebra-web_bg.wasm 550000
 zebra-web.js 10000
-style.css 17000
+style.css 19000

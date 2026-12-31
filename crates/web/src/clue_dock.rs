@@ -13,7 +13,7 @@ use leptos::prelude::*;
 use leptos::wasm_bindgen::JsCast;
 use zebra_text::Arg;
 
-use crate::clues::{group_listed, hidden_on_path, Kind, Mode};
+use crate::clues::{group_listed, hidden_on_path, BranchesOut, Kind, Mode};
 use crate::dom::focus_soon;
 use crate::dom_ids;
 use crate::i18n::I18n;
@@ -561,6 +561,8 @@ pub struct TrialDock {
     pub dirty: Signal<bool>,
     /// Which clues were crossed out when the trial started, while one is active.
     pub marks_before: Signal<Option<Vec<bool>>>,
+    /// Which branch of each clue is crossed out.
+    pub branches: Signal<BranchesOut>,
     /// Starts a trial checkpoint.
     pub on_start: Callback<()>,
     /// Discards the trial checkpoint.
@@ -737,8 +739,8 @@ fn track_asked(
     });
     // Playing on with keyboard (e.g. a quick action or clue toggle) dismisses
     // the Discard/Keep row just like clicking outside the dock bar.
-    Effect::new(move |prev: Option<(usize, Vec<bool>)>| {
-        let now = (trial.changes.get(), used.get());
+    Effect::new(move |prev: Option<(usize, Vec<bool>, BranchesOut)>| {
+        let now = (trial.changes.get(), used.get(), trial.branches.get());
         if prev.is_some_and(|p| p != now) {
             asked.set(false);
         }

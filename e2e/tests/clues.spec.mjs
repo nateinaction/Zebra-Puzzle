@@ -614,3 +614,166 @@ phoneTest('touch swipes ignore clue popovers and tapping a clue card still opens
   await popover.waitFor({ state: 'detached' });
   assert.equal(await page.locator('.clue[data-used=true]').count(), 1);
 });
+
+const eitherPuzzle = 'c=6&p=6&o=2&failure=quiet&seed=a39f9372a131f5da82c5381f9896395d4a8c05891d6a20e521868ead8e373ccf';
+
+// Opens the first Either clue, on whichever page of the dock it is.
+async function openEither(page) {
+  const card = page.locator('.clue[data-kind=either]').first();
+  const button = card.locator('.clue-btn');
+  // Starting a path pages the clues anew, so it can be behind as well as ahead.
+  let way = '#dock-next';
+  for (let turn = 0; turn < 20 && !(await button.isVisible()); turn += 1) {
+    if (!(await page.locator(way).isVisible())) {
+      way = way === '#dock-next' ? '#dock-previous' : '#dock-next';
+      continue;
+    }
+    const before = await page.locator('#dock-page').textContent();
+    await page.locator(way).click();
+    await page.waitForFunction((b) => document.querySelector('#dock-page')?.textContent !== b, before);
+  }
+  await button.click();
+  await card.getByRole('dialog').waitFor();
+  return card;
+}
+
+const sentenceOf = (card) => card.locator('[role=img]').getAttribute('aria-label');
+const branchButton = (card, n) => card.locator('.pop-branches button').nth(n);
+
+test('crossing out a branch leaves a same-position clue, and undo and reload keep it', async ({ page }) => {
+  await page.goto(`/?${eitherPuzzle}`);
+  await page.waitForSelector('.clue');
+  let card = await openEither(page);
+  const whole = await sentenceOf(card);
+  assert.match(whole, /same position as either/);
+  assert.equal(await page.locator('.cand[data-mark=double]').count() > 0, true);
+  assert.match(await branchButton(card, 1).getAttribute('aria-label'), /^Cross out /);
+  await branchButton(card, 1).click();
+
+  // The words, the picture and the board all drop the branch; the other borders stay.
+  const second = await sentenceOf(card);
+  assert.match(second, /is in the same position as (?!either).* Crossed out: .+\.$/);
+  assert.equal(await card.getAttribute('data-branch-out'), 'true');
+  assert.equal(await card.locator('.one-left .gone[data-was=second]').count(), 1);
+  assert.equal(await page.locator('.cand[data-mark=double]').count(), 0);
+  assert.ok((await page.locator('.cand[data-mark=corners]').count()) > 0);
+  assert.ok((await page.locator('.cand[data-mark=solid]').count()) > 0);
+
+  // What is read out is what is left, not the whole clue.
+  const live = () => page.locator('[aria-live]').allTextContents().then((t) => t.join(' '));
+  assert.match(await live(), /^\s*Crossed out .+ is in the same position as (?!either)/);
+  await page.locator('.cell[data-state=open]:has([data-mark=corners])').first().focus();
+  await page.keyboard.press('i');
+  await page.waitForFunction(() => [...document.querySelectorAll('[aria-live]')].some((e) => /candidates|Clues/.test(e.textContent)));
+  const told = second.replace(/ Crossed out: .*$/, '');
+  assert.ok((await live()).includes(told), `${await live()} should include ${told}`);
+  assert.ok(!(await live()).includes(whole));
+
+  // Crossing out the other one instead is one step, and undo takes it back as one.
+  card = await openEither(page);
+  assert.match(await branchButton(card, 1).getAttribute('aria-label'), /^Bring back /);
+  await branchButton(card, 0).click();
+  assert.equal(await card.locator('.gone[data-was=first]').count(), 1);
+  await page.getByRole('button', { name: 'Undo the last move' }).click();
+  assert.equal(await sentenceOf(card), second);
+  assert.equal(await card.getAttribute('data-undone'), 'true');
+
+  // A reload keeps the branch crossed out, and undo still reaches it.
+  await page.reload();
+  await page.waitForSelector('.clue');
+  card = page.locator('.clue[data-kind=either]').first();
+  assert.equal(await sentenceOf(card), second);
+  await page.getByRole('button', { name: 'Undo the last move' }).click();
+  assert.equal(await sentenceOf(card), whole);
+  assert.equal(await card.getAttribute('data-branch-out'), 'false');
+});
+
+test('a branch crossed out on a path goes when the path is discarded and stays when it is kept', async ({ page }) => {
+  await page.goto(`/?${eitherPuzzle}`);
+  await page.waitForSelector('.clue');
+  const card = page.locator('.clue[data-kind=either]').first();
+  const whole = await sentenceOf(card);
+  const saved = () => page.evaluate(() => localStorage.getItem('zebra.marks') ?? '');
+  for (const how of ['discard', 'keep']) {
+    await page.locator('#trial-start').click();
+    await openEither(page);
+    await branchButton(card, 0).click();
+    assert.match(await sentenceOf(card), /Crossed out while trying: .+\.$/);
+    assert.equal(await card.getAttribute('data-branch-trial'), 'true');
+    assert.doesNotMatch(await saved(), /\|.*[2-5]/, 'nothing on a path is saved');
+    await page.locator('#trial-start').click();
+    await page.locator(`#trial-${how}`).click();
+    await page.locator('.clue-dock[data-trial=idle]').waitFor();
+    assert.equal(await card.getAttribute('data-branch-trial'), 'false');
+    if (how === 'discard') assert.equal(await sentenceOf(card), whole);
+  }
+  assert.match(await sentenceOf(card), /Crossed out: .+\.$/);
+  assert.match(await saved(), /\|.*2/);
+  await page.getByRole('button', { name: 'Undo the last move' }).click();
+  assert.equal(await sentenceOf(card), whole, 'a kept path can still be undone');
+});
+
+test('a branch brought back on a path says so, in pictures and in words', async ({ page }) => {
+  await page.goto(`/?${eitherPuzzle}`);
+  await page.waitForSelector('.clue');
+  const card = await openEither(page);
+  await branchButton(card, 0).click();
+  const out = await sentenceOf(card);
+  await page.locator('#trial-start').click();
+  await openEither(page);
+  await branchButton(card, 0).click();
+  assert.match(await sentenceOf(card), /as either .+ Brought back while trying: .+\.$/);
+  assert.equal(await card.getAttribute('data-branch-trial'), 'true');
+  await chooseClueView(page, 'words');
+  assert.equal(await card.locator('.words').evaluate((e) => getComputedStyle(e).outlineStyle), 'dashed');
+  // Undone on the path, the ✎ and ↶ marks sit side by side.
+  await openEither(page);
+  await branchButton(card, 1).click();
+  await page.getByRole('button', { name: 'Undo the last move' }).click();
+  await page.waitForFunction((id) => document.getElementById(id).dataset.undone === 'true', await card.getAttribute('id'));
+  assert.ok(await card.evaluate((e) => parseFloat(getComputedStyle(e, '::after').left) >= parseFloat(getComputedStyle(e, '::before').width)));
+  await page.locator('#trial-start').click();
+  await page.locator('#trial-discard').click();
+  await page.locator('.clue-dock[data-trial=idle]').waitFor();
+  assert.equal(await sentenceOf(card), out);
+});
+
+test('a right-click on a branch in the picture crosses it out and closes any popup', async ({ page }) => {
+  await page.goto(`/?${eitherPuzzle}`);
+  await page.waitForSelector('.clue');
+  const card = await openEither(page);
+  await page.keyboard.press('Escape');
+  await page.locator('.cand[data-status=candidate]').first().click();
+  await page.locator('#pop-primary').waitFor();
+  await card.locator('.either-pair .tile').nth(1).click({ button: 'right' });
+  await page.getByRole('dialog').waitFor({ state: 'detached' });
+  assert.equal(await card.getAttribute('data-branch-out'), 'true');
+  await card.locator('.gone').click({ button: 'right' });
+  assert.equal(await card.getAttribute('data-branch-out'), 'false');
+});
+
+test('every button of an Either popup is on the screen in short windows', async ({ browser }) => {
+  for (const viewport of [{ width: 844, height: 390 }, { width: 932, height: 430 }, { width: 640, height: 300 }]) {
+    const context = await browser.newContext({ viewport, hasTouch: true });
+    const page = await context.newPage();
+    await page.goto(`/?${eitherPuzzle}`);
+    await page.waitForSelector('.clue');
+    await openEither(page);
+    await page.keyboard.press('Escape');
+    for (const card of await page.locator('.clue[data-kind=either][data-cur]').all()) {
+      await card.locator('.clue-btn').click();
+      const pop = card.getByRole('dialog');
+      await pop.waitFor();
+      await page.waitForFunction(() => document.activeElement?.id === 'clue-pop-primary');
+      const box = await pop.boundingBox();
+      assert.ok(box.y >= 0 && box.y + box.height <= viewport.height, `${viewport.width}: popup spans ${box.y} to ${box.y + box.height}`);
+      for (const button of await pop.getByRole('button').all()) {
+        await button.scrollIntoViewIfNeeded();
+        const b = await button.boundingBox();
+        assert.ok(b.y >= box.y && b.y + b.height <= box.y + box.height + 1, `${viewport.width}: a button is out of reach`);
+      }
+      await page.keyboard.press('Escape');
+    }
+    await context.close();
+  }
+});

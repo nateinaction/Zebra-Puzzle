@@ -45,7 +45,39 @@ pub enum Clue {
     },
 }
 
+/// One of an Either clue's two alternatives.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Branch {
+    /// The clue's tile shares a position with `first`.
+    First,
+    /// The clue's tile shares a position with `second`.
+    Second,
+}
+
 impl Clue {
+    /// The tile an Either clue's `branch` names, or `None` for other clues.
+    #[must_use]
+    pub const fn branch(&self, branch: Branch) -> Option<Tile> {
+        match (*self, branch) {
+            (Self::Either { first, .. }, Branch::First) => Some(first),
+            (Self::Either { second, .. }, Branch::Second) => Some(second),
+            _ => None,
+        }
+    }
+
+    /// What an Either clue still says once the branch `out` is ruled out: a
+    /// Vertical clue with the tile that is left. `None` for other clues.
+    #[must_use]
+    pub const fn without(&self, out: Branch) -> Option<Self> {
+        match (*self, out) {
+            (Self::Either { tile, second, .. }, Branch::First) => {
+                Some(Self::Vertical(tile, second))
+            }
+            (Self::Either { tile, first, .. }, Branch::Second) => Some(Self::Vertical(tile, first)),
+            _ => None,
+        }
+    }
+
     /// Judges the clue given where tiles sit.
     ///
     /// `place` returns a tile's position, or `None` if it is not placed yet.
@@ -127,7 +159,7 @@ impl Clue {
 
 #[cfg(test)]
 mod tests {
-    use super::Clue;
+    use super::{Branch, Clue};
     use crate::grid::Grid;
     use crate::testing::{board, tile};
 
@@ -193,6 +225,29 @@ mod tests {
             holds(either(tile(0, 0), tile(1, 1), tile(1, 1))),
             Some(false)
         );
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn ruling_out_a_branch_leaves_a_vertical_clue_with_the_other() {
+        let either = Clue::Either {
+            tile: tile(0, 0),
+            first: tile(1, 1),
+            second: tile(1, 0),
+        };
+        assert_eq!(either.branch(Branch::First), Some(tile(1, 1)));
+        assert_eq!(either.branch(Branch::Second), Some(tile(1, 0)));
+        assert_eq!(
+            either.without(Branch::First),
+            Some(Clue::Vertical(tile(0, 0), tile(1, 0)))
+        );
+        assert_eq!(
+            either.without(Branch::Second),
+            Some(Clue::Vertical(tile(0, 0), tile(1, 1)))
+        );
+        let near = Clue::Near(tile(0, 0), tile(1, 0));
+        assert_eq!(near.branch(Branch::First), None);
+        assert_eq!(near.without(Branch::First), None);
     }
 
     #[test]
