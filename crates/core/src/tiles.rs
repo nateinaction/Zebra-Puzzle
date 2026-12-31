@@ -138,8 +138,8 @@ impl Color {
         Self::Yellow,
     ];
 
-    /// Stable lowercase identifier used for family IDs, CSS classes, and
-    /// Fluent message keys (`family-{id}`).
+    /// Stable lowercase identifier for this color (for example, as its shape
+    /// family ID).
     #[must_use]
     pub const fn id(self) -> &'static str {
         match self {

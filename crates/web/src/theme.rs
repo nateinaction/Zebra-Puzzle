@@ -48,9 +48,9 @@ fn sync_theme_color(doc: &web_sys::Document, theme: Theme) {
 /// Applies the theme, theme-color metadata, and language to the document.
 /// Call once at the top of the app.
 pub fn apply_to_document(i18n: I18n, data: RwSignal<PlayerData>) {
+    let theme = Memo::new(move |_| data.with(|d| d.settings.theme));
     Effect::new(move |_| {
-        let theme = data.with(|d| d.settings.theme);
-        let lang = html_lang(i18n.language());
+        let theme = theme.get();
         let Some(doc) = web_sys::window().and_then(|w| w.document()) else {
             return;
         };
@@ -65,6 +65,15 @@ pub fn apply_to_document(i18n: I18n, data: RwSignal<PlayerData>) {
             tracing::warn!(error = ?e, "could not apply the theme");
         }
         sync_theme_color(&doc, theme);
+    });
+    Effect::new(move |_| {
+        let lang = html_lang(i18n.language());
+        let Some(root) = web_sys::window()
+            .and_then(|w| w.document())
+            .and_then(|d| d.document_element())
+        else {
+            return;
+        };
         if let Err(e) = root.set_attribute("lang", lang) {
             tracing::warn!(lang, error = ?e, "could not set the page language");
         }

@@ -23,7 +23,8 @@ once, where it handles it:
 | `zebra_web::session` | warn / error | unreplayable saved progress cleared in `load_or_fresh`; stat and play-time recording `DataError` (via `storage::reason`) |
 | `zebra_web::setup_screen` | warn / error | `random_seed` failure, puzzle generation failures (`NoPuzzleFound` warn, `Unverified` error), history/navigation failures |
 | `zebra_web::app` | warn / error | URL puzzle generation failures (`NoPuzzleFound` warn, `Unverified` error), history reset and `popstate` listener failures, clue index overflow |
-| `zebra_web::toolbar` | warn | theme/lang attribute writes, path read, and new-puzzle navigation failures |
+| `zebra_web::theme` | warn | theme, lang, and theme-color attribute writes |
+| `zebra_web::toolbar` | warn | path read and new-puzzle navigation failures |
 | `zebra_web::clue_dock` | warn | clue DOM flag attribute failures |
 | `zebra_web::dom` | warn | media query listener, focus move, and popover placement/shift failures |
 | `zebra_web::timer` | warn | tab visibility listener attach/remove and interval start failures |
