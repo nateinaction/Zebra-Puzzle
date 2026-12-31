@@ -962,7 +962,6 @@ fn Game(
             <ClueDock
                 clues=dock_clues
                 used=clues_used
-                highlight
                 mode=clue_mode
                 on_screen
                 popup=clue_pop

@@ -119,8 +119,11 @@ phoneTest('on an upright phone the clue dock stays small and keeps one height on
     assert.equal(dock.y + dock.height, viewport.height, `${name}: the popup moved the dock`);
     assert.ok(popup.x >= 0 && popup.x + popup.width <= viewport.width && popup.y >= 0 && popup.y + popup.height <= dock.y,
       `${name}: popup is on the screen, above the dock`);
-    await page.locator('.clue [data-act=light]').click();
-    await page.locator('#dock-clear-highlight').waitFor();
+    // Opening the clue highlighted it, and leaving the popup keeps that.
+    await page.waitForFunction(() => document.activeElement?.id === 'clue-pop-primary');
+    await page.keyboard.press('Shift+Tab');
+    await page.locator('.clue [role=dialog]').waitFor({ state: 'detached' });
+    assert.equal(await page.locator('.clue[data-lit=true]').count(), 1);
     assert.equal((await box(page, '.clue-dock')).height, first.height, `${name}: highlighting changed the dock height`);
   }
 });

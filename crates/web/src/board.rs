@@ -17,14 +17,14 @@ use zebra_core::tiles::{Family, Name};
 use zebra_text::Arg;
 
 use crate::art::tile_art;
-use crate::clues;
+use crate::clues::Mark;
 use crate::dom::{
     close_on_tab_focusout, focus_id, focus_soon, is_portrait, keep_popover_in_view,
     schedule_tab_exit, target_within,
 };
 use crate::dom_ids;
 use crate::game::{
-    self, candidate_columns, candidate_id, candidate_lit, cell_id, first_playable_candidate,
+    self, candidate_columns, candidate_id, candidate_mark, cell_id, first_playable_candidate,
     parse_id, reach_attr, scroll_edges, step_candidate, step_cell, tile_status, Focused, Step,
     TileStatus,
 };
@@ -236,14 +236,16 @@ pub fn Board(
     });
     // One Memo per (category, tile) shared across every cell in that row so
     // toggling a clue highlight updates only the 2-3 tiles it mentions.
-    let lit_tile: Vec<Vec<Memo<bool>>> = (0..categories)
+    let tile_marks: Vec<Vec<Memo<Option<Mark>>>> = (0..categories)
         .map(|r| {
             (0..positions)
                 .map(|t| {
                     Memo::new(move |_| {
-                        highlighted_clue
-                            .get()
-                            .is_some_and(|cl| clues::mentions(&cl, small(r), small(t)))
+                        let tile = Tile {
+                            category: small(r),
+                            index: small(t),
+                        };
+                        highlighted_clue.get().and_then(|cl| Mark::of(&cl, tile))
                     })
                 })
                 .collect()
@@ -537,7 +539,10 @@ pub fn Board(
                             .map_or(TileStatus::RuledOut, |cv| tile_status(cv, small(t)))
                     })
                 });
-                let tile_lit = lit_tile.get(r).and_then(|row| row.get(t)).copied();
+                let tile_mark = tile_marks.get(r).and_then(|row| row.get(t)).copied();
+                let mark = Memo::new(move |_| {
+                    candidate_mark(status.get(), tile_mark.and_then(|m| m.get()))
+                });
                 let is_trial_hidden = Memo::new(move |_| {
                     status.get() == TileStatus::Hidden
                         && with_base_cell(r, c, &|cv| !cv.hidden.contains(&small(t)))
@@ -554,6 +559,7 @@ pub fn Board(
                 });
                 let label = move || {
                     let id = match status.get() {
+                        TileStatus::Candidate if mark.get().is_some() => "candidate-in-clue",
                         TileStatus::Candidate => "candidate-open",
                         TileStatus::Hidden if is_trial_hidden.get() => "candidate-trial-hidden",
                         TileStatus::Hidden if is_locked_hidden.get() => "candidate-trial-locked",
@@ -579,9 +585,8 @@ pub fn Board(
                         class="cand"
                         tabindex="-1"
                         data-status=boxed_fn(Box::new(move || status.get().attr()))
-                        data-lit=boxed_fn(Box::new(move || {
-                            bool_attr(candidate_lit(status.get(), tile_lit.is_some_and(|m| m.get())))
-                        }))
+                        data-lit=boxed_fn(Box::new(move || bool_attr(mark.get().is_some())))
+                        data-mark=boxed_fn(Box::new(move || mark.get().map(Mark::attr)))
                         data-open=boxed_fn(Box::new(move || bool_attr(popover.get() == Some(Pop { r, c, t: Some(t) }))))
                         data-failed=boxed_fn(Box::new(move || bool_attr(failed.get() == Some((r, c, Some(t))))))
                         data-undone=boxed_fn(Box::new(move || bool_attr(undone.with(|u| game::undone_at(u, r, c, Some(t))))))
@@ -642,6 +647,22 @@ pub fn Board(
                 view! { <span class="answer-art">{art}</span> }
             })
         };
+        let row_marks = tile_marks.get(r).cloned().unwrap_or_default();
+        let answer_mark = Memo::new(move |_| {
+            answer
+                .get()
+                .and_then(|t| row_marks.get(t).and_then(|m| m.get()))
+        });
+        // `brief` reads `summary` before `answer_mark`, which derives from it: in the
+        // other order the effect can miss the change when the mark stays the same.
+        let cell_label = move || {
+            let cell = brief();
+            if answer_mark.get().is_some() {
+                say("cell-in-clue", &[("cell", Arg::from(&cell))])
+            } else {
+                cell
+            }
+        };
         let popover_here = move || popover.get().filter(|p| p.r == r && p.c == c);
         view! {
             <div
@@ -649,10 +670,9 @@ pub fn Board(
                 role="gridcell"
                 class="cell"
                 tabindex=boxed_fn(Box::new(move || if cursor.get() == (r, c) { "0" } else { "-1" }))
-                aria-label=boxed_fn(Box::new(brief))
+                aria-label=boxed_fn(Box::new(cell_label))
                 aria-disabled=boxed_fn(Box::new(move || is_locked_answer.get().then_some("true")))
                 data-state=boxed_fn(Box::new(move || summary.get().state()))
-                data-lit="false"
                 data-failed=boxed_fn(Box::new(move || bool_attr(failed.get().is_some_and(|(fr, fc, _)| fr == r && fc == c))))
                 data-undone=boxed_fn(Box::new(move || bool_attr(undone.with(|u| game::undone_at(u, r, c, None)))))
                 data-trial=boxed_fn(Box::new(move || bool_attr(is_trial_answer.get())))
@@ -676,7 +696,7 @@ pub fn Board(
                     }
                 }))
             >
-                <div class="answer" hidden=boxed_fn(Box::new(move || answer.get().is_none()))>{answer_view}</div>
+                <div class="answer" data-mark=boxed_fn(Box::new(move || answer_mark.get().map(Mark::attr))) hidden=boxed_fn(Box::new(move || answer.get().is_none()))>{answer_view}</div>
                 <div class="candidates" role="group" data-cols=columns hidden=boxed_fn(Box::new(move || answer.get().is_some()))>{candidates}</div>
                 <Show when=boxed_fn(Box::new(move || popover_here().is_some()))>
                     <div

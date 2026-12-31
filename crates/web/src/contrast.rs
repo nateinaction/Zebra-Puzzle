@@ -23,6 +23,9 @@ const CLUE_KINDS: [&str; 6] = [
 const SHAPE_COLORS: [&str; 6] = ["red", "blue", "green", "orange", "purple", "yellow"];
 const BAND_CELL_MIX: &str = "color-mix(in srgb, var(--cellbg) 82%, var(--acc))";
 const BAND_CAND_MIX: &str = "color-mix(in srgb, var(--box) 90%, var(--acc))";
+const MARK_MIX: &str = "color-mix(in srgb, var(--mark) 24%, var(--cell))";
+/// The colours a highlighted clue borders its tiles in.
+const MARKS: [&str; 3] = ["lit", "mark-double", "mark-corners"];
 const GLOW_WASH_MIX: &str = "rgb(var(--glow) / 0.16)";
 
 type Rgb = (u8, u8, u8);
@@ -113,6 +116,11 @@ fn band_cell(theme: &BTreeMap<String, Rgb>) -> Rgb {
 
 fn band_cand(theme: &BTreeMap<String, Rgb>) -> Rgb {
     mix_srgb(get(theme, "box"), 0.90, get(theme, "acc"))
+}
+
+/// The fill of a tile bordered in `mark`.
+fn mark_surface(theme: &BTreeMap<String, Rgb>, mark: &str) -> Rgb {
+    mix_srgb(get(theme, mark), 0.24, get(theme, "cell"))
 }
 
 fn light() -> BTreeMap<String, Rgb> {
@@ -259,6 +267,32 @@ fn check_clue_tints(name: &str, theme: &BTreeMap<String, Rgb>) {
     }
 }
 
+/// A highlighted tile's border, the rings drawn round it, and the shape on it.
+fn check_marks(name: &str, theme: &BTreeMap<String, Rgb>) {
+    assert!(CSS.contains(MARK_MIX), "style.css must wire `{MARK_MIX}`");
+    for mark in MARKS {
+        assert!(
+            CSS.contains(&format!("--mark: var(--{mark});")),
+            "style.css must wire --{mark}"
+        );
+        let surface = mark_surface(theme, mark);
+        for other in ["cellbg", "ok"] {
+            let r = ratio(get(theme, mark), get(theme, other));
+            assert!(r >= 3.0, "{name}: {mark} against {other} is {r:.2}:1");
+        }
+        for token in [mark, "acc", "focus"] {
+            let r = ratio(get(theme, token), surface);
+            assert!(r >= 3.0, "{name}: {token} on a {mark} tile is {r:.2}:1");
+        }
+        for color in SHAPE_COLORS {
+            let r = ratio(get(theme, &format!("shape-{color}")), surface);
+            assert!(r >= 3.0, "{name}: {color} on a {mark} tile is {r:.2}:1");
+        }
+        let text = ratio(get(theme, "fg"), surface);
+        assert!(text >= 4.5, "{name}: text on a {mark} tile is {text:.2}:1");
+    }
+}
+
 fn check_shapes(name: &str, theme: &BTreeMap<String, Rgb>) {
     assert!(
         CSS.contains(GLOW_WASH_MIX),
@@ -344,6 +378,17 @@ fn shape_fills_meet_contrast_in_all_theme_blocks() {
         ("automatic-dark", automatic_dark()),
     ] {
         check_shapes(name, &theme);
+    }
+}
+
+#[test]
+fn highlighted_tiles_meet_contrast_in_all_theme_blocks() {
+    for (name, theme) in [
+        ("light", light()),
+        ("dark", dark()),
+        ("automatic-dark", automatic_dark()),
+    ] {
+        check_marks(name, &theme);
     }
 }
 

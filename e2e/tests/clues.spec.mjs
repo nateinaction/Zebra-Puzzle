@@ -5,6 +5,7 @@ import {
   closeScreen,
   clueAction,
   drag,
+  highlightClue,
   openSettings,
   phoneTest,
   settings,
@@ -34,6 +35,32 @@ test('clues are grouped, drawn and unnumbered, and the view is a setting', async
   assert.equal(await page.locator('#clue-view-pictures').getAttribute('aria-pressed'), 'false');
 });
 
+// The buttons of the open clue popup that stick out of it, or cut off their own text.
+const cutOff = (page) => page.locator('.clue .popover').evaluate((popup) => {
+  const { left, right } = popup.getBoundingClientRect();
+  return [...popup.querySelectorAll('button')]
+    .filter((b) => {
+      const at = b.getBoundingClientRect();
+      return b.scrollWidth > b.clientWidth + 1 || at.left < left || at.right > right;
+    })
+    .map((b) => b.textContent);
+});
+
+for (const locale of ['en', 'es', 'fr', 'de', 'pt', 'ru']) {
+  test(`every button of a clue popup fits in ${locale}`, async ({ browser, baseURL }) => {
+    for (const viewport of [{ width: 360, height: 740 }, { width: 1280, height: 800 }]) {
+      const context = await browser.newContext({ baseURL, locale, viewport });
+      const page = await context.newPage();
+      await page.goto(`/?${allKinds}`);
+      await page.waitForSelector('.clue');
+      await page.locator('.clue-btn:visible').first().click();
+      await page.locator('.clue .popover').waitFor();
+      assert.deepEqual(await cutOff(page), [], `${viewport.width} wide`);
+      await context.close();
+    }
+  });
+}
+
 test('a clue opens a popup to cross it out or light its tiles, by keyboard too', async ({ page }) => {
   await page.goto(`/?${settings}&failure=warning`);
   await page.waitForSelector('.clue');
@@ -52,7 +79,9 @@ test('a clue opens a popup to cross it out or light its tiles, by keyboard too',
   await page.waitForFunction(() => document.activeElement?.id === 'clue-pop-primary');
   const names = await popup.getByRole('button').allTextContents();
   // The ? leads to the explanation of the clue's kind.
-  assert.deepEqual(names, ['Hide', 'Highlight', '?']);
+  assert.deepEqual(names, ['Hide', '?']);
+  // Opening the clue highlighted it.
+  assert.equal(await first.getAttribute('data-lit'), 'true');
   // Crossing out closes the popup, marks the clue, and returns focus to it.
   await page.keyboard.press('Enter');
   await popup.waitFor({ state: 'detached' });
@@ -61,34 +90,94 @@ test('a clue opens a popup to cross it out or light its tiles, by keyboard too',
   // A hidden clue offers only Show: there is nothing to highlight.
   await opener.click();
   assert.deepEqual(await popup.getByRole('button').allTextContents(), ['Show', '?']);
+  assert.equal(await first.getAttribute('data-lit'), 'false');
   await opener.click();
   await popup.waitFor({ state: 'detached' });
   // The same popup takes it back.
   await clueAction(page, first, 'Show');
   assert.equal(await first.getAttribute('data-used'), 'false');
-  // Highlighting lights tiles on the board; the popup then offers to remove it.
-  assert.equal(await page.locator('.cand[data-lit=true], .cell[data-lit=true]').count(), 0);
-  await clueAction(page, first, 'Highlight');
+  // Highlighting lights tiles on the board.
+  assert.equal(await page.locator('.board [data-mark]').count(), 0);
+  await highlightClue(page, first);
   assert.equal(await first.getAttribute('data-lit'), 'true');
-  assert.ok((await page.locator('.cand[data-lit=true], .cell[data-lit=true]').count()) > 0);
-  // A lit tile looks the same on the light and the tinted bands.
-  const fills = await page.$$eval('.cand[data-lit=true][data-status=candidate]', (els) => [...new Set(els.map((e) => getComputedStyle(e).backgroundColor))]);
-  assert.equal(fills.length, 1, `lit tiles use one fill, got ${fills}`);
-  await opener.click();
-  assert.equal(await popup.getByRole('button', { name: 'Remove highlight' }).count(), 1);
-  // Escape closes it without changing anything.
-  await page.keyboard.press('Escape');
-  await popup.waitFor({ state: 'detached' });
+  assert.ok((await page.locator('.cand[data-lit=true]').count()) > 0);
+  assert.equal(await first.getByText('highlighted', { exact: true }).count(), 1);
+  // Each tile has one look, the same on the light and the tinted bands, and wears the
+  // border its tile has on the clue.
+  const looks = await page.$$eval('.cand[data-lit=true]', (els) => [...new Set(els.map((e) => `${e.dataset.mark} ${getComputedStyle(e).backgroundColor}`))]);
+  const marks = await first.locator('.tile').evaluateAll((els) => els.map((e) => e.dataset.mark));
+  assert.equal(looks.length, marks.length, `one look per tile, got ${looks}`);
+  assert.deepEqual(looks.map((l) => l.split(' ')[0]).sort(), [...marks].sort());
+  assert.match(await page.locator('.cand[data-lit=true]').first().getAttribute('aria-label'), /in the highlighted clue$/);
+  // Closing the clue, by Escape or by pressing it again, puts the light out.
+  for (const shut of [() => page.keyboard.press('Escape'), () => opener.click()]) {
+    await opener.click();
+    await popup.waitFor();
+    assert.equal(await first.getAttribute('data-lit'), 'true');
+    await shut();
+    await popup.waitFor({ state: 'detached' });
+    assert.equal(await first.getAttribute('data-lit'), 'false');
+    assert.equal(await page.locator('.board [data-mark]').count(), 0);
+  }
+});
+
+test('a click on nothing puts a clue away, and one on the board keeps it highlighted', async ({ page }) => {
+  await page.goto(`/?${settings}&failure=quiet`);
+  await page.waitForSelector('.clue');
+  const first = page.locator('.clue').first();
+  await first.locator('.clue-btn').click();
+  await first.getByRole('dialog').waitFor();
+  await page.evaluate(() => document.querySelector('main').click());
+  await first.getByRole('dialog').waitFor({ state: 'detached' });
+  assert.equal(await first.getAttribute('data-lit'), 'false');
+  await first.locator('.clue-btn').click();
+  await page.locator('.cand[data-lit=true]').first().click();
+  await first.getByRole('dialog').waitFor({ state: 'detached' });
   assert.equal(await first.getAttribute('data-lit'), 'true');
-  await clueAction(page, first, 'Remove highlight');
-  assert.equal(await page.locator('.cand[data-lit=true], .cell[data-lit=true]').count(), 0);
+});
+
+test('a placed tile wears its mark, and a focused or open tile shows its ring outside the mark', async ({ page }) => {
+  await page.goto(`/?${settings}&failure=quiet`);
+  await page.waitForSelector('.clue');
+  const first = page.locator('.clue').first();
+  await highlightClue(page, first);
+  const cand = page.locator('.cand[data-lit=true]').first();
+  const inset = () => cand.evaluate((e) => getComputedStyle(e, '::after').top);
+  assert.equal(await inset(), '0px');
+  await cand.focus();
+  assert.equal(await inset(), '3px');
+  await cand.click();
+  assert.equal(await cand.getAttribute('data-open'), 'true');
+  // The ring alone: a glow would wash the mark out.
+  assert.equal((await cand.evaluate((e) => getComputedStyle(e).boxShadow)).match(/inset/g).length, 1);
+  const mark = await cand.getAttribute('data-mark');
+  const cell = page.locator('.cell:has([data-open=true])');
+  const id = await cell.getAttribute('id');
+  await page.locator('#pop-primary').click();
+  const answer = page.locator(`#${id} .answer`);
+  await answer.waitFor();
+  assert.equal(await answer.getAttribute('data-mark'), mark);
+  assert.match(await page.locator(`#${id}`).getAttribute('aria-label'), /In the highlighted clue\.$/);
+  await first.locator('.clue-btn').click();
+  await first.locator('.clue-btn').click();
+  await page.waitForFunction((i) => !document.querySelector(`#${i} .answer`).hasAttribute('data-mark'), id);
+  assert.doesNotMatch(await page.locator(`#${id}`).getAttribute('aria-label'), /highlighted/);
+});
+
+test('a highlighted Either or Between clue puts corners on the tile the others relate to', async ({ page }) => {
+  await page.goto(`/?${allKinds}`);
+  await page.waitForSelector('.clue');
+  for (const [kind, want] of [['either', ['corners', 'solid', 'double']], ['between', ['solid', 'corners', 'double']], ['near', ['solid', 'double']]]) {
+    const tiles = page.locator(`.clue[data-kind=${kind}]`).first().locator('.tile');
+    assert.deepEqual(await tiles.evaluateAll((els) => els.map((e) => e.dataset.mark)), want, kind);
+  }
 });
 
 test('highlighting a clue lights open candidates only, never hidden or ruled-out ones', async ({ page }) => {
   await page.goto(`/?${settings}&failure=quiet`);
   await page.waitForSelector('.clue');
   const first = page.locator('.clue').first();
-  await clueAction(page, first, 'Highlight');
+  await highlightClue(page, first);
 
   // Find a highlighted tile that appears as an open candidate in at least two cells.
   const litIds = await page.locator('.cand[data-lit=true][data-status=candidate]').evaluateAll((els) => els.map((e) => e.id));
@@ -110,27 +199,27 @@ test('highlighting a clue lights open candidates only, never hidden or ruled-out
       status: el.getAttribute('data-status'),
       lit: el.getAttribute('data-lit'),
       bg: s.backgroundColor,
-      shadow: s.boxShadow,
+      mark: el.getAttribute('data-mark'),
     };
   });
 
   const beforeOpen = await styleOf(openId);
   assert.equal(beforeOpen.lit, 'true');
-  assert.notEqual(beforeOpen.shadow, 'none');
+  assert.ok(beforeOpen.mark);
 
   // Hiding the tile in one cell removes its highlight while leaving the open candidate lit.
   await page.locator(`#${hideId}`).click({ button: 'right' });
   await page.mouse.move(0, 0);
   await page.waitForFunction((id) => {
     const el = document.getElementById(id);
-    return el?.getAttribute('data-status') === 'hidden' && getComputedStyle(el).boxShadow === 'none';
+    return el?.getAttribute('data-status') === 'hidden' && !el.hasAttribute('data-mark');
   }, hideId);
 
   const hiddenStyle = await styleOf(hideId);
   const openStyle = await styleOf(openId);
   assert.equal(hiddenStyle.status, 'hidden');
   assert.equal(hiddenStyle.lit, 'false');
-  assert.equal(hiddenStyle.shadow, 'none');
+  assert.equal(hiddenStyle.mark, null);
   assert.notEqual(hiddenStyle.bg, openStyle.bg);
   assert.equal(openStyle.status, 'candidate');
   assert.equal(openStyle.lit, 'true');
@@ -138,14 +227,16 @@ test('highlighting a clue lights open candidates only, never hidden or ruled-out
   assert.equal(await page.locator('.cand[data-status=hidden][data-lit=true], .cand[data-status=ruled-out][data-lit=true]').count(), 0);
 
   // Removing and re-applying the highlight keeps the hidden candidate unhighlighted.
-  await clueAction(page, first, 'Remove highlight');
-  await clueAction(page, first, 'Highlight');
+  await first.locator('.clue-btn').click();
+  await first.locator('.clue-btn').click();
+  assert.equal(await first.getAttribute('data-lit'), 'false');
+  await highlightClue(page, first);
   await page.mouse.move(0, 0);
-  await page.waitForFunction((id) => getComputedStyle(document.getElementById(id)).boxShadow !== 'none', openId);
+  await page.waitForFunction((id) => document.getElementById(id).hasAttribute('data-mark'), openId);
   const stillHidden = await styleOf(hideId);
   const litAgain = await styleOf(openId);
   assert.equal(stillHidden.lit, 'false');
-  assert.equal(stillHidden.shadow, 'none');
+  assert.equal(stillHidden.mark, null);
   assert.notEqual(stillHidden.bg, litAgain.bg);
   assert.equal(litAgain.lit, 'true');
 
@@ -154,12 +245,12 @@ test('highlighting a clue lights open candidates only, never hidden or ruled-out
   await page.mouse.move(0, 0);
   await page.waitForFunction((id) => {
     const el = document.getElementById(id);
-    return el?.getAttribute('data-status') === 'candidate' && getComputedStyle(el).boxShadow !== 'none';
+    return el?.getAttribute('data-status') === 'candidate' && el.hasAttribute('data-mark');
   }, hideId);
   const restored = await styleOf(hideId);
   assert.equal(restored.lit, 'true');
   assert.equal(restored.bg, litAgain.bg);
-  assert.notEqual(restored.shadow, 'none');
+  assert.equal(restored.mark, litAgain.mark);
 });
 
 test('only one popup is open at a time, whether it belongs to a clue or a candidate', async ({ page }) => {
@@ -407,21 +498,12 @@ phoneTest('page indicator, filter counts, Show all, and clearing highlights work
   await showAll.waitFor({ state: 'detached' });
   await page.locator('.clue[data-cur]').first().waitFor();
 
-  // Highlighting shows a clear-highlight button; Escape and the button both clear it.
+  // Escape clears a highlight left on after its popup closed.
   const activeClue = page.locator('.clue[data-cur]').first();
-  await clueAction(page, activeClue, 'Highlight');
-  const clearBtn = page.locator('#dock-clear-highlight');
-  await clearBtn.waitFor();
+  await highlightClue(page, activeClue);
   assert.ok((await page.locator('.cand[data-lit=true]').count()) > 0);
   await page.keyboard.press('Escape');
-  await clearBtn.waitFor({ state: 'detached' });
-  assert.equal(await page.locator('.cand[data-lit=true]').count(), 0);
-
-  await clueAction(page, activeClue, 'Highlight');
-  await clearBtn.waitFor();
-  await clearBtn.click();
-  await clearBtn.waitFor({ state: 'detached' });
-  assert.equal(await page.locator('.cand[data-lit=true]').count(), 0);
+  await page.waitForFunction(() => !document.querySelector('.cand[data-lit=true]'));
 });
 
 phoneTest('warnings leave clue filters and pages alone, and undo reveals filtered-out clues', async ({ page }) => {
@@ -528,7 +610,7 @@ phoneTest('touch swipes ignore clue popovers and tapping a clue card still opens
   );
 
   // Clicking a button inside the popover still works.
-  await popover.getByRole('button', { name: 'Highlight' }).tap();
+  await popover.getByRole('button', { name: 'Hide' }).tap();
   await popover.waitFor({ state: 'detached' });
-  assert.equal(await firstClue.getAttribute('data-lit'), 'true');
+  assert.equal(await page.locator('.clue[data-used=true]').count(), 1);
 });

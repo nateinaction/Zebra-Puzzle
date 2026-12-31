@@ -237,6 +237,15 @@ export async function clueAction(page, clue, name) {
   await page.getByRole('dialog').getByRole('button', { name }).click();
 }
 
+// Highlights `clue`: opening it is enough, and leaving the popup with Shift+Tab
+// keeps the highlight, where closing it would not.
+export async function highlightClue(page, clue) {
+  await clue.locator('.clue-btn').click();
+  await page.waitForFunction(() => document.activeElement?.id === 'clue-pop-primary');
+  await page.keyboard.press('Shift+Tab');
+  await clue.getByRole('dialog').waitFor({ state: 'detached' });
+}
+
 // Opens the explanation of a clue's kind from the ? in the clue's popup.
 export async function openClueExplanation(page, how = 'click') {
   await page.locator('.clue[data-cur]:not([data-hide]) .clue-btn').first()[how]();

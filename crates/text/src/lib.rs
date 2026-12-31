@@ -1101,7 +1101,8 @@ mod tests {
         let text_names = [
             "name", "nom", "gen", "dat", "ins", "g", "a", "b", "c", "b_of", "c_of", "b_dat",
             "c_dat", "b_ins", "c_ins", "b_so", "c_so", "family", "tile", "tiles", "clues", "clue",
-            "kind", "detail", "section", "topic", "what", "time", "total", "first", "second",
+            "kind", "cell", "detail", "section", "topic", "what", "time", "total", "first",
+            "second",
         ];
         let number_names = [
             "position",

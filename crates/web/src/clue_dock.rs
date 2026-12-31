@@ -771,8 +771,6 @@ pub fn ClueDock(
     clues: Vec<(usize, Kind)>,
     /// Which clues the player has crossed out.
     used: RwSignal<Vec<bool>>,
-    /// The clue whose tiles are currently highlighted on the board.
-    highlight: RwSignal<Option<usize>>,
     /// Pictures or words, which change how many clues fit.
     mode: Signal<Mode>,
     /// Whether the puzzle is showing, rather than the settings or another page.
@@ -939,7 +937,7 @@ pub fn ClueDock(
                     "\u{2192}"
                 </button>
             </div>
-            <Show when=boxed_fn(Box::new(move || page.with(|p| p.total > 1) || highlight.get().is_some()))>
+            <Show when=boxed_fn(Box::new(move || page.with(|p| p.total > 1)))>
                 <div class="dock-meta">
                     <Show when=boxed_fn(Box::new(move || page.with(|p| p.total > 1)))>
                         <span
@@ -967,22 +965,6 @@ pub fn ClueDock(
                                 )
                             }))}
                         </span>
-                    </Show>
-                    <Show when=boxed_fn(Box::new(move || highlight.get().is_some()))>
-                        <button
-                            type="button"
-                            id=dom_ids::DOCK_CLEAR_HIGHLIGHT
-                            class="dock-clear-highlight"
-                            on:click=boxed_ev(Box::new(move |_| {
-                                let prev = highlight.get_untracked();
-                                highlight.set(None);
-                                if let Some(idx) = prev {
-                                    focus_soon(dom_ids::clue_button_id(idx));
-                                }
-                            }))
-                        >
-                            {say_text(i18n, "clue-unhighlight")}
-                        </button>
                     </Show>
                 </div>
             </Show>
