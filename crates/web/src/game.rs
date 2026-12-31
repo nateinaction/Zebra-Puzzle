@@ -278,7 +278,7 @@ pub fn undone_at(dropped: &[Step], r: usize, c: usize, tile: Option<usize>) -> b
             | Action::Restore { cell, tile: t },
         ) => at(cell) && tile == Some(usize::from(t)),
         Step::Move(Action::Clear { cell }) => at(cell) && tile.is_none(),
-        Step::Clue { .. } => false,
+        Step::Clue { .. } | Step::Branch { .. } => false,
     })
 }
 

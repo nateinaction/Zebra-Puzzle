@@ -5,6 +5,7 @@
 
 use leptos::prelude::*;
 use web_sys::wasm_bindgen::JsValue;
+use zebra_core::clue::Branch;
 use zebra_data::{from_json, to_json, DataError, PlayerData};
 
 const KEY: &str = "zebra.player";
@@ -91,15 +92,52 @@ pub fn format_moves(puzzle: &str, warnings: u32, steps: &str) -> String {
     format!("{puzzle}|{}", encode_moves_payload(warnings, steps))
 }
 
+/// What the player has marked on one clue.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ClueMark {
+    /// The whole clue is hidden.
+    pub hidden: bool,
+    /// The branch of an Either clue that is crossed out.
+    pub out: Option<Branch>,
+}
+
+impl ClueMark {
+    /// One digit: 0 or 1 for shown or hidden, plus 2 or 4 when the first or
+    /// second branch is crossed out. Saves from before branches read the same.
+    const fn digit(self) -> char {
+        match (self.out, self.hidden) {
+            (None, false) => '0',
+            (None, true) => '1',
+            (Some(Branch::First), false) => '2',
+            (Some(Branch::First), true) => '3',
+            (Some(Branch::Second), false) => '4',
+            (Some(Branch::Second), true) => '5',
+        }
+    }
+
+    const fn from_digit(digit: char) -> Option<Self> {
+        let (out, hidden) = match digit {
+            '0' => (None, false),
+            '1' => (None, true),
+            '2' => (Some(Branch::First), false),
+            '3' => (Some(Branch::First), true),
+            '4' => (Some(Branch::Second), false),
+            '5' => (Some(Branch::Second), true),
+            _ => return None,
+        };
+        Some(Self { hidden, out })
+    }
+}
+
 /// Parses a `zebra.marks` storage entry for `puzzle`, returning `None` if it
-/// belongs to another puzzle, has the wrong length, or holds non-binary text.
+/// belongs to another puzzle, has the wrong length, or holds an unknown digit.
 #[must_use]
-pub fn parse_marks(entry: &str, puzzle: &str, len: usize) -> Option<Vec<bool>> {
-    let bits = parse_entry(entry, puzzle)?;
-    if bits.len() != len || !bits.bytes().all(|b| b == b'0' || b == b'1') {
+pub fn parse_marks(entry: &str, puzzle: &str, len: usize) -> Option<Vec<ClueMark>> {
+    let digits = parse_entry(entry, puzzle)?;
+    if digits.len() != len {
         return None;
     }
-    Some(bits.bytes().map(|b| b == b'1').collect())
+    digits.chars().map(ClueMark::from_digit).collect()
 }
 
 /// Parses a `zebra.time` storage entry for `puzzle`.
@@ -180,7 +218,7 @@ pub(crate) const fn reason(error: &DataError) -> &'static str {
 /// The marks saved for `puzzle`, or `None` if none are saved for it or the
 /// saved text is invalid.
 #[must_use]
-pub fn load_saved_marks(puzzle: &str, len: usize) -> Option<Vec<bool>> {
+pub fn load_saved_marks(puzzle: &str, len: usize) -> Option<Vec<ClueMark>> {
     let text = read(MARKS)?;
     let parsed = parse_marks(&text, puzzle, len);
     if is_malformed_entry(&text, puzzle, parsed.is_some()) {
@@ -193,16 +231,10 @@ pub fn load_saved_marks(puzzle: &str, len: usize) -> Option<Vec<bool>> {
     parsed
 }
 
-/// The marks saved for `puzzle`, or all unmarked if none or the wrong length.
-#[must_use]
-pub fn load_marks(puzzle: &str, len: usize) -> Vec<bool> {
-    load_saved_marks(puzzle, len).unwrap_or_else(|| vec![false; len])
-}
-
 /// Saves the marks for `puzzle`.
-pub fn save_marks(puzzle: &str, marks: &[bool]) {
-    let bits: String = marks.iter().map(|&m| if m { '1' } else { '0' }).collect();
-    keep(MARKS, puzzle, &bits);
+pub fn save_marks(puzzle: &str, marks: &[ClueMark]) {
+    let digits: String = marks.iter().map(|m| m.digit()).collect();
+    keep(MARKS, puzzle, &digits);
 }
 
 /// The moves payload saved for `puzzle` (optional `!` warning prefix and count
@@ -395,7 +427,7 @@ pub fn commit(data: RwSignal<PlayerData>, notice: RwSignal<Option<Notice>>, next
 mod tests {
     use super::{
         decode_moves_payload, encode_moves_payload, format_moves, is_malformed_entry, parse_marks,
-        parse_moves, parse_time,
+        parse_moves, parse_time, Branch, ClueMark,
     };
 
     #[test]
@@ -435,9 +467,17 @@ mod tests {
         let other = "3x4/1/quiet/v1/00";
 
         assert_eq!(
-            parse_marks(&format!("{id}|101"), id, 3),
+            parse_marks(&format!("{id}|101"), id, 3).map(|m| m.iter().map(|m| m.hidden).collect()),
             Some(vec![true, false, true])
         );
+        let every: Vec<ClueMark> = [None, Some(Branch::First), Some(Branch::Second)]
+            .into_iter()
+            .flat_map(|out| [false, true].map(|hidden| ClueMark { hidden, out }))
+            .collect();
+        let digits: String = every.iter().map(|m| m.digit()).collect();
+        assert_eq!(digits, "012345");
+        assert_eq!(parse_marks(&format!("{id}|{digits}"), id, 6), Some(every));
+        assert_eq!(parse_marks(&format!("{id}|106"), id, 3), None);
         assert_eq!(parse_marks(&format!("{id}|101"), other, 3), None);
         assert_eq!(parse_marks(&format!("{id}|10"), id, 3), None);
         assert_eq!(parse_marks(&format!("{id}|10x"), id, 3), None);

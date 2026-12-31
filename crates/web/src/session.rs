@@ -5,6 +5,7 @@
 use std::collections::VecDeque;
 
 use leptos::prelude::*;
+use zebra_core::clue::Branch;
 use zebra_core::play::{Action, Failure, Outcome, Play, Status, View};
 use zebra_core::session::{Session, StepOutcome, MAX_HISTORY};
 use zebra_data::{record, record_details, record_time, GameResult, PlayerData};
@@ -12,7 +13,7 @@ use zebra_data::{record, record_details, record_time, GameResult, PlayerData};
 use crate::config::{seed_hex, Config};
 use crate::game::{self, Step};
 use crate::sound::{self, Cue};
-use crate::storage::{self, commit, Notice};
+use crate::storage::{self, commit, ClueMark, Notice};
 use crate::timer;
 
 /// Maximum combined timeline entries (board moves + clue toggles) kept for
@@ -26,6 +27,12 @@ enum TimelineItem {
     BoardMove,
     /// A clue hidden (`true`) or shown again (`false`).
     Clue { index: u16, hidden: bool },
+    /// The crossed-out branch of an Either clue changed.
+    Branch {
+        index: u16,
+        from: Option<Branch>,
+        to: Option<Branch>,
+    },
 }
 
 /// What taking back the latest step reverted.
@@ -40,6 +47,15 @@ pub enum UndoneStep {
         /// Whether the undone step had hidden (`true`) or shown (`false`) it.
         hidden: bool,
     },
+    /// The crossed-out branch of an Either clue.
+    Branch {
+        /// Index of the clue in the puzzle's clue list.
+        index: u16,
+        /// The branch crossed out before the undone step, if any.
+        from: Option<Branch>,
+        /// The branch the undone step had crossed out, if any.
+        to: Option<Branch>,
+    },
 }
 
 impl UndoneStep {
@@ -52,6 +68,11 @@ impl UndoneStep {
                 index: *index,
                 hidden: *hidden,
             },
+            Self::Branch { index, from, to } => Step::Branch {
+                index: *index,
+                from: *from,
+                to: *to,
+            },
         }
     }
 
@@ -61,10 +82,7 @@ impl UndoneStep {
     pub fn to_steps(&self) -> Vec<Step> {
         match self {
             Self::Move(step) => step.all_actions().into_iter().map(Step::Move).collect(),
-            Self::Clue { index, hidden } => vec![Step::Clue {
-                index: *index,
-                hidden: *hidden,
-            }],
+            Self::Clue { .. } | Self::Branch { .. } => vec![self.primary_step()],
         }
     }
 }
@@ -175,6 +193,7 @@ impl WebSession {
     pub fn hydrate(start: Play, clue_count: usize, encoded: &str) -> Option<Self> {
         let (warnings, step_text) = storage::decode_moves_payload(encoded);
         let steps = game::decode_steps(step_text)?;
+        let clues = start.view().clues;
         let mut session = Self::new(start);
         session.warnings = warnings;
         let mut pending_forced: VecDeque<Action> = VecDeque::new();
@@ -186,6 +205,12 @@ impl WebSession {
                     }
                     pending_forced.clear();
                     session.record_clue(index, hidden);
+                }
+                Step::Branch { index, from, to } => {
+                    // Only an Either clue has branches to cross out.
+                    clues.get(usize::from(index))?.clue.branch(Branch::First)?;
+                    pending_forced.clear();
+                    session.record_branch(index, from, to);
                 }
                 Step::Move(action) => {
                     if pending_forced.front() == Some(&action) {
@@ -219,6 +244,9 @@ impl WebSession {
                 }
                 TimelineItem::Clue { index, hidden } => {
                     steps.push_str(&game::encode_step(Step::Clue { index, hidden }));
+                }
+                TimelineItem::Branch { index, from, to } => {
+                    steps.push_str(&game::encode_step(Step::Branch { index, from, to }));
                 }
             }
         }
@@ -390,7 +418,15 @@ impl WebSession {
 
     /// Records a clue hide/show toggle on the active timeline.
     pub fn record_clue(&mut self, index: u16, hidden: bool) {
-        let item = TimelineItem::Clue { index, hidden };
+        self.record_mark(TimelineItem::Clue { index, hidden });
+    }
+
+    /// Records a change of crossed-out branch on the active timeline.
+    pub fn record_branch(&mut self, index: u16, from: Option<Branch>, to: Option<Branch>) {
+        self.record_mark(TimelineItem::Branch { index, from, to });
+    }
+
+    fn record_mark(&mut self, item: TimelineItem) {
         if self.core.is_trying() {
             push_bounded_timeline(&mut self.trial_timeline, item);
         } else {
@@ -398,7 +434,7 @@ impl WebSession {
         }
     }
 
-    /// Takes back the latest step: either a clue toggle on its own, or a board
+    /// Takes back the latest step: either a clue mark on its own, or a board
     /// move together with every forced move it cascaded.
     pub fn undo(&mut self) -> Option<UndoneStep> {
         if !self.can_undo() {
@@ -411,6 +447,9 @@ impl WebSession {
         };
         match item {
             TimelineItem::Clue { index, hidden } => Some(UndoneStep::Clue { index, hidden }),
+            TimelineItem::Branch { index, from, to } => {
+                Some(UndoneStep::Branch { index, from, to })
+            }
             TimelineItem::BoardMove => self.core.undo().map(UndoneStep::Move),
         }
     }
@@ -422,10 +461,10 @@ impl WebSession {
 
 fn push_bounded_timeline(timeline: &mut VecDeque<TimelineItem>, item: TimelineItem) {
     if timeline.len() == MAX_TIMELINE {
-        // Drop oldest clue item if any; otherwise drop the front item.
+        // Drop the oldest clue mark if any; otherwise drop the front item.
         if let Some(pos) = timeline
             .iter()
-            .position(|entry| matches!(entry, TimelineItem::Clue { .. }))
+            .position(|entry| !matches!(entry, TimelineItem::BoardMove))
         {
             let _ = timeline.remove(pos);
         } else {
@@ -441,8 +480,8 @@ fn push_bounded_timeline(timeline: &mut VecDeque<TimelineItem>, item: TimelineIt
 pub struct Restored {
     /// The hydrated (or fresh) session.
     pub session: WebSession,
-    /// Crossed-out clue marks consistent with `session`.
-    pub marks: Vec<bool>,
+    /// Clue marks consistent with `session`.
+    pub marks: Vec<ClueMark>,
     /// Elapsed timer seconds consistent with `session`, if any.
     pub time: Option<u32>,
     /// True when saved moves were present for this puzzle but failed to replay,
@@ -460,15 +499,22 @@ pub struct Restored {
 pub fn restore_progress(
     play: Play,
     saved_moves: Option<&str>,
-    saved_marks: Option<Vec<bool>>,
+    saved_marks: Option<Vec<ClueMark>>,
     saved_time: Option<u32>,
 ) -> Restored {
-    let clue_count = play.view().clues.len();
-    let fresh_marks = || vec![false; clue_count];
-    let marks_or_fresh = |m: Option<Vec<bool>>| {
-        m.filter(|v| v.len() == clue_count)
-            .unwrap_or_else(fresh_marks)
+    let clues = play.view().clues;
+    let clue_count = clues.len();
+    let fresh_marks = || vec![ClueMark::default(); clue_count];
+    // Only an Either clue has branches, so a branch mark anywhere else is damage.
+    let fits = |marks: &[ClueMark]| {
+        marks.len() == clue_count
+            && marks
+                .iter()
+                .zip(&clues)
+                .all(|(m, cv)| m.out.is_none_or(|b| cv.clue.branch(b).is_some()))
     };
+    let marks_or_fresh =
+        |m: Option<Vec<ClueMark>>| m.filter(|v| fits(v)).unwrap_or_else(fresh_marks);
     match saved_moves {
         None => Restored {
             session: WebSession::new(play),
@@ -648,6 +694,8 @@ mod tests {
     use super::{move_cue, step_cue, UndoneStep, WebSession};
     use crate::game::{encode_step, Step};
     use crate::sound::Cue;
+    use crate::storage::ClueMark;
+    use zebra_core::clue::Branch;
 
     const CELL: CellId = CellId {
         category: 0,
@@ -899,9 +947,9 @@ mod tests {
 
         let start = start_play(Failure::WarningOnly);
         let clue_count = start.view().clues.len();
-        let mut marks = vec![false; clue_count];
+        let mut marks = vec![ClueMark::default(); clue_count];
         if let Some(first) = marks.first_mut() {
-            *first = true;
+            first.hidden = true;
         }
 
         // Corrupted moves drop stale marks and elapsed time and signal storage reset.
@@ -909,7 +957,7 @@ mod tests {
         assert!(reset.reset_storage);
         assert!(!reset.session.has_steps());
         assert!(!reset.session.warned());
-        assert_eq!(reset.marks, vec![false; clue_count]);
+        assert_eq!(reset.marks, vec![ClueMark::default(); clue_count]);
         assert_eq!(reset.time, None);
 
         // No saved moves keeps valid marks and timer (e.g. timer ticking before first move).
@@ -924,6 +972,68 @@ mod tests {
         assert!(valid.session.has_steps());
         assert_eq!(valid.marks, marks);
         assert_eq!(valid.time, Some(42));
+    }
+
+    /// A puzzle with an Either clue, that clue's index, and another clue's.
+    fn play_with_either() -> (Play, u16, u16) {
+        let params = Params::new(6, 6, 2, [1; 32]).expect("valid");
+        let play = Play::new(generate(&params).expect("a puzzle"), Failure::Quiet);
+        let clues = play.view().clues;
+        let at = |either: bool| {
+            let found = clues
+                .iter()
+                .position(|cv| cv.clue.branch(Branch::First).is_some() == either);
+            u16::try_from(found.expect("such a clue")).expect("small")
+        };
+        let (either, other) = (at(true), at(false));
+        (play, either, other)
+    }
+
+    #[test]
+    fn a_crossed_out_branch_undoes_in_one_step_and_survives_a_reload() {
+        let (start, either, other) = play_with_either();
+        let count = start.view().clues.len();
+        let (first, second) = (Some(Branch::First), Some(Branch::Second));
+        let mut session = WebSession::new(start.clone());
+        session.record_branch(either, None, first);
+        session.record_branch(either, first, second);
+
+        let saved = session.encode();
+        let mut reloaded = WebSession::hydrate(start.clone(), count, &saved).expect("hydrates");
+        assert_eq!(reloaded.encode(), saved);
+        let undone = |from, to| {
+            Some(UndoneStep::Branch {
+                index: either,
+                from,
+                to,
+            })
+        };
+        assert_eq!(reloaded.undo(), undone(first, second));
+        assert_eq!(reloaded.undo(), undone(None, first));
+        assert_eq!(reloaded.undo(), None);
+
+        // A step or a mark on a clue without branches is damage.
+        assert!(WebSession::hydrate(start.clone(), count, &format!("B{other}.01;")).is_none());
+        let mut marks = vec![ClueMark::default(); count];
+        marks[usize::from(either)].out = second;
+        let restore = |m: &Vec<ClueMark>| {
+            super::restore_progress(start.clone(), None, Some(m.clone()), None).marks
+        };
+        assert_eq!(restore(&marks), marks);
+        marks[usize::from(other)].out = first;
+        assert_eq!(restore(&marks), vec![ClueMark::default(); count]);
+    }
+
+    #[test]
+    fn a_branch_crossed_out_on_a_path_is_dropped_with_it() {
+        let (start, either, _) = play_with_either();
+        let mut session = WebSession::new(start);
+        assert!(session.start_trial());
+        session.record_branch(either, None, Some(Branch::First));
+        assert!(session.can_undo());
+        assert_eq!(session.encode(), "");
+        assert!(session.discard_trial());
+        assert!(!session.has_steps());
     }
 
     #[test]

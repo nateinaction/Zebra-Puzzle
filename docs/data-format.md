@@ -73,14 +73,18 @@ removes them all. The three progress entries hold only the latest puzzle (each
 write replaces the last) so that a reload does not lose the puzzle in front of
 the player:
 
-- `zebra.marks`: `<puzzle id>|<one 0 or 1 per clue>`, the clues crossed out.
+- `zebra.marks`: `<puzzle id>|<one digit per clue>`: 0 for a clue as it started
+  or 1 for a hidden one, plus 2 if its first branch is crossed out or 4 if its
+  second is (Either clues only).
 - `zebra.moves`: `<puzzle id>|[![<count>]]<steps>`, with an optional leading `!`
   when a warning has been shown during the puzzle (so reloading cannot turn an
   aided win into an unaided win) and the number of warnings after it when there
   was more than one, followed by `;`-terminated decimal steps. A move is a kind
   (`C` choose, `H` hide, `R` restore) followed by `<category>.<position>.<tile>;`,
   or `X<category>.<position>;` for a clear. A clue hidden (`K`) or shown again
-  (`S`) is `<K|S><index>;`; undo needs these in order with the moves. Legacy
+  (`S`) is `<K|S><index>;`. A change of an Either clue's crossed-out branch is
+  `B<index>.<from><to>;`, each 0 for none, 1 for the first or 2 for the second.
+  Undo needs these in order with the moves. Legacy
   4-character saves without `;` are still accepted on read.
 - `zebra.time`: `<puzzle id>|<seconds>`, the time spent so far. It exists only
   while the timer is on.
