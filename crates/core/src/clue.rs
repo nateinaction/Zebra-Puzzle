@@ -65,6 +65,17 @@ impl Clue {
         }
     }
 
+    /// The two tiles that share a position if an Either clue's `branch` holds,
+    /// or `None` for other clues.
+    #[must_use]
+    pub const fn branch_pair(&self, branch: Branch) -> Option<(Tile, Tile)> {
+        match (*self, branch) {
+            (Self::Either { tile, first, .. }, Branch::First) => Some((tile, first)),
+            (Self::Either { tile, second, .. }, Branch::Second) => Some((tile, second)),
+            _ => None,
+        }
+    }
+
     /// What an Either clue still says once the branch `out` is ruled out: a
     /// Vertical clue with the tile that is left. `None` for other clues.
     #[must_use]
@@ -245,7 +256,16 @@ mod tests {
             either.without(Branch::Second),
             Some(Clue::Vertical(tile(0, 0), tile(1, 1)))
         );
+        assert_eq!(
+            either.branch_pair(Branch::First),
+            Some((tile(0, 0), tile(1, 1)))
+        );
+        assert_eq!(
+            either.branch_pair(Branch::Second),
+            Some((tile(0, 0), tile(1, 0)))
+        );
         let near = Clue::Near(tile(0, 0), tile(1, 0));
+        assert_eq!(near.branch_pair(Branch::First), None);
         assert_eq!(near.branch(Branch::First), None);
         assert_eq!(near.without(Branch::First), None);
     }

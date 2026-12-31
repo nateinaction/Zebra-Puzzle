@@ -156,6 +156,14 @@ clue-with-branch-tried-out = { $clue } Вычеркнуто в пробе: { $ti
 clue-with-branch-tried-back = { $clue } Возвращено в пробе: { $tile }.
 announce-branch-out = Вычеркнуто: { $tile }. { $clue }
 announce-branch-restored = Возвращено: { $tile }. { $clue }
+branch-try = Проверить:
+branch-trying = Проверяем:
+branch-try-label = Проверить: { $a } = { $b }
+branch-trying-label = Проверяем: { $a } = { $b }
+branch-unplaced = Ни одна из двух фишек ещё не поставлена.
+branch-together = Обе фишки стоят вместе.
+branch-place = Поставить на позицию { $position }: { $tile }
+announce-branch-trying = Проверяем: { $clue }
 
 setup-heading = Новая головоломка
 setup-size = Размер поля

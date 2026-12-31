@@ -166,6 +166,14 @@ clue-with-branch-tried-out = { $clue } Beim Testen durchgestrichen: { $tile }.
 clue-with-branch-tried-back = { $clue } Beim Testen zurückgeholt: { $tile }.
 announce-branch-out = Durchgestrichen: { $tile }. { $clue }
 announce-branch-restored = Zurückgeholt: { $tile }. { $clue }
+branch-try = Testen:
+branch-trying = Im Test:
+branch-try-label = Testen: { $a } = { $b }
+branch-trying-label = Im Test: { $a } = { $b }
+branch-unplaced = Noch ist keine der beiden Kacheln platziert.
+branch-together = Beide Kacheln liegen auf derselben Position.
+branch-place = Auf Position { $position } setzen: { $tile }
+announce-branch-trying = Im Test: { $clue }
 
 setup-heading = Neues Rätsel
 setup-size = Brettgröße

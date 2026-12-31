@@ -56,6 +56,14 @@ for (const locale of ['en', 'es', 'fr', 'de', 'pt', 'ru']) {
       await page.locator('.clue-btn:visible').first().click();
       await page.locator('.clue .popover').waitFor();
       assert.deepEqual(await cutOff(page), [], `${viewport.width} wide`);
+      // An Either clue has the most buttons, and differs once a branch is out.
+      await page.goto(`/?${eitherPuzzle}`);
+      await page.waitForSelector('.clue');
+      const card = await openEither(page);
+      assert.deepEqual(await cutOff(page), [], `Either, ${viewport.width} wide`);
+      await branchButton(card, 1).click();
+      await openEither(page);
+      assert.deepEqual(await cutOff(page), [], `one branch out, ${viewport.width} wide`);
       await context.close();
     }
   });
@@ -638,7 +646,7 @@ async function openEither(page) {
 }
 
 const sentenceOf = (card) => card.locator('[role=img]').getAttribute('aria-label');
-const branchButton = (card, n) => card.locator('.pop-branches button').nth(n);
+const branchButton = (card, n) => card.locator('.branch-cross').nth(n);
 
 test('crossing out a branch leaves a same-position clue, and undo and reload keep it', async ({ page }) => {
   await page.goto(`/?${eitherPuzzle}`);
@@ -711,6 +719,170 @@ test('a branch crossed out on a path goes when the path is discarded and stays w
   assert.match(await saved(), /\|.*2/);
   await page.getByRole('button', { name: 'Undo the last move' }).click();
   assert.equal(await sentenceOf(card), whole, 'a kept path can still be undone');
+});
+
+test('trying a branch starts a path, names the branch, and offers the second tile', async ({ page }) => {
+  await page.goto(`/?${eitherPuzzle}`);
+  await page.waitForSelector('.clue');
+  const card = await openEither(page);
+  const attempt = card.locator('.branch-try').first();
+  assert.match(await attempt.getAttribute('aria-label'), /^Try: .+ = .+$/);
+  await attempt.click();
+  await page.locator('.clue-dock[data-trial=trying]').waitFor();
+  const reminder = page.locator('.branch-trial:visible');
+  assert.equal(await reminder.count(), 1, 'one of the two copies shows');
+  assert.match(await reminder.textContent(), /Trying: .* is in the same position as (?!either).*Neither tile is placed yet\./);
+  assert.equal(await card.getAttribute('data-lit'), 'true');
+  // This clue's own tile is a drawn shape, which fills whatever box it is given.
+  assert.ok((await reminder.locator('.equation').boundingBox()).height < 40);
+
+  // Place the clue's own tile anywhere it can go; the branch tile is offered beside it.
+  const own = page.locator('.cand[data-mark=corners][data-status=candidate]').first();
+  const position = Number((await own.getAttribute('id')).split('-')[2]);
+  await own.click();
+  await page.locator('#pop-primary').click();
+  const offer = reminder.locator('.branch-place');
+  assert.match(await offer.textContent(), new RegExp(`Place .+ at position ${position + 1}$`));
+  // Placing it takes the offer away, so focus goes to the cell it filled.
+  await offer.press('Enter');
+  assert.match(await reminder.textContent(), /Both tiles are placed together\./);
+  await page.waitForFunction((at) => document.activeElement?.matches(`.cell[id$="-${at}"][data-state=answered]`), position);
+
+  // Undo takes the placed tile back and the clue stays lit; so does the reminder.
+  const undo = page.getByRole('button', { name: 'Undo the last move' });
+  await undo.click();
+  assert.equal(await offer.count(), 1);
+  assert.equal(await card.getAttribute('data-lit'), 'true');
+
+  // When the second tile cannot go there, the game does not say so.
+  await page.locator(`.cand[data-mark=solid][id$="-${position}-${await tileIndex(page, position)}"]`).click({ button: 'right' });
+  assert.equal(await offer.count(), 0);
+  assert.equal(await reminder.locator('.branch-trial-note').count(), 0);
+
+  await page.locator('#trial-start').click();
+  await page.locator('#trial-discard').click();
+  await page.locator('.clue-dock[data-trial=idle]').waitFor();
+  assert.equal(await page.locator('.branch-trial').count(), 0);
+});
+
+// The index of the first branch's tile in its cell at a position.
+async function tileIndex(page, position) {
+  const ids = await page.locator('.cand[data-mark=solid]').evaluateAll((els) => els.map((e) => e.id.split('-')));
+  return ids.find(([, , c]) => Number(c) === position)[3];
+}
+
+phoneTest('on a phone the branch being tried is named over the clues', async ({ page }) => {
+  await page.goto(`/?${eitherPuzzle}`);
+  await page.waitForSelector('.clue');
+  const card = await openEither(page);
+  await card.locator('.branch-try').nth(1).click();
+  const reminder = page.locator('.branch-trial:visible');
+  await reminder.waitFor();
+  assert.equal(await reminder.getAttribute('data-at'), 'top');
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  assert.equal(overflow, 0);
+  // Crossing out the branch being tried ends the supposing, not the path.
+  await openEither(page);
+  await branchButton(card, 1).click();
+  assert.equal(await page.locator('.branch-trial').count(), 0);
+  assert.equal(await page.locator('.clue-dock').getAttribute('data-trial'), 'trying');
+});
+
+test('crossing out or hiding ends what is being tried for good', async ({ page }) => {
+  await page.goto(`/?${eitherPuzzle}`);
+  await page.waitForSelector('.clue');
+  await page.getByRole('button', { name: 'Hidden clues' }).click();
+  const card = await openEither(page);
+  const attempt = card.locator('.branch-try').first();
+  await attempt.click();
+  const reminder = page.locator('.branch-trial');
+  await page.locator('.branch-trial:visible').waitFor();
+  // While it is tried the button's name has its words in it, and it says nothing new.
+  const spoken = () => page.locator('[aria-live]').evaluateAll((els) => els.map((e) => e.textContent).join().match(/Trying: /g)?.length);
+  const before = await spoken();
+  await openEither(page);
+  const label = await attempt.getAttribute('aria-label');
+  assert.ok(label.startsWith((await attempt.locator('span').first().textContent()).trim()), label);
+  assert.equal(await attempt.getAttribute('aria-current'), 'true');
+  await attempt.click();
+  await card.getByRole('dialog').waitFor({ state: 'detached' });
+  assert.equal(await spoken(), before);
+  // Crossed out and brought back, the branch is not tried again.
+  await openEither(page);
+  await branchButton(card, 0).click();
+  await openEither(page);
+  await branchButton(card, 0).click();
+  assert.equal(await card.getAttribute('data-branch-out'), 'false');
+  assert.equal(await reminder.count(), 0);
+  // A hidden clue offers no branch to try.
+  await openEither(page);
+  await card.locator('#clue-pop-primary').click();
+  await openEither(page);
+  assert.equal(await card.locator('.branch-try').count(), 0);
+});
+
+test('trying a branch keeps its clue in view and focused', async ({ browser }) => {
+  for (const viewport of [{ width: 1280, height: 720 }, { width: 844, height: 390 }]) {
+    const context = await browser.newContext({ viewport });
+    const page = await context.newPage();
+    await page.goto(`/?${eitherPuzzle}`);
+    await page.waitForSelector('.clue[data-cur]');
+    const ids = await page.locator('.clue[data-kind=either]').evaluateAll((els) => els.map((e) => e.id));
+    for (const id of ids) {
+      const card = page.locator(`#${id}`);
+      for (let turn = 0; turn < 20 && !(await card.isVisible()); turn += 1) {
+        const was = await page.locator('#dock-page').textContent();
+        await page.locator('#dock-next').click();
+        await page.waitForFunction((b) => document.querySelector('#dock-page')?.textContent !== b, was);
+      }
+      await card.locator('.clue-btn').press('Enter');
+      await card.locator('.branch-try').first().press('Enter');
+      await page.locator('.branch-trial:visible').waitFor();
+      await page.waitForTimeout(150);
+      const at = `${viewport.width} ${id}`;
+      assert.equal(await card.isVisible(), true, `${at}: the clue left the page`);
+      assert.equal(await page.evaluate(() => document.activeElement?.closest('.clue')?.id), id, `${at}: focus was lost`);
+      await page.locator('#trial-start').click();
+      await page.locator('.clue-dock[data-trial=idle]').waitFor();
+      await page.waitForTimeout(100);
+      while (await page.locator('#dock-previous').isVisible()) {
+        const was = await page.locator('#dock-page').textContent();
+        await page.locator('#dock-previous').click();
+        await page.waitForFunction((b) => document.querySelector('#dock-page')?.textContent !== b, was);
+      }
+    }
+    await context.close();
+  }
+});
+
+test('the reminder takes its room from the clues without cutting one off', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(`/?${eitherPuzzle}`);
+  await page.waitForSelector('.clue[data-cur]');
+  await page.locator('#trial-start').click();
+  await page.locator('.clue-dock[data-trial=trying]').waitFor();
+  const card = await openEither(page);
+  await card.locator('.branch-try').first().click();
+  await page.locator('.branch-trial:visible').waitFor();
+  const whole = () => page.waitForFunction(() => {
+    const panel = document.querySelector('.clue-panel');
+    return panel.scrollHeight <= panel.clientHeight;
+  }, null, { timeout: 3000 });
+  await whole();
+  // Asked whether to keep the path, a move from the reminder is an answer: play on.
+  const own = page.locator('.cand[data-mark=corners][data-status=candidate]').first();
+  const position = Number((await own.getAttribute('id')).split('-')[2]);
+  await own.click();
+  await page.locator('#pop-primary').click();
+  const offer = page.locator('.branch-place:visible');
+  await offer.waitFor();
+  await whole();
+  const row = (await page.locator('.cand[data-mark=solid]').first().getAttribute('id')).split('-')[1];
+  await page.locator(`#cell-${row}-${position} .cand[data-status=candidate]:not([data-mark])`).first().click({ button: 'right' });
+  await page.locator('#trial-start').click();
+  await page.locator('.clue-dock[data-trial=deciding]').waitFor();
+  await offer.click();
+  await page.locator('.clue-dock[data-trial=trying]').waitFor();
 });
 
 test('a branch brought back on a path says so, in pictures and in words', async ({ page }) => {

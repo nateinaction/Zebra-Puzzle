@@ -18,6 +18,7 @@ use zebra_core::grid::Tile;
 use zebra_core::tiles::Family;
 
 use crate::art::tile_art;
+use crate::branch_trial::{equation, BranchOf};
 use crate::dom::{close_on_tab_focusout, focus_soon, schedule_tab_exit};
 use crate::dom_ids;
 use crate::i18n::I18n;
@@ -292,7 +293,7 @@ pub fn picture(clue: &Clue, families: StoredValue<Vec<Family>>) -> AnyView {
 /// The branches crossed out, one entry per clue.
 pub type BranchesOut = Vec<Option<Branch>>;
 
-/// The branches of Either clues, and what a card needs to cross them out.
+/// The branches of Either clues, and what a card needs to cross them out and try them.
 #[derive(Clone, Copy)]
 pub struct Branches {
     /// Which branch of each clue is crossed out.
@@ -300,7 +301,13 @@ pub struct Branches {
     /// The same when the path being tried started, if any.
     pub before: Signal<Option<BranchesOut>>,
     /// Crosses out a branch of an Either clue, or brings it back.
-    pub on_cross: Callback<(usize, Branch)>,
+    pub on_cross: Callback<BranchOf>,
+    /// The branch being tried on a path, if any.
+    pub tried: Signal<Option<BranchOf>>,
+    /// Whether the puzzle is still being played, so a path can be tried.
+    pub in_progress: Signal<bool>,
+    /// Tries a branch on a path.
+    pub on_try: Callback<BranchOf>,
 }
 
 /// The picture of an Either clue, which reads as a same-position clue once a
@@ -312,7 +319,10 @@ fn either_picture(index: usize, clue: Clue, shared: Shared) -> AnyView {
         boxed_ev(Box::new(move |ev: web_sys::MouseEvent| {
             ev.prevent_default();
             ev.stop_propagation();
-            shared.branches.on_cross.run((index, branch));
+            shared.branches.on_cross.run(BranchOf {
+                clue: index,
+                branch,
+            });
         }))
     };
     let branch = move |branch: Branch| {
@@ -616,6 +626,56 @@ fn card(item: Item, mode: Signal<Mode>, shared: Shared, i18n: I18n) -> impl Into
     }
 }
 
+/// The button that tries a branch on a path: `Try: A = B`.
+fn try_button(
+    of: BranchOf,
+    clue: Clue,
+    shared: Shared,
+    close: impl Fn() + Copy + Send + Sync + 'static,
+    i18n: I18n,
+) -> impl IntoView {
+    let BranchOf {
+        clue: index,
+        branch,
+    } = of;
+    let (tile, other) = clue.branch_pair(branch)?;
+    let branches = shared.branches;
+    let is_tried = move || branches.tried.get() == Some(of);
+    // A hidden clue is out of play, and is not highlighted either.
+    let is_used = move || shared.used.with(|u| u.get(index).copied().unwrap_or(false));
+    let can_try = move || {
+        branches.in_progress.get() && !is_used() && branch_at(branches, index) != Some(branch)
+    };
+    let label = move || {
+        let (a, b) = (shared.name.run(tile), shared.name.run(other));
+        i18n.say(
+            if is_tried() {
+                "branch-trying-label"
+            } else {
+                "branch-try-label"
+            },
+            &[("a", Arg::from(&a)), ("b", Arg::from(&b))],
+        )
+    };
+    Some(view! {
+        <Show when=boxed_fn(Box::new(can_try))>
+            <button
+                type="button"
+                class="branch-try"
+                aria-label=boxed_fn(Box::new(label))
+                aria-current=boxed_fn(Box::new(move || bool_attr(is_tried())))
+                on:click=boxed_ev(Box::new(move |_| {
+                    close();
+                    branches.on_try.run(of);
+                }))
+            >
+                <span>{boxed_fn(Box::new(move || i18n.say(if is_tried() { "branch-trying" } else { "branch-try" }, &[])))}</span>
+                {equation(shared.families, tile, other)}
+            </button>
+        </Show>
+    })
+}
+
 /// The buttons for each branch of an Either clue; nothing for other clues.
 fn branch_buttons(
     index: usize,
@@ -643,7 +703,7 @@ fn branch_buttons(
                 data-act=boxed_fn(Box::new(move || if is_out() { "show" } else { "hide" }))
                 aria-label=boxed_fn(Box::new(label))
                 on:click=boxed_ev(Box::new(move |_| {
-                    shared.branches.on_cross.run((index, branch));
+                    shared.branches.on_cross.run(BranchOf { clue: index, branch });
                     close();
                 }))
             >
@@ -655,7 +715,16 @@ fn branch_buttons(
     let either = matches!(clue, Clue::Either { .. });
     either.then(|| {
         view! {
-            <div class="pop-branches">{button(Branch::First)}{button(Branch::Second)}</div>
+            <div class="pop-branches">
+                {[Branch::First, Branch::Second]
+                    .map(|branch| view! {
+                        <div class="pop-branch">
+                            {try_button(BranchOf { clue: index, branch }, clue, shared, close, i18n)}
+                            {button(branch)}
+                        </div>
+                    })
+                    .collect_view()}
+            </div>
         }
     })
 }

@@ -159,6 +159,15 @@ pub fn is_editable_target(target: Option<web_sys::EventTarget>) -> bool {
     target_within(target, "input, textarea, select, [contenteditable]")
 }
 
+/// True when the element with this id has the focus.
+#[must_use]
+pub fn has_focus(id: &str) -> bool {
+    web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.active_element())
+        .is_some_and(|el| el.id() == id)
+}
+
 /// True when `related` is a DOM node contained inside `container`.
 #[must_use]
 pub fn target_inside(
