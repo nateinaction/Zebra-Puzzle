@@ -145,6 +145,13 @@ clue-with-branch-out = { $clue } Crossed out: { $tile }.
 clue-with-branch-tried-out = { $clue } Crossed out while trying: { $tile }.
 announce-branch-out = Crossed out { $tile }. { $clue }
 announce-branch-restored = Brought back { $tile }. { $clue }
+branch-try = Try:
+branch-trying = Trying:
+branch-try-label = Try: { $a } = { $b }
+branch-unplaced = Neither tile is placed yet.
+branch-together = Both tiles are placed together.
+branch-place = Place { $tile } at position { $position }
+announce-branch-trying = Trying: { $clue }
 
 setup-heading = New puzzle
 setup-size = Board size

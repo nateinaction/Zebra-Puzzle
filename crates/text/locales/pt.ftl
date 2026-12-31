@@ -159,6 +159,13 @@ clue-with-branch-out = { $clue } Riscada: { $tile }.
 clue-with-branch-tried-out = { $clue } Riscada no teste: { $tile }.
 announce-branch-out = Peça riscada: { $tile }. { $clue }
 announce-branch-restored = Peça recuperada: { $tile }. { $clue }
+branch-try = Testar:
+branch-trying = Testando:
+branch-try-label = Testar: { $a } = { $b }
+branch-unplaced = Nenhuma das duas peças foi colocada ainda.
+branch-together = As duas peças estão colocadas juntas.
+branch-place = Colocar na posição { $position }: { $tile }
+announce-branch-trying = Testando: { $clue }
 
 setup-heading = Novo quebra-cabeça
 setup-size = Tamanho do tabuleiro

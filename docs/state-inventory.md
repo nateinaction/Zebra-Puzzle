@@ -71,6 +71,7 @@ style, a marker or a mark, not a color), **Color** or tone (never the only one),
 | Page arrow of the clues | Text (accessible name), Shape (an arrow; it is there only when there is a page that way) |
 | Disabled | `disabled` or `aria-disabled`, Shape (dimmed with the same label) |
 | Try a path active (`Trying`) | Text (button label "Finish path", change count in `aria-describedby` and rail caption, live announcement on start), Shape (dashed violet outline around board and dock, fork icon, numeric badge when changes > 0), Color (violet) |
+| Trying a branch of an Either clue | Text ("Trying:" and the sentence with only that branch; `aria-pressed` on its Try button), Shape (a dashed box with the two tiles and an equals sign), Color (violet tint), Announcement when it starts |
 | Try a path deciding (`Deciding`) | Text (button label "Back to path", group with "Discard", "Keep", and "?" buttons), `aria-expanded="true"`, Shape (in-place dock action group replacing Undo), Color (violet) |
 
 ## Sound cues

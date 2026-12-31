@@ -56,6 +56,14 @@ for (const locale of ['en', 'es', 'fr', 'de', 'pt', 'ru']) {
       await page.locator('.clue-btn:visible').first().click();
       await page.locator('.clue .popover').waitFor();
       assert.deepEqual(await cutOff(page), [], `${viewport.width} wide`);
+      // An Either clue has the most buttons, and differs once a branch is out.
+      await page.goto(`/?${eitherPuzzle}`);
+      await page.waitForSelector('.clue');
+      const card = await openEither(page);
+      assert.deepEqual(await cutOff(page), [], `Either, ${viewport.width} wide`);
+      await branchButton(card, 1).click();
+      await openEither(page);
+      assert.deepEqual(await cutOff(page), [], `one branch out, ${viewport.width} wide`);
       await context.close();
     }
   });
@@ -599,7 +607,7 @@ async function openEither(page) {
 }
 
 const sentenceOf = (card) => card.locator('[role=img]').getAttribute('aria-label');
-const branchButton = (card, n) => card.locator('.pop-branches button').nth(n);
+const branchButton = (card, n) => card.locator('.branch-cross').nth(n);
 
 test('crossing out a branch leaves a same-position clue, and undo and reload keep it', async ({ page }) => {
   await page.goto(`/?${eitherPuzzle}`);
@@ -662,4 +670,69 @@ test('a branch crossed out on a path goes when the path is discarded and stays w
   assert.match(await saved(), /\|.*2/);
   await page.getByRole('button', { name: 'Undo the last move' }).click();
   assert.equal(await sentenceOf(card), whole, 'a kept path can still be undone');
+});
+
+test('trying a branch starts a path, names the branch, and offers the second tile', async ({ page }) => {
+  await page.goto(`/?${eitherPuzzle}`);
+  await page.waitForSelector('.clue');
+  const card = await openEither(page);
+  const attempt = card.locator('.branch-try').first();
+  assert.match(await attempt.getAttribute('aria-label'), /^Try: .+ = .+$/);
+  await attempt.click();
+  await page.locator('.clue-dock[data-trial=trying]').waitFor();
+  const reminder = page.locator('.branch-trial:visible');
+  assert.equal(await reminder.count(), 1, 'one of the two copies shows');
+  assert.match(await reminder.textContent(), /Trying: .* is in the same position as (?!either).*Neither tile is placed yet\./);
+  assert.equal(await card.getAttribute('data-lit'), 'true');
+  // This clue's own tile is a drawn shape, which fills whatever box it is given.
+  assert.ok((await reminder.locator('.equation').boundingBox()).height < 40);
+
+  // Place the clue's own tile anywhere it can go; the branch tile is offered beside it.
+  const own = page.locator('.cand[data-mark=corners][data-status=candidate]').first();
+  const position = Number((await own.getAttribute('id')).split('-')[2]);
+  await own.click();
+  await page.locator('#pop-primary').click();
+  const offer = reminder.locator('.branch-place');
+  assert.match(await offer.textContent(), new RegExp(`Place .+ at position ${position + 1}$`));
+  await offer.click();
+  assert.match(await reminder.textContent(), /Both tiles are placed together\./);
+
+  // Undo takes the placed tile back and the clue stays lit; so does the reminder.
+  const undo = page.getByRole('button', { name: 'Undo the last move' });
+  await undo.click();
+  assert.equal(await offer.count(), 1);
+  assert.equal(await card.getAttribute('data-lit'), 'true');
+
+  // When the second tile cannot go there, the game does not say so.
+  await page.locator(`.cand[data-mark=solid][id$="-${position}-${await tileIndex(page, position)}"]`).click({ button: 'right' });
+  assert.equal(await offer.count(), 0);
+  assert.equal(await reminder.locator('.branch-trial-note').count(), 0);
+
+  await page.locator('#trial-start').click();
+  await page.locator('#trial-discard').click();
+  await page.locator('.clue-dock[data-trial=idle]').waitFor();
+  assert.equal(await page.locator('.branch-trial').count(), 0);
+});
+
+// The index of the first branch's tile in its cell at a position.
+async function tileIndex(page, position) {
+  const ids = await page.locator('.cand[data-mark=solid]').evaluateAll((els) => els.map((e) => e.id.split('-')));
+  return ids.find(([, , c]) => Number(c) === position)[3];
+}
+
+phoneTest('on a phone the branch being tried is named over the clues', async ({ page }) => {
+  await page.goto(`/?${eitherPuzzle}`);
+  await page.waitForSelector('.clue');
+  const card = await openEither(page);
+  await card.locator('.branch-try').nth(1).click();
+  const reminder = page.locator('.branch-trial:visible');
+  await reminder.waitFor();
+  assert.equal(await reminder.getAttribute('data-at'), 'top');
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  assert.equal(overflow, 0);
+  // Crossing out the branch being tried ends the supposing, not the path.
+  await openEither(page);
+  await branchButton(card, 1).click();
+  assert.equal(await page.locator('.branch-trial').count(), 0);
+  assert.equal(await page.locator('.clue-dock').getAttribute('data-trial'), 'trying');
 });

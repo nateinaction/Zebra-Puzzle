@@ -18,6 +18,7 @@ use zebra_text::Arg;
 
 use crate::announcer::{Announcer, LiveRegion};
 use crate::board::Board;
+use crate::branch_trial::{BranchOf, BranchTrial};
 use crate::clue_dock::ClueDock;
 use crate::clues::{self, BranchesOut, Mode};
 use crate::config::{parse_query, random_seed, seed_hex, Config};
@@ -49,6 +50,15 @@ struct Setup {
     config: Config,
     play: Play,
     families: Vec<Family>,
+}
+
+/// The two tiles that share a position if a branch of an Either clue holds.
+fn tiles_tried(clues: &[Clue], (index, branch): BranchOf) -> Option<(Tile, Tile)> {
+    let clue = clues.get(index)?;
+    let Clue::Either { tile, .. } = *clue else {
+        return None;
+    };
+    Some((tile, clue.branch(branch)?))
 }
 
 fn setup(i18n: I18n, enabled: &[String]) -> Result<Setup, String> {
@@ -430,6 +440,8 @@ fn Game(
     let trial_marks_base = RwSignal::new(None::<Vec<bool>>);
     // The same for the crossed-out branches of Either clues.
     let trial_branches_base = RwSignal::new(None::<BranchesOut>);
+    // The branch of an Either clue the path is testing, if it was started from one.
+    let tried_branch = RwSignal::new(None::<BranchOf>);
 
     let clues_used = RwSignal::new(initial_marks.iter().map(|m| m.hidden).collect::<Vec<_>>());
     let branches_out = RwSignal::new(initial_marks.iter().map(|m| m.out).collect::<BranchesOut>());
@@ -709,11 +721,40 @@ fn Game(
         clue_pop.set(None);
         announcer.announce(say("announce-trial-started", &[]));
     };
+    let try_branch = move |of: BranchOf| {
+        if !trying.get_untracked() {
+            start_trial();
+        }
+        // A finished puzzle has no path to start.
+        if !trying.get_untracked() {
+            return;
+        }
+        tried_branch.set(Some(of));
+        highlight.set(Some(of.0));
+        let left = clue_table.with_value(|t| tiles_tried(t, of));
+        if let Some((a, b)) = left {
+            let sentence = clue_sentence(&Clue::Vertical(a, b));
+            announcer.announce(say(
+                "announce-branch-trying",
+                &[("clue", Arg::from(&sentence))],
+            ));
+        }
+    };
+    // Crossing out the branch being tried ends the supposing, not the path.
+    let tried_pair = Memo::new(move |_| {
+        let (index, branch) = tried_branch.get()?;
+        let out = branches_out.with(|b| b.get(index).copied().flatten());
+        (out != Some(branch))
+            .then(|| clue_table.with_value(|t| tiles_tried(t, (index, branch))))
+            .flatten()
+    });
+    let tile_named = Callback::new(move |tile| name_of(tile).map(|n| n.text).unwrap_or_default());
 
     let finish_trial_ui = move || {
         play.set(session.with_value(|s| s.play().clone()));
         trial_base.set(None);
         trying.set(false);
+        tried_branch.set(None);
         trial_changes.set(0);
         can_undo.set(session.with_value(session::WebSession::can_undo));
         undone.set(Vec::new());
@@ -859,7 +900,10 @@ fn Game(
             UndoneStep::Move(_) => {
                 play.set(session.with_value(|s| s.play().clone()));
                 failed.set(None);
-                highlight.set(None);
+                // The branch being tried stays lit while the path goes on.
+                if tried_pair.with_untracked(Option::is_none) {
+                    highlight.set(None);
+                }
             }
         }
         if trying.get_untracked() {
@@ -1096,6 +1140,14 @@ fn Game(
                     }),
                     marks_before: trial_marks_base.into(),
                     branches: branches_out.into(),
+                    branch: BranchTrial {
+                        pair: tried_pair,
+                        view,
+                        families,
+                        sentence: Callback::new(move |clue: Clue| clue_sentence(&clue)),
+                        name: tile_named,
+                        on_action: Callback::new(apply),
+                    },
                     on_start: Callback::new(move |()| start_trial()),
                     on_discard: Callback::new(move |()| discard_trial()),
                     on_keep: Callback::new(move |()| keep_trial()),
@@ -1107,7 +1159,7 @@ fn Game(
                 }
                 i18n
             >
-                <clues::Panel items=clue_items families mode=clue_mode used=clues_used marks_before=trial_marks_base.into() highlight popup=clue_pop undone=undone_clue on_toggle=Callback::new(toggle_clue) branches=branches_out branches_before=trial_branches_base.into() on_branch=Callback::new(toggle_branch) name=Callback::new(move |tile| name_of(tile).map(|n| n.text).unwrap_or_default()) i18n open />
+                <clues::Panel items=clue_items families mode=clue_mode used=clues_used marks_before=trial_marks_base.into() highlight popup=clue_pop undone=undone_clue on_toggle=Callback::new(toggle_clue) branches=branches_out branches_before=trial_branches_base.into() on_branch=Callback::new(toggle_branch) tried=tried_branch.into() in_progress=Signal::derive(move || view.with(|v| v.status == Status::InProgress)) on_try=Callback::new(try_branch) name=tile_named i18n open />
             </ClueDock>
         </main>
     }

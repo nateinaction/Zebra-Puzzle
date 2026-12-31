@@ -13,6 +13,7 @@ use leptos::prelude::*;
 use leptos::wasm_bindgen::JsCast;
 use zebra_text::Arg;
 
+use crate::branch_trial::{reminder, BranchTrial, Place};
 use crate::clues::{group_listed, hidden_on_path, BranchesOut, Kind, Mode};
 use crate::dom::focus_soon;
 use crate::dom_ids;
@@ -563,6 +564,8 @@ pub struct TrialDock {
     pub marks_before: Signal<Option<Vec<bool>>>,
     /// Which branch of each clue is crossed out.
     pub branches: Signal<BranchesOut>,
+    /// The branch of an Either clue being tried, for the reminder.
+    pub branch: BranchTrial,
     /// Starts a trial checkpoint.
     pub on_start: Callback<()>,
     /// Discards the trial checkpoint.
@@ -897,6 +900,7 @@ pub fn ClueDock(
 
     view! {
         <div class="clue-dock" data-trial=boxed_fn(Box::new(move || face.get().attr()))>
+            {reminder(trial.branch, Place::Top, i18n)}
             <div class="clue-area">
                 <button type="button" class="dock-turn" id=dom_ids::DOCK_PREVIOUS
                     hidden=boxed_fn(Box::new(move || !page.get().before))
@@ -993,6 +997,7 @@ pub fn ClueDock(
                 {filters(kinds, clues_meta, used, pager, trial, i18n)}
                 <Show when=boxed_fn(Box::new(move || face.get() != TrialFace::Idle))>
                     {trial_caption(trial, i18n)}
+                    {reminder(trial.branch, Place::Caption, i18n)}
                 </Show>
                 <Show when=boxed_fn(Box::new(move || face.get() != TrialFace::Deciding))>
                     <button type="button" class="dock-undo"

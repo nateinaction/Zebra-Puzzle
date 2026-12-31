@@ -5,6 +5,7 @@ pub mod announcer;
 pub mod app;
 pub mod art;
 pub mod board;
+pub mod branch_trial;
 pub mod clue_dock;
 pub mod clues;
 pub mod config;

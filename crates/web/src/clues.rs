@@ -17,6 +17,7 @@ use zebra_core::grid::Tile;
 use zebra_core::tiles::Family;
 
 use crate::art::tile_art;
+use crate::branch_trial::{equation, BranchOf};
 use crate::dom::{close_on_tab_focusout, focus_soon, schedule_tab_exit};
 use crate::dom_ids;
 use crate::i18n::I18n;
@@ -429,7 +430,13 @@ pub fn Panel(
     /// The same when the path being tried started, if any.
     branches_before: Signal<Option<BranchesOut>>,
     /// Crosses out a branch of an Either clue, or brings it back.
-    on_branch: Callback<(usize, Branch)>,
+    on_branch: Callback<BranchOf>,
+    /// The branch being tried on a path, if any.
+    tried: Signal<Option<BranchOf>>,
+    /// Whether the puzzle is still being played, so a path can be tried.
+    in_progress: Signal<bool>,
+    /// Tries a branch on a path.
+    on_try: Callback<BranchOf>,
     /// A tile's name, in the language in force.
     name: Callback<Tile, String>,
     /// Interface text and language.
@@ -448,6 +455,9 @@ pub fn Panel(
         branches,
         branches_before,
         on_branch,
+        tried,
+        in_progress,
+        on_try,
         name,
         used,
         marks_before,
@@ -485,7 +495,13 @@ struct Shared {
     /// The same when the path being tried started, if any.
     branches_before: Signal<Option<BranchesOut>>,
     /// Crosses out a branch of an Either clue, or brings it back.
-    on_branch: Callback<(usize, Branch)>,
+    on_branch: Callback<BranchOf>,
+    /// The branch being tried on a path, if any.
+    tried: Signal<Option<BranchOf>>,
+    /// Whether the puzzle is still being played.
+    in_progress: Signal<bool>,
+    /// Tries a branch on a path.
+    on_try: Callback<BranchOf>,
     /// A tile's name.
     name: Callback<Tile, String>,
     /// Which clues the player has crossed out.
@@ -600,6 +616,48 @@ fn card(item: Item, mode: Signal<Mode>, shared: Shared, i18n: I18n) -> impl Into
     }
 }
 
+/// The button that tries a branch on a path: `Try: A = B`.
+fn try_button(
+    of: BranchOf,
+    clue: Clue,
+    shared: Shared,
+    close: impl Fn() + Copy + Send + Sync + 'static,
+    i18n: I18n,
+) -> impl IntoView {
+    let (index, branch) = of;
+    let Clue::Either { tile, .. } = clue else {
+        return None;
+    };
+    let other = clue.branch(branch)?;
+    let is_tried = move || shared.tried.get() == Some(of);
+    let can_try =
+        move || shared.in_progress.get() && branch_at(shared.branches, index) != Some(branch);
+    let label = move || {
+        let (a, b) = (shared.name.run(tile), shared.name.run(other));
+        i18n.say(
+            "branch-try-label",
+            &[("a", Arg::from(&a)), ("b", Arg::from(&b))],
+        )
+    };
+    Some(view! {
+        <Show when=boxed_fn(Box::new(can_try))>
+            <button
+                type="button"
+                class="branch-try"
+                aria-label=boxed_fn(Box::new(label))
+                aria-pressed=boxed_fn(Box::new(move || bool_attr(is_tried())))
+                on:click=boxed_ev(Box::new(move |_| {
+                    close();
+                    shared.on_try.run(of);
+                }))
+            >
+                <span>{boxed_fn(Box::new(move || i18n.say(if is_tried() { "branch-trying" } else { "branch-try" }, &[])))}</span>
+                {equation(shared.families, tile, other)}
+            </button>
+        </Show>
+    })
+}
+
 /// The buttons for each branch of an Either clue; nothing for other clues.
 fn branch_buttons(
     index: usize,
@@ -639,7 +697,16 @@ fn branch_buttons(
     let either = matches!(clue, Clue::Either { .. });
     either.then(|| {
         view! {
-            <div class="pop-branches">{button(Branch::First)}{button(Branch::Second)}</div>
+            <div class="pop-branches">
+                {[Branch::First, Branch::Second]
+                    .map(|branch| view! {
+                        <div class="pop-branch">
+                            {try_button((index, branch), clue, shared, close, i18n)}
+                            {button(branch)}
+                        </div>
+                    })
+                    .collect_view()}
+            </div>
         }
     })
 }

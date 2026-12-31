@@ -157,6 +157,13 @@ clue-with-branch-out = { $clue } Tachada: { $tile }.
 clue-with-branch-tried-out = { $clue } Tachada de prueba: { $tile }.
 announce-branch-out = Ficha tachada: { $tile }. { $clue }
 announce-branch-restored = Ficha recuperada: { $tile }. { $clue }
+branch-try = Probar:
+branch-trying = Probando:
+branch-try-label = Probar: { $a } = { $b }
+branch-unplaced = Ninguna de las dos fichas está colocada todavía.
+branch-together = Las dos fichas están colocadas juntas.
+branch-place = Colocar en la posición { $position }: { $tile }
+announce-branch-trying = Probando: { $clue }
 
 setup-heading = Nuevo rompecabezas
 setup-size = Tamaño del tablero

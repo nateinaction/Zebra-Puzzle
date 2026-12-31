@@ -162,6 +162,13 @@ clue-with-branch-out = { $clue } Barrée : { $tile }.
 clue-with-branch-tried-out = { $clue } Barrée à l'essai : { $tile }.
 announce-branch-out = Tuile barrée : { $tile }. { $clue }
 announce-branch-restored = Tuile rétablie : { $tile }. { $clue }
+branch-try = Essayer :
+branch-trying = Essai :
+branch-try-label = Essayer : { $a } = { $b }
+branch-unplaced = Aucune des deux tuiles n'est encore placée.
+branch-together = Les deux tuiles sont placées ensemble.
+branch-place = Placer en position { $position } : { $tile }
+announce-branch-trying = Essai : { $clue }
 
 setup-heading = Nouveau puzzle
 setup-size = Taille du plateau

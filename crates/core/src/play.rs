@@ -867,11 +867,71 @@ impl Play {
     }
 }
 
+/// How far two tiles are from sharing a position, on the board as shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Meeting {
+    /// Neither is placed.
+    Unplaced,
+    /// One is placed, and the other is still a candidate at its position.
+    Open {
+        /// The tile that is not placed.
+        tile: Tile,
+        /// The cell it would go in.
+        cell: CellId,
+    },
+    /// Both are placed, in the same position.
+    Together,
+    /// They cannot share a position as the board stands.
+    Failed,
+}
+
+impl View {
+    /// How far `a` and `b` are from sharing a position. It uses only what the
+    /// player can see, never the solution.
+    #[must_use]
+    pub fn meeting(&self, a: Tile, b: Tile) -> Meeting {
+        let (position, tile) = match (self.placed_at(a), self.placed_at(b)) {
+            (None, None) => return Meeting::Unplaced,
+            (Some(at), Some(other)) if at == other => return Meeting::Together,
+            (Some(_), Some(_)) => return Meeting::Failed,
+            (Some(at), None) => (at, b),
+            (None, Some(at)) => (at, a),
+        };
+        let cell = CellId {
+            category: tile.category,
+            position,
+        };
+        let content = self
+            .cells
+            .get(usize::from(tile.category))
+            .and_then(|cells| cells.get(usize::from(position)))
+            .map(|cv| &cv.content);
+        match content {
+            Some(CellContent::Open(tiles)) if tiles.contains(&tile.index) => {
+                Meeting::Open { tile, cell }
+            }
+            _ => Meeting::Failed,
+        }
+    }
+
+    /// The position `tile` is placed at, if it is.
+    fn placed_at(&self, tile: Tile) -> Option<u8> {
+        self.cells
+            .get(usize::from(tile.category))?
+            .iter()
+            .find(|cv| match cv.content {
+                CellContent::Given(t) | CellContent::Answered(t) => t == tile.index,
+                CellContent::Open(_) => false,
+            })
+            .map(|cv| cv.cell.position)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
-        find_any_conflict, find_relational_conflict, Action, CellContent, CellId, Failure, Outcome,
-        Play, Refusal, Status,
+        find_any_conflict, find_relational_conflict, Action, CellContent, CellId, Failure, Meeting,
+        Outcome, Play, Refusal, Status,
     };
     use crate::clue::Clue;
     use crate::deduce::Candidates;
@@ -880,6 +940,42 @@ mod tests {
     use crate::params::Params;
     use crate::puzzle::Puzzle;
     use crate::testing::{board, tile};
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn two_tiles_meet_only_where_the_board_still_lets_them() {
+        // No open clues, so every cell starts with every candidate.
+        let params = Params::new(3, 4, 0, [3; 32]).expect("valid");
+        let start = Play::new(generate(&params).expect("a puzzle"), Failure::Quiet);
+        let at = |category, position| CellId { category, position };
+        // Tried moves are not checked, so any tile will do.
+        let after = |game: &Play, action| {
+            let (next, outcome) = game.step_trial(action);
+            assert_eq!(outcome, Outcome::Applied);
+            next
+        };
+        let choose = |cell, tile| Action::Choose { cell, tile };
+        let (a, b) = (tile(0, 1), tile(1, 2));
+        assert_eq!(start.view().meeting(a, b), Meeting::Unplaced);
+
+        let one = after(&start, choose(at(0, 3), 1));
+        let open = Meeting::Open {
+            tile: b,
+            cell: at(1, 3),
+        };
+        assert_eq!(one.view().meeting(a, b), open);
+        assert_eq!(one.view().meeting(b, a), open);
+
+        let hide = Action::Hide {
+            cell: at(1, 3),
+            tile: 2,
+        };
+        assert_eq!(after(&one, hide).view().meeting(a, b), Meeting::Failed);
+        let together = after(&one, choose(at(1, 3), 2));
+        assert_eq!(together.view().meeting(a, b), Meeting::Together);
+        let apart = after(&one, choose(at(1, 0), 2));
+        assert_eq!(apart.view().meeting(a, b), Meeting::Failed);
+    }
 
     fn play(failure: Failure) -> Play {
         let params = Params::new(3, 4, 2, [9; 32]).expect("valid");

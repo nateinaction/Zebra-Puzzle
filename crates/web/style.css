@@ -358,8 +358,27 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
 .gone .tile > * { opacity: 0.8; filter: grayscale(1); }
 .gone::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to top right, transparent calc(50% - 0.75px), var(--fg) calc(50% - 0.75px), var(--fg) calc(50% + 0.75px), transparent calc(50% + 0.75px)); }
 .clue[data-branch-trial="true"] .picture { outline: 2px dashed var(--undone); outline-offset: 1px; }
-.pop-branches { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px; border-top: 1px solid var(--edge); }
+.pop-branches { display: grid; gap: 6px; padding: 8px; border-top: 1px solid var(--edge); }
 .clue-panel .popover .branch-cross { flex: 1 0 auto; padding: 4px 8px; }
+.pop-branch { display: flex; flex-wrap: wrap; gap: 6px; }
+.clue-panel .popover .branch-try { flex: 1 0 auto; padding: 4px 8px; background: var(--tint-path); border: 2px dashed var(--undone); }
+.clue-panel .popover .branch-try[aria-pressed="true"] { border-style: solid; }
+.equation { display: inline-flex; align-items: center; gap: 4px; font-weight: 800; }
+/* The branch being tried. The rail's caption has room for it; elsewhere it goes over the clues. */
+.branch-trial { grid-row: 1; grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 6px 8px; background: var(--tint-path); border: 1px dashed var(--undone); font-size: 0.85rem; line-height: 1.3; }
+.branch-trial[data-at="caption"] { display: none; }
+.branch-trial-words { flex: 1 1 9rem; }
+.branch-trial-note { flex: 1 1 100%; font-size: 0.8rem; }
+.clue-dock .branch-place { flex: 1 1 100%; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 2.75rem; padding: 4px 12px; background: var(--box); color: var(--acc); border: 1px solid var(--acc); border-radius: 8px; font: inherit; font-weight: 700; cursor: pointer; }
+@media (orientation: landscape) and (min-width: 40rem) and (min-height: 30.01rem) {
+  .branch-trial[data-at="top"] { display: none; }
+  .branch-trial[data-at="caption"] { grid-row: auto; display: flex; }
+}
+/* A phone on its side: the picture has to do; the sentence is still read out. */
+@media (orientation: landscape) and (max-height: 30rem) {
+  .branch-trial { padding: 3px 8px; font-size: 0.75rem; }
+  .branch-trial-sentence { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
 .branch-art { display: inline-flex; font-size: 1.5rem; line-height: 1; }
 .branch-art .shape { width: 1.5rem; height: 1.5rem; }
 .clue .words { font-size: 0.9rem; padding: 2px 4px; max-width: 18rem; }
