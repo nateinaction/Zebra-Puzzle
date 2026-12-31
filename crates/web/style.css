@@ -361,6 +361,7 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
 .pop-branches { display: flex; gap: 6px; padding: 8px; border-top: 1px solid var(--edge); }
 .clue-panel .popover .branch-cross { flex: 1 1 0; padding: 4px 8px; }
 .branch-art { display: inline-flex; font-size: 1.5rem; line-height: 1; }
+.branch-art .shape { width: 1.5rem; height: 1.5rem; }
 .clue .words { font-size: 0.9rem; padding: 2px 4px; max-width: 18rem; }
 .clue .tag { contain: inline-size; align-self: stretch; text-align: center; font-size: 0.65rem; color: var(--muted); overflow-wrap: anywhere; }
 .clue .picture .tag { contain: none; align-self: auto; }
