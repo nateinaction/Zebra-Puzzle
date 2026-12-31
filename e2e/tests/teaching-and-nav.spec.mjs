@@ -51,6 +51,26 @@ test('the How to play page explains every topic with a sentence, a picture and t
   await page.getByRole('heading', { name: 'Nuevo rompecabezas' }).waitFor();
 });
 
+test('the examples in Help wear the borders of a highlighted clue, except an open clue, which never is one', async ({ page }) => {
+  await page.goto(`/?${settings}`);
+  await page.locator('#menu-button').click();
+  await page.locator('#menu-howto').click();
+  await page.waitForSelector('.explain-body');
+  const drawn = (topic) => page.locator(`.explain-body[data-topic=${topic}] .example .tile`).evaluateAll((els) => els.map((el) => {
+    const after = getComputedStyle(el, '::after');
+    if (after.content === 'none') return 'none';
+    return after.clipPath === 'none' ? `${el.dataset.mark} ${after.borderTopStyle}` : `${el.dataset.mark} pointed`;
+  }));
+  for (const [topic, want] of [
+    ['near', ['solid solid', 'double double']],
+    ['directional', ['before pointed', 'after pointed']],
+    ['vertical', ['solid solid', 'double double']],
+    ['either', ['corners solid', 'solid solid', 'double double']],
+    ['between', ['solid solid', 'corners solid', 'double double']],
+    ['open', ['none']],
+  ]) assert.deepEqual(await drawn(topic), want, topic);
+});
+
 test('a ? opens its explanation, takes focus, and gives it back on Escape or Close', async ({ page }) => {
   await page.goto(`/?${settings}&failure=warning`);
   await page.waitForSelector('.clue-group');
