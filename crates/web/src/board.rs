@@ -569,8 +569,9 @@ pub fn Board(
                 });
                 let label = move || {
                     let id = match status.get() {
-                        TileStatus::Candidate if mark.get().is_some() => "candidate-in-clue",
-                        TileStatus::Candidate => "candidate-open",
+                        TileStatus::Candidate => {
+                            mark.get().map_or("candidate-open", Mark::candidate_message)
+                        }
                         TileStatus::Hidden if is_trial_hidden.get() => "candidate-trial-hidden",
                         TileStatus::Hidden if is_locked_hidden.get() => "candidate-trial-locked",
                         TileStatus::Hidden => "candidate-hidden",
@@ -667,10 +668,9 @@ pub fn Board(
         // other order the effect can miss the change when the mark stays the same.
         let cell_label = move || {
             let cell = brief();
-            if answer_mark.get().is_some() {
-                say("cell-in-clue", &[("cell", Arg::from(&cell))])
-            } else {
-                cell
+            match answer_mark.get() {
+                Some(mark) => say(mark.cell_message(), &[("cell", Arg::from(&cell))]),
+                None => cell,
             }
         };
         let popover_here = move || popover.get().filter(|p| p.r == r && p.c == c);

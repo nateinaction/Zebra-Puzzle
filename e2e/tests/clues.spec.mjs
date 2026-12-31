@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {
   allKinds,
+  choose,
   chooseClueView,
   closeScreen,
   clueAction,
@@ -179,6 +180,53 @@ test('a highlighted Either or Between clue puts corners on the tile the others r
     const tiles = page.locator(`.clue[data-kind=${kind}]`).first().locator('.tile');
     assert.deepEqual(await tiles.evaluateAll((els) => els.map((e) => e.dataset.mark)), want, kind);
   }
+});
+
+test('the tiles of a left-of clue point to their own sides, on the clue and on the board', async ({ page }) => {
+  const pointed = (selector) => page.locator(selector).evaluateAll((els) => els.map((el) => {
+    // The border's outline comes first, and its point is the corner halfway along a side.
+    const ring = getComputedStyle(el, '::after').clipPath;
+    const tip = ring.match(/polygon\((.*)\)/)?.[1].split(', ').find((p) => p.split(' ').includes('50%'));
+    return { '0px 50%': 'left', '100% 50%': 'right', '50% 0px': 'up', '50% 100%': 'down' }[tip] ?? `${tip} of ${ring}`;
+  }));
+  await page.setViewportSize({ width: 1280, height: 800 });
+  // Quiet, so that any tile can be placed.
+  await page.goto(`/?${allKinds.replace('warning', 'quiet')}`);
+  const clue = page.locator('.clue[data-kind=directional]').first();
+  await clue.locator('.clue-btn').waitFor();
+  await highlightClue(page, clue);
+  assert.deepEqual(await clue.locator('.tile').evaluateAll((els) => els.map((e) => e.dataset.mark)), ['before', 'after']);
+  const label = (mark) => page.locator(`.cand[data-mark=${mark}]`).first().getAttribute('aria-label');
+  for (const [width, height, sides, names] of [
+    [1280, 800, ['left', 'right'], ['left', 'right']],
+    [390, 844, ['up', 'down'], ['upper', 'lower']],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await page.waitForFunction((n) => document.querySelector('.cand[data-mark=before]').getAttribute('aria-label').includes(n), names[0]);
+    assert.deepEqual(await pointed('.clue[data-lit=true] .tile'), sides);
+    // The same at every position: the point says the clue's order, not what it rules out.
+    assert.deepEqual([...new Set(await pointed('.cand[data-mark=before]'))], [sides[0]]);
+    assert.deepEqual([...new Set(await pointed('.cand[data-mark=after]'))], [sides[1]]);
+    assert.match(await label('before'), new RegExp(`, candidate, the ${names[0]} tile of the highlighted clue$`));
+    assert.match(await label('after'), new RegExp(`, candidate, the ${names[1]} tile of the highlighted clue$`));
+  }
+  // A placed tile keeps its point and its words.
+  const cand = page.locator('.cand[data-mark=after]').first();
+  const cell = `#cell-${(await cand.getAttribute('id')).split('-').slice(1, 3).join('-')}`;
+  await choose(page, cand);
+  await page.locator(`${cell} .answer[data-mark=after]`).waitFor();
+  assert.deepEqual(await pointed(`${cell} .answer`), ['down']);
+  assert.match(await page.locator(cell).getAttribute('aria-label'), /The lower tile of the highlighted clue\.$/);
+  // A tile that an undo brought back wears the undo sign as well as its point.
+  const back = page.locator('.cand[data-mark=before]').first();
+  const id = await back.getAttribute('id');
+  await back.click({ button: 'right' });
+  await page.locator('.dock-undo').click();
+  await page.locator(`#${id}[data-undone=true]`).waitFor();
+  if ((await clue.getAttribute('data-lit')) !== 'true') await highlightClue(page, clue);
+  await page.locator(`#${id}[data-undone=true][data-mark=before]`).waitFor();
+  assert.match(await page.locator(`#${id}`).evaluate((el) => getComputedStyle(el, '::before').content), /\u21b6/);
+  assert.deepEqual(await pointed(`#${id}`), ['up']);
 });
 
 test('highlighting a clue lights open candidates only, never hidden or ruled-out ones', async ({ page }) => {

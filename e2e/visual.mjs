@@ -158,6 +158,23 @@ const scenarios = [
       await page.waitForSelector('.clue [role=dialog]', { state: 'detached' });
     },
   },
+  // A left-of clue, with the tile that points across the usual corner of the ✎ tried on a path.
+  ...[
+    { name: 'phone-large-pointed', viewport: phone, scheme: 'light', mark: 'before' },
+    { name: 'desktop-large-pointed-dark', viewport: desktop, scheme: 'dark', mark: 'after' },
+  ].map(({ name, viewport, scheme, mark }) => ({
+    name, viewport, scheme, query: large,
+    steps: async (page) => {
+      await page.locator('#trial-start').click();
+      await page.locator('.clue[data-kind=directional][data-cur] .clue-btn').first().click();
+      await page.waitForFunction(() => document.activeElement?.id === 'clue-pop-primary');
+      await page.keyboard.press('Shift+Tab');
+      await page.waitForSelector('.clue [role=dialog]', { state: 'detached' });
+      await page.locator(`.cand[data-mark=${mark}]`).first().click();
+      await page.locator('#pop-primary').click();
+      await page.waitForSelector(`.cell[data-trial=true] .answer[data-mark=${mark}]`);
+    },
+  })),
   {
     name: 'phone-small-crossed-out', viewport: phone, scheme: 'light', query: small,
     steps: async (page) => {
