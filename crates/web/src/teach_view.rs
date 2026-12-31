@@ -133,6 +133,11 @@ fn body(topic: Topic, i18n: I18n, heading_id: Option<&'static str>) -> impl Into
             }
         })
         .collect_view();
+    // Drawn as a highlighted clue, so its borders are the ones the board will show.
+    // An open clue is never in the list, so it is never highlighted.
+    let lit = topic
+        .clue()
+        .is_some_and(|clue| clues::listed(clues::Kind::of(&clue)));
     let picture = match topic.clue() {
         Some(clue) => EitherOf4::A(clues::picture(&clue, families)),
         None if topic == Topic::Failure => {
@@ -158,7 +163,7 @@ fn body(topic: Topic, i18n: I18n, heading_id: Option<&'static str>) -> impl Into
         <div class="explain-body" data-topic=topic.id()>
             <h3 id=heading_id>{say_text(i18n, title_id)}</h3>
             <p class="explain-text">{say_text(i18n, text_id)}</p>
-            <div class="example" data-kind=topic.id()>
+            <div class="example" data-kind=topic.id() data-lit=bool_attr(lit)>
                 <p class="example-label">{say_text(i18n, "help-example")}</p>
                 <div class="example-clue">
                     {picture}
