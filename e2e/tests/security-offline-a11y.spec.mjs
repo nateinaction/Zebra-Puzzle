@@ -338,3 +338,105 @@ test('an automated accessibility audit finds nothing on Won and Lost states in b
     await audit(page, `lost state (${theme})`);
   }
 });
+
+test('a 6-category shapes-only board mounts one shared SVG defs block with zero duplicate ids and passes axe-core in both themes', async ({ page }) => {
+  for (const theme of ['light', 'dark']) {
+    await page.goto('/');
+    await page.evaluate(() => localStorage.clear());
+    await page.getByRole('heading', { name: 'New puzzle', level: 2 }).waitFor();
+    await openSettings(page);
+    await page.selectOption('#theme', theme);
+    await page.locator('#ts-none').click();
+    await page.locator('#ts-shapes').check();
+    await closeScreen(page);
+
+    await page.goto('/?c=6&p=9&o=3&seed=7');
+    await page.waitForSelector('[role=grid]');
+    await page.locator('.clue[data-cur]').first().waitFor();
+
+    const dom = await page.evaluate(() => {
+      const idCounts = new Map();
+      for (const el of document.querySelectorAll('[id]')) {
+        idCounts.set(el.id, (idCounts.get(el.id) ?? 0) + 1);
+      }
+      return {
+        defsCount: document.querySelectorAll('svg.shape-defs').length,
+        patternIds: [...document.querySelectorAll('svg.shape-defs pattern[id]')].map((p) => p.id).sort(),
+        shapeCount: document.querySelectorAll('svg.shape').length,
+        duplicateIds: [...idCounts.entries()].filter(([, n]) => n > 1),
+      };
+    });
+    assert.equal(dom.defsCount, 1);
+    assert.deepEqual(dom.patternIds, [
+      'shape-pat-check',
+      'shape-pat-diag',
+      'shape-pat-half',
+      'shape-pat-horiz',
+    ]);
+    assert.ok(dom.shapeCount > 100);
+    assert.deepEqual(dom.duplicateIds, []);
+    await audit(page, `6-category shapes board (${theme})`);
+  }
+});
+
+test('a 6-category shapes-only board preserves non-color patterns and passes axe-core under forced-colors: active', async ({ page }) => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  await page.goto('/');
+  await page.evaluate(() => localStorage.clear());
+  await page.getByRole('heading', { name: 'New puzzle', level: 2 }).waitFor();
+  await openSettings(page);
+  await page.locator('#ts-none').click();
+  await page.locator('#ts-shapes').check();
+  await closeScreen(page);
+
+  await page.goto('/?c=6&p=9&o=3&seed=7');
+  await page.waitForSelector('[role=grid]');
+  await page.locator('.clue[data-cur]').first().waitFor();
+
+  const state = await page.evaluate(() => {
+    const forced = window.matchMedia('(forced-colors: active)').matches;
+    const defs = document.querySelector('svg.shape-defs');
+    const patCut = document.querySelector('svg.shape-defs .pat-cut');
+    const blue = document.querySelector('svg.shape.blue');
+    const yellow = document.querySelector('svg.shape.yellow');
+    const hole = document.querySelector('svg.shape.yellow .shape-hole');
+    const patternSpecs = [
+      ['red', 'shape-pat-check'],
+      ['green', 'shape-pat-diag'],
+      ['orange', 'shape-pat-half'],
+      ['purple', 'shape-pat-horiz'],
+    ];
+    const patterns = patternSpecs.map(([color, id]) => {
+      const el = document.querySelector(`svg.shape.${color} .shape-pat`);
+      return {
+        color,
+        attr: el?.getAttribute('fill') ?? null,
+        computed: el ? getComputedStyle(el).fill : null,
+        expectedId: id,
+      };
+    });
+    return {
+      forced,
+      defsAdjust: defs ? getComputedStyle(defs).forcedColorAdjust : null,
+      shapeAdjust: blue ? getComputedStyle(blue).forcedColorAdjust : null,
+      blueFill: blue ? getComputedStyle(blue).fill : null,
+      yellowFill: yellow ? getComputedStyle(yellow).fill : null,
+      holeFill: hole ? getComputedStyle(hole).fill : null,
+      patCutFill: patCut ? getComputedStyle(patCut).fill : null,
+      patterns,
+    };
+  });
+
+  assert.equal(state.forced, true, 'forced-colors: active media query should match');
+  assert.equal(state.defsAdjust, 'none', 'svg.shape-defs must opt out of forced-color overrides');
+  assert.equal(state.shapeAdjust, 'none', 'svg.shape must opt out of forced-color overrides');
+  assert.ok(state.blueFill && state.holeFill && state.patCutFill);
+  assert.equal(state.blueFill, state.yellowFill, 'base shapes use CanvasText in forced-colors mode');
+  assert.equal(state.holeFill, state.patCutFill, 'cutouts and pattern cuts use Canvas in forced-colors mode');
+  assert.notEqual(state.holeFill, state.yellowFill, 'hollow cutout must contrast with CanvasText shape fill');
+  for (const p of state.patterns) {
+    assert.equal(p.attr, `url(#${p.expectedId})`, `${p.color} pattern fill attribute`);
+    assert.match(p.computed ?? '', new RegExp(`url\\(.*#${p.expectedId}`), `${p.color} computed fill keeps SVG pattern`);
+  }
+  await audit(page, '6-category shapes board (forced-colors: active)');
+});

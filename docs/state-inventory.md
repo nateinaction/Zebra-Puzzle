@@ -9,6 +9,12 @@ Channels: **Text** (words on screen or in an accessible name), **Shape** (border
 style, a marker or a mark, not a color), **Color** or tone (never the only one),
 **Announcement** (the live region), **Sound**.
 
+## Tiles
+
+| State | Channels |
+|---|---|
+| Colored-shape tile (distinguishing shape families on the same board) | Text (accessible name carries both color and shape, e.g. "red circle"), Shape (9 unique silhouettes within each family, plus 6 distinct graphic treatments across families: checkerboard, solid, diagonal stripes, half-split, horizontal stripes, and hollow ring; rendered in `CanvasText` and `Canvas` under `forced-colors: active`), Color (6 high-contrast, CVD-separated hues, with separation-aware draw ordering when fewer than 6 shape families are drawn) |
+
 ## Cells
 
 | State | Channels |

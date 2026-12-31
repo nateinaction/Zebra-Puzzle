@@ -83,6 +83,83 @@ mod wcag {
     pub(super) fn hex_string((r, g, b): Rgb) -> String {
         format!("#{r:02x}{g:02x}{b:02x}")
     }
+
+    pub(super) type LinearRgb = (f64, f64, f64);
+    type OkLab = (f64, f64, f64);
+    type Matrix3 = [[f64; 3]; 3];
+
+    /// Color-vision deficiency simulation modes using Machado et al. (2009)
+    /// full-dichromacy linear-sRGB matrices (severity 1.0).
+    #[derive(Clone, Copy, Debug)]
+    pub(super) enum Cvd {
+        Normal,
+        Protanopia,
+        Deuteranopia,
+        Tritanopia,
+    }
+
+    impl Cvd {
+        pub(super) const ALL_DEFICIENCIES: [Self; 3] =
+            [Self::Protanopia, Self::Deuteranopia, Self::Tritanopia];
+
+        const fn matrix(self) -> Matrix3 {
+            match self {
+                Self::Normal => [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+                Self::Protanopia => [
+                    [0.152_286, 1.052_583, -0.204_868],
+                    [0.114_503, 0.786_281, 0.099_216],
+                    [-0.003_882, -0.048_116, 1.051_998],
+                ],
+                Self::Deuteranopia => [
+                    [0.367_322, 0.860_646, -0.227_968],
+                    [0.280_085, 0.672_501, 0.047_413],
+                    [-0.011_820, 0.042_940, 0.968_881],
+                ],
+                Self::Tritanopia => [
+                    [1.255_528, -0.076_749, -0.178_779],
+                    [-0.078_411, 0.930_809, 0.147_602],
+                    [0.004_733, 0.691_367, 0.303_900],
+                ],
+            }
+        }
+    }
+
+    pub(super) fn linear_rgb((r, g, b): Rgb) -> LinearRgb {
+        (channel(r), channel(g), channel(b))
+    }
+
+    pub(super) fn simulate_cvd(rgb: Rgb, cvd: Cvd) -> LinearRgb {
+        let (r, g, b) = linear_rgb(rgb);
+        let m = cvd.matrix();
+        let apply = |row: [f64; 3]| (row[0] * r + row[1] * g + row[2] * b).clamp(0.0, 1.0);
+        (apply(m[0]), apply(m[1]), apply(m[2]))
+    }
+
+    /// Converts linear sRGB into Björn Ottosson's `OKLab` perceptual color space.
+    fn linear_srgb_to_oklab((red, green, blue): LinearRgb) -> OkLab {
+        let long = 0.412_221_470_8 * red + 0.536_332_536_3 * green + 0.051_445_992_9 * blue;
+        let med = 0.211_903_498_2 * red + 0.680_699_545_1 * green + 0.107_396_956_6 * blue;
+        let short = 0.088_302_461_9 * red + 0.281_718_837_6 * green + 0.629_978_700_5 * blue;
+
+        let l_ = long.cbrt();
+        let m_ = med.cbrt();
+        let s_ = short.cbrt();
+
+        (
+            0.210_454_255_3 * l_ + 0.793_617_785_0 * m_ - 0.004_072_046_8 * s_,
+            1.977_998_495_1 * l_ - 2.428_592_205_0 * m_ + 0.450_593_709_9 * s_,
+            0.025_904_037_1 * l_ + 0.782_771_766_2 * m_ - 0.808_675_766_0 * s_,
+        )
+    }
+
+    pub(super) fn oklab_distance(a: Rgb, b: Rgb, cvd: Cvd) -> f64 {
+        let (l1, a1, b1) = linear_srgb_to_oklab(simulate_cvd(a, cvd));
+        let (l2, a2, b2) = linear_srgb_to_oklab(simulate_cvd(b, cvd));
+        let dl = l1 - l2;
+        let da = a1 - a2;
+        let db = b1 - b2;
+        (dl * dl + da * da + db * db).sqrt()
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -766,6 +843,23 @@ fn check_shapes(name: &str, theme: &css::Palette) {
     let glow_box = GLOW_WASH_MIX.eval_over(theme, box_bg);
     let glow_band = GLOW_WASH_MIX.eval_over(theme, band_cand_bg);
     let ok_bg = theme.get("ok");
+    let cutout_bg = theme.get("shape-cutout");
+
+    for selector in [".shape-hole", ".shape-defs .pat-cut"] {
+        let decls = css::block_declarations(CSS, selector);
+        assert!(
+            decls
+                .iter()
+                .any(|(prop, val)| prop == "fill" && val == "var(--shape-cutout)"),
+            "style.css must wire `{selector} {{ fill: var(--shape-cutout); }}`"
+        );
+        assert!(
+            decls
+                .iter()
+                .any(|(prop, val)| prop == "fill" && val == "Canvas"),
+            "style.css must wire forced-colors `{selector} {{ fill: Canvas; }}`"
+        );
+    }
 
     for color in Color::ALL {
         let id = color.id();
@@ -787,11 +881,77 @@ fn check_shapes(name: &str, theme: &css::Palette) {
             ("glow-box", glow_box),
             ("glow-band", glow_band),
             ("ok", ok_bg),
+            ("shape-cutout", cutout_bg),
         ] {
             let r = wcag::ratio(fill, surface);
             assert!(
                 r >= 3.0,
                 "{name}: .shape.{id} against {surface_name} is {r:.2}:1, needs 3:1"
+            );
+        }
+    }
+}
+
+/// Verifies pairwise perceptual separation across the shape palette under
+/// normal vision and simulated protanopia, deuteranopia, and tritanopia, plus
+/// separation between `--shape-yellow` and the `--lit` highlight token across
+/// normal vision and all simulated dichromacies.
+fn check_shape_separation(name: &str, theme: &css::Palette) {
+    let yellow = theme.get("shape-yellow");
+    let lit = theme.get("lit");
+    assert_ne!(
+        yellow, lit,
+        "{name}: --shape-yellow must not share the exact hex value of --lit"
+    );
+    let yellow_lit_de = wcag::oklab_distance(yellow, lit, wcag::Cvd::Normal);
+    assert!(
+        yellow_lit_de >= 0.06,
+        "{name}: --shape-yellow vs --lit normal OKLab delta-E is {yellow_lit_de:.4}, needs >= 0.06"
+    );
+    for cvd in wcag::Cvd::ALL_DEFICIENCIES {
+        let cvd_de = wcag::oklab_distance(yellow, lit, cvd);
+        assert!(
+            cvd_de >= 0.04,
+            "{name}: --shape-yellow vs --lit under {cvd:?} has OKLab delta-E {cvd_de:.4}, needs >= 0.04"
+        );
+    }
+
+    for (i, a) in Color::ALL.iter().enumerate() {
+        let ca = theme.get(&format!("shape-{}", a.id()));
+        for b in Color::ALL.iter().skip(i + 1) {
+            let cb = theme.get(&format!("shape-{}", b.id()));
+            let normal_de = wcag::oklab_distance(ca, cb, wcag::Cvd::Normal);
+            assert!(
+                normal_de >= 0.10,
+                "{name}: normal OKLab delta-E between {a:?} and {b:?} is {normal_de:.4}, needs >= 0.10"
+            );
+            for cvd in wcag::Cvd::ALL_DEFICIENCIES {
+                let cvd_de = wcag::oklab_distance(ca, cb, cvd);
+                assert!(
+                    cvd_de >= 0.025,
+                    "{name}: {cvd:?} OKLab delta-E between {a:?} and {b:?} is {cvd_de:.4}, needs >= 0.025"
+                );
+            }
+        }
+    }
+
+    // The top pairs preferred by separation-aware draw ordering stay strongly
+    // separated across every simulated dichromacy.
+    for (a, b) in [
+        (Color::Blue, Color::Orange),
+        (Color::Red, Color::Blue),
+        (Color::Green, Color::Purple),
+        (Color::Purple, Color::Yellow),
+        (Color::Red, Color::Purple),
+        (Color::Blue, Color::Yellow),
+    ] {
+        let ca = theme.get(&format!("shape-{}", a.id()));
+        let cb = theme.get(&format!("shape-{}", b.id()));
+        for cvd in wcag::Cvd::ALL_DEFICIENCIES {
+            let cvd_de = wcag::oklab_distance(ca, cb, cvd);
+            assert!(
+                cvd_de >= 0.14,
+                "{name}: top pair {a:?}-{b:?} under {cvd:?} has OKLab delta-E {cvd_de:.4}, needs >= 0.14"
             );
         }
     }
@@ -1058,6 +1218,74 @@ fn css_parser_helpers_handle_cascade_whitespace_and_boundaries() {
         .map(str::to_string)
         .collect();
     assert_eq!(found, expected);
+}
+
+#[test]
+fn shape_palette_stays_separable_under_cvd_and_distinct_from_lit_in_both_themes() {
+    let p = palettes();
+    check_shape_separation("light", &p.light);
+    check_shape_separation("dark", &p.dark);
+}
+
+#[test]
+fn color_separation_table_matches_live_stylesheet_cvd_distances() {
+    let p = palettes();
+    for (i, &first) in Color::ALL.iter().enumerate() {
+        assert_eq!(zebra_core::tiles::color_separation(first, first), 0);
+        let first_light = p.light.get(&format!("shape-{}", first.id()));
+        let first_dark = p.dark.get(&format!("shape-{}", first.id()));
+        for &second in Color::ALL.iter().skip(i + 1) {
+            let second_light = p.light.get(&format!("shape-{}", second.id()));
+            let second_dark = p.dark.get(&format!("shape-{}", second.id()));
+            let worst = wcag::Cvd::ALL_DEFICIENCIES
+                .into_iter()
+                .flat_map(|cvd| {
+                    [
+                        wcag::oklab_distance(first_light, second_light, cvd),
+                        wcag::oklab_distance(first_dark, second_dark, cvd),
+                    ]
+                })
+                .fold(f64::INFINITY, f64::min);
+            #[allow(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                reason = "OKLab delta-E * 1000 is non-negative and well below u16::MAX"
+            )]
+            let expected = (worst * 1000.0).round() as u16;
+            let actual = zebra_core::tiles::color_separation(first, second);
+            assert_eq!(
+                actual, expected,
+                "color_separation({first:?}, {second:?}) = {actual} drifted from live palette worst CVD OKLab*1000 = {expected} ({worst:.4})"
+            );
+        }
+    }
+}
+
+#[test]
+fn cvd_simulation_preserves_achromatic_colors_and_distance_symmetry() {
+    for gray in [(0, 0, 0), (128, 128, 128), (255, 255, 255)] {
+        let base = wcag::linear_rgb(gray);
+        for cvd in wcag::Cvd::ALL_DEFICIENCIES {
+            let sim = wcag::simulate_cvd(gray, cvd);
+            assert!((sim.0 - base.0).abs() < 1e-4, "{gray:?} {cvd:?} r");
+            assert!((sim.1 - base.1).abs() < 1e-4, "{gray:?} {cvd:?} g");
+            assert!((sim.2 - base.2).abs() < 1e-4, "{gray:?} {cvd:?} b");
+        }
+        assert!(wcag::oklab_distance(gray, gray, wcag::Cvd::Normal) < 1e-9);
+    }
+    let a = (200, 40, 40);
+    let b = (30, 120, 210);
+    for cvd in [
+        wcag::Cvd::Normal,
+        wcag::Cvd::Protanopia,
+        wcag::Cvd::Deuteranopia,
+        wcag::Cvd::Tritanopia,
+    ] {
+        let forward = wcag::oklab_distance(a, b, cvd);
+        let reverse = wcag::oklab_distance(b, a, cvd);
+        assert!((forward - reverse).abs() < 1e-9, "{cvd:?} symmetry");
+        assert!(forward > 0.1, "{cvd:?} distinct colors");
+    }
 }
 
 #[test]

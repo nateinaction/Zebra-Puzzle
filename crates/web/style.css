@@ -33,12 +33,13 @@
   --tint-between: light-dark(#f4e0d2, #4a321f);
   --tint-open: light-dark(#f4ecd2, #43391c);
   --tint-path: light-dark(#e3d6f4, #352752);
-  --shape-red: light-dark(#c62828, #ff6b6b);
-  --shape-blue: light-dark(#1565c0, #64b5f6);
-  --shape-green: light-dark(#2e7d32, #66bb6a);
-  --shape-orange: light-dark(#c24d00, #ffa726);
-  --shape-purple: light-dark(#6a1b9a, #c785eb);
-  --shape-yellow: light-dark(#947200, #ffd54f);
+  --shape-red: light-dark(#b01828, #ff666e);
+  --shape-blue: light-dark(#1565c0, #66c2ff);
+  --shape-green: light-dark(#157a42, #58d464);
+  --shape-orange: light-dark(#cc4b00, #ff9e24);
+  --shape-purple: light-dark(#5e1585, #c980ff);
+  --shape-yellow: light-dark(#806e00, #f5f042);
+  --shape-cutout: light-dark(#ffffff, #12141c);
   --shade: light-dark(#1b1f2e1f, #0004);
   --shadow: 0 1px 2px light-dark(#1b1f2e14, #0004), 0 4px 14px light-dark(#1b1f2e0f, #0000);
   --float: 0 8px 28px light-dark(#1b1f2e40, #000a);
@@ -196,8 +197,19 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
 .cand[data-status="hidden"]::after, .cand[data-status="ruled-out"]::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(to top right, transparent calc(50% - 1.5px), var(--fg) calc(50% - 1.5px), var(--fg) calc(50% + 1.5px), transparent calc(50% + 1.5px)); }
 
 .shape { width: 66%; height: 66%; stroke: var(--fg); stroke-width: 1.2; }
+.shape-defs { position: absolute; width: 0; height: 0; overflow: hidden; pointer-events: none; }
+.shape-defs .pat-cut, .shape-hole { fill: var(--shape-cutout); }
+.shape-defs .pat-seam { stroke: var(--fg); stroke-width: 1.2; }
+.shape-base { stroke: none; }
+.shape-hole { stroke: var(--fg); stroke-width: 0.8; }
 .shape.red { fill: var(--shape-red); } .shape.blue { fill: var(--shape-blue); } .shape.green { fill: var(--shape-green); }
 .shape.orange { fill: var(--shape-orange); } .shape.purple { fill: var(--shape-purple); } .shape.yellow { fill: var(--shape-yellow); }
+@media (forced-colors: active) {
+  .shape, .shape-defs { forced-color-adjust: none; }
+  .shape:is(.red, .blue, .green, .orange, .purple, .yellow) { fill: CanvasText; stroke: CanvasText; }
+  .shape-defs .pat-cut, .shape-hole { fill: Canvas; }
+  .shape-defs .pat-seam, .shape-hole { stroke: CanvasText; }
+}
 
 /* Lost-move and latest-undo markers: never rely on colour alone. */
 .board .cell[data-failed="true"] { outline: 4px dashed var(--bad); outline-offset: -4px; z-index: 1; }
