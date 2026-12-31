@@ -571,18 +571,24 @@ fn Game(
             }
         });
     };
+    // The sentence of what a clue still says, given its crossed-out branch.
+    let sentence_left = move |index: usize| -> String {
+        let out = branches_out.with(|b| b.get(index).copied().flatten());
+        let clue = clue_table.with_value(|t| t.get(index).copied());
+        clue.map(|clue| out.and_then(|out| clue.without(out)).unwrap_or(clue))
+            .map(|left| clue_sentence(&left))
+            .unwrap_or_default()
+    };
+    // Says the change; the clue's sentence is as it stands after it.
     let describe_branch = move |index: u16, from: Option<Branch>, to: Option<Branch>| -> String {
         let clue = clue_table.with_value(|t| t.get(usize::from(index)).copied());
-        let named = |out: Option<Branch>| {
-            let name = name_of(clue?.branch(out?)?)?;
-            Some((clue?, name.text))
-        };
+        let named = |out: Option<Branch>| Some(name_of(clue?.branch(out?)?)?.text);
         let (id, found) = match to {
             Some(_) => ("announce-branch-out", named(to)),
             None => ("announce-branch-restored", named(from)),
         };
-        found.map_or_else(String::new, |(clue, tile)| {
-            let sentence = clue_sentence(&clue);
+        found.map_or_else(String::new, |tile| {
+            let sentence = untrack(|| sentence_left(usize::from(index)));
             say(
                 id,
                 &[("tile", Arg::from(&tile)), ("clue", Arg::from(&sentence))],
@@ -603,6 +609,8 @@ fn Game(
         }
         undone.set(Vec::new());
         can_undo.set(session.with_value(session::WebSession::can_undo));
+        popover_open.set(false);
+        clue_pop.set(None);
         announcer.announce(describe_branch(step_index, from, to));
     };
 
@@ -611,11 +619,7 @@ fn Game(
             Step::Branch { index, from, to } => describe_branch(index, from, to),
             Step::Move(action) => describe(action),
             Step::Clue { index, hidden } => {
-                let sentence = clue_table.with_value(|t| {
-                    t.get(usize::from(index))
-                        .map(clue_sentence)
-                        .unwrap_or_default()
-                });
+                let sentence = untrack(|| sentence_left(usize::from(index)));
                 let id = if hidden {
                     "announce-clue-hidden"
                 } else {
@@ -927,29 +931,29 @@ fn Game(
         });
     on_cleanup(move || on_clear_highlight_key.remove());
 
-    // What a clue still says: an Either clue with a branch crossed out reads as
-    // the same-position clue it now is, and names the branch that is gone.
+    // What a clue's card says: an Either clue with a branch crossed out reads as
+    // the same-position clue it now is, and names the branch that is gone, or the
+    // one a path brought back.
     let sentence_now = move |index: usize, clue: Clue| -> String {
         let out = branches_out.with(|b| b.get(index).copied().flatten());
-        let left = out.and_then(|out| Some((clue.without(out)?, name_of(clue.branch(out)?)?)));
-        let Some((left, gone)) = left else {
-            return clue_sentence(&clue);
+        // `Some` while a path is tried: the branch that was out when it started.
+        let before = trial_branches_base
+            .with(|b| Some(b.as_ref()?.get(index).copied().flatten()))
+            .filter(|&before| before != out);
+        let (id, branch) = match (out, before) {
+            (Some(out), Some(_)) => ("clue-with-branch-tried-out", Some(out)),
+            (Some(out), None) => ("clue-with-branch-out", Some(out)),
+            (None, before) => ("clue-with-branch-tried-back", before.flatten()),
         };
-        let tried = branches_out.with(|b| {
-            trial_branches_base
-                .with(|before| clues::branch_changed_on_path(index, b, before.as_deref()))
-        });
-        let id = if tried {
-            "clue-with-branch-tried-out"
-        } else {
-            "clue-with-branch-out"
+        let sentence = sentence_left(index);
+        let Some(tile) = branch.and_then(|b| name_of(clue.branch(b)?)) else {
+            return sentence;
         };
-        let sentence = clue_sentence(&left);
         say(
             id,
             &[
                 ("clue", Arg::from(&sentence)),
-                ("tile", Arg::from(&gone.text)),
+                ("tile", Arg::from(&tile.text)),
             ],
         )
     };
@@ -1073,7 +1077,6 @@ fn Game(
             <ClueDock
                 clues=dock_clues
                 used=clues_used
-                highlight
                 mode=clue_mode
                 on_screen
                 popup=clue_pop
@@ -1107,7 +1110,7 @@ fn Game(
                 }
                 i18n
             >
-                <clues::Panel items=clue_items families mode=clue_mode used=clues_used marks_before=trial_marks_base.into() highlight popup=clue_pop undone=undone_clue on_toggle=Callback::new(toggle_clue) branches=branches_out branches_before=trial_branches_base.into() on_branch=Callback::new(toggle_branch) name=Callback::new(move |tile| name_of(tile).map(|n| n.text).unwrap_or_default()) i18n open />
+                <clues::Panel items=clue_items families mode=clue_mode used=clues_used marks_before=trial_marks_base.into() highlight popup=clue_pop undone=undone_clue on_toggle=Callback::new(toggle_clue) branches=clues::Branches { out: branches_out, before: trial_branches_base.into(), on_cross: Callback::new(toggle_branch) } name=Callback::new(move |tile| name_of(tile).map(|n| n.text).unwrap_or_default()) i18n open />
             </ClueDock>
         </main>
     }

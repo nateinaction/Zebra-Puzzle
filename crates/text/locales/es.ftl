@@ -124,8 +124,7 @@ clue-view-pictures = Imágenes
 clue-view-words = Palabras
 clue-cross-out = Ocultar
 clue-uncross = Mostrar
-clue-highlight = Resaltar
-clue-unhighlight = Quitar resaltado
+clue-lit = resaltada
 announce-undone = Deshecho: { $what }
 announce-clue-hidden = Pista oculta. { $clue }
 announce-clue-shown = Pista visible. { $clue }
@@ -155,6 +154,7 @@ branch-cross-out-label = Tachar: { $tile }
 branch-restore-label = Recuperar: { $tile }
 clue-with-branch-out = { $clue } Tachada: { $tile }.
 clue-with-branch-tried-out = { $clue } Tachada de prueba: { $tile }.
+clue-with-branch-tried-back = { $clue } Recuperada de prueba: { $tile }.
 announce-branch-out = Ficha tachada: { $tile }. { $clue }
 announce-branch-restored = Ficha recuperada: { $tile }. { $clue }
 

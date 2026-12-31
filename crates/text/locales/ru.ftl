@@ -122,8 +122,7 @@ clue-view-pictures = Картинки
 clue-view-words = Слова
 clue-cross-out = Скрыть
 clue-uncross = Показать
-clue-highlight = Выделить
-clue-unhighlight = Снять выделение
+clue-lit = выделена
 announce-undone = Отменено: { $what }
 announce-clue-hidden = Подсказка скрыта. { $clue }
 announce-clue-shown = Подсказка показана. { $clue }
@@ -154,6 +153,7 @@ branch-cross-out-label = Вычеркнуть: { $tile }
 branch-restore-label = Вернуть: { $tile }
 clue-with-branch-out = { $clue } Вычеркнуто: { $tile }.
 clue-with-branch-tried-out = { $clue } Вычеркнуто в пробе: { $tile }.
+clue-with-branch-tried-back = { $clue } Возвращено в пробе: { $tile }.
 announce-branch-out = Вычеркнуто: { $tile }. { $clue }
 announce-branch-restored = Возвращено: { $tile }. { $clue }
 

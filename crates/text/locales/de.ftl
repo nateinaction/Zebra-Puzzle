@@ -133,8 +133,7 @@ clue-view-pictures = Bilder
 clue-view-words = Wörter
 clue-cross-out = Ausblenden
 clue-uncross = Einblenden
-clue-highlight = Hervorheben
-clue-unhighlight = Hervorhebung entfernen
+clue-lit = hervorgehoben
 announce-undone = Rückgängig gemacht: { $what }
 announce-clue-hidden = Hinweis ausgeblendet. { $clue }
 announce-clue-shown = Hinweis eingeblendet. { $clue }
@@ -164,6 +163,7 @@ branch-cross-out-label = Durchstreichen: { $tile }
 branch-restore-label = Zurückholen: { $tile }
 clue-with-branch-out = { $clue } Durchgestrichen: { $tile }.
 clue-with-branch-tried-out = { $clue } Beim Testen durchgestrichen: { $tile }.
+clue-with-branch-tried-back = { $clue } Beim Testen zurückgeholt: { $tile }.
 announce-branch-out = Durchgestrichen: { $tile }. { $clue }
 announce-branch-restored = Zurückgeholt: { $tile }. { $clue }
 

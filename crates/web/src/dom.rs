@@ -262,8 +262,10 @@ fn keep_in_view(selector: &'static str) {
             // property through the style object is allowed. Clearing it first
             // measures the unshifted position.
             let style = pop.style();
-            if let Err(e) = style.remove_property("--shift") {
-                tracing::warn!(error = ?e, "could not reset the popover shift");
+            for offset in ["--shift", "--rise"] {
+                if let Err(e) = style.remove_property(offset) {
+                    tracing::warn!(offset, error = ?e, "could not reset the popover offset");
+                }
             }
             if let Err(e) = pop.remove_attribute("data-above") {
                 tracing::warn!(error = ?e, "could not reset popover vertical placement");
@@ -299,10 +301,18 @@ fn keep_in_view(selector: &'static str) {
             let bound_left = wrap_rect.as_ref().map_or(0.0, |w| w.left().max(0.0));
             let bound_right = wrap_rect.as_ref().map_or(width, |w| w.right().min(width));
             let dx = shift_into_bounds(rect.left(), rect.right(), bound_left, bound_right);
-            if dx != 0.0 {
-                // A refused property leaves the popover where it was.
-                if let Err(e) = style.set_property("--shift", &format!("{dx}px")) {
-                    tracing::warn!(error = ?e, "could not shift the popover");
+            // One that fits neither above nor below its card slides over it.
+            let dy = if wrap_rect.is_some() {
+                0.0
+            } else {
+                shift_into_bounds(rect.top(), rect.bottom(), 0.0, height)
+            };
+            for (offset, by) in [("--shift", dx), ("--rise", dy)] {
+                if by != 0.0 {
+                    // A refused property leaves the popover where it was.
+                    if let Err(e) = style.set_property(offset, &format!("{by}px")) {
+                        tracing::warn!(offset, error = ?e, "could not move the popover");
+                    }
                 }
             }
         },
