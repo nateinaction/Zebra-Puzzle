@@ -121,20 +121,52 @@ pub enum Mode {
     Words,
 }
 
-/// Whether `clue` mentions tile `index` of category `category`.
-#[must_use]
-pub fn mentions(clue: &Clue, category: u8, index: u8) -> bool {
-    let is = |t: Tile| t.category == category && t.index == index;
-    match *clue {
-        Clue::Near(a, b) | Clue::Vertical(a, b) => is(a) || is(b),
-        Clue::Directional { left, right } => is(left) || is(right),
-        Clue::Either {
-            tile,
-            first,
-            second,
-        } => is(tile) || is(first) || is(second),
-        Clue::Between { middle, a, b } => is(middle) || is(a) || is(b),
-        Clue::Open { tile, .. } => is(tile),
+/// The border a highlighted clue puts on one of its tiles, on the clue and on
+/// the board, so its tiles can be told apart.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mark {
+    /// The first of two matching tiles.
+    Solid,
+    /// The second of two matching tiles.
+    Double,
+    /// The tile the other two relate to: the one an Either clue places, or the
+    /// middle of a Between clue.
+    Corners,
+}
+
+impl Mark {
+    /// The border `clue` puts on `tile`, or `None` if it does not mention it.
+    #[must_use]
+    pub fn of(clue: &Clue, tile: Tile) -> Option<Self> {
+        let (centre, first, second) = match *clue {
+            Clue::Near(a, b) | Clue::Vertical(a, b) | Clue::Directional { left: a, right: b } => {
+                (None, a, Some(b))
+            }
+            Clue::Either {
+                tile,
+                first,
+                second,
+            } => (Some(tile), first, Some(second)),
+            Clue::Between { middle, a, b } => (Some(middle), a, Some(b)),
+            Clue::Open { tile, .. } => (None, tile, None),
+        };
+        if centre == Some(tile) {
+            Some(Self::Corners)
+        } else if first == tile {
+            Some(Self::Solid)
+        } else {
+            (second == Some(tile)).then_some(Self::Double)
+        }
+    }
+
+    /// The `data-mark` value the styles key on.
+    #[must_use]
+    pub const fn attr(self) -> &'static str {
+        match self {
+            Self::Solid => "solid",
+            Self::Double => "double",
+            Self::Corners => "corners",
+        }
     }
 }
 
@@ -216,7 +248,10 @@ pub fn tile_box(art: impl IntoView) -> impl IntoView {
 /// The picture for a clue: tiles joined by arrows, drawn from `families`.
 #[must_use]
 pub fn picture(clue: &Clue, families: StoredValue<Vec<Family>>) -> AnyView {
-    let boxed = |t: Tile| tile_box(tile_art(families, t));
+    let boxed = |t: Tile| {
+        let mark = Mark::of(clue, t).map(Mark::attr);
+        view! { <span class="tile" data-mark=mark>{tile_art(families, t)}</span> }
+    };
     match *clue {
         Clue::Near(a, b) => EitherOf6::A(view! {
             <span class="picture">{boxed(a)}{arrow(false, true, false)}{boxed(b)}</span>
@@ -412,6 +447,9 @@ fn card(
                         popup.set(None);
                     } else {
                         popup.set(Some(index));
+                        if !untrack(is_used) {
+                            highlight.set(Some(index));
+                        }
                         crate::dom::keep_clue_popover_in_view();
                         focus_soon(dom_ids::CLUE_POP_PRIMARY.to_string());
                     }
@@ -519,7 +557,7 @@ fn card_popover(
 
 #[cfg(test)]
 mod tests {
-    use super::{group_listed, hidden_on_path, listed, mentions, Kind};
+    use super::{group_listed, hidden_on_path, listed, Kind, Mark};
     use zebra_core::clue::Clue;
     use zebra_core::grid::Tile;
 
@@ -566,26 +604,49 @@ mod tests {
     }
 
     #[test]
-    fn a_clue_names_the_tiles_it_mentions() {
-        let between = Clue::Between {
-            middle: t(0, 0),
-            a: t(1, 2),
-            b: t(2, 3),
-        };
-        assert!(mentions(&between, 0, 0) && mentions(&between, 1, 2) && mentions(&between, 2, 3));
-        assert!(!mentions(&between, 1, 0) && !mentions(&between, 0, 2));
+    fn a_pair_of_tiles_is_marked_solid_then_double() {
+        let (a, b) = (t(0, 0), t(1, 2));
+        for clue in [
+            Clue::Near(a, b),
+            Clue::Directional { left: a, right: b },
+            Clue::Vertical(a, b),
+        ] {
+            assert_eq!(Mark::of(&clue, a), Some(Mark::Solid));
+            assert_eq!(Mark::of(&clue, b), Some(Mark::Double));
+            assert_eq!(Mark::of(&clue, t(0, 2)), None);
+        }
+    }
+
+    #[test]
+    fn corners_mark_the_tile_the_other_two_relate_to() {
+        let (centre, a, b) = (t(0, 1), t(1, 0), t(1, 2));
+        for clue in [
+            Clue::Either {
+                tile: centre,
+                first: a,
+                second: b,
+            },
+            Clue::Between {
+                middle: centre,
+                a,
+                b,
+            },
+        ] {
+            assert_eq!(Mark::of(&clue, centre), Some(Mark::Corners));
+            assert_eq!(Mark::of(&clue, a), Some(Mark::Solid));
+            assert_eq!(Mark::of(&clue, b), Some(Mark::Double));
+            assert_eq!(Mark::of(&clue, t(1, 1)), None);
+        }
+    }
+
+    #[test]
+    fn an_open_clue_marks_its_only_tile() {
         let open = Clue::Open {
             tile: t(1, 1),
             position: 2,
         };
-        assert!(mentions(&open, 1, 1));
-        let either = Clue::Either {
-            tile: t(0, 1),
-            first: t(1, 0),
-            second: t(1, 2),
-        };
-        assert!(mentions(&either, 0, 1) && mentions(&either, 1, 0) && mentions(&either, 1, 2));
-        assert!(!mentions(&either, 1, 1));
+        assert_eq!(Mark::of(&open, t(1, 1)), Some(Mark::Solid));
+        assert_eq!(Mark::of(&open, t(1, 2)), None);
     }
 
     #[test]

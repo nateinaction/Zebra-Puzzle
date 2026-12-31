@@ -2,6 +2,8 @@
 
 use zebra_core::play::{Action, CellContent, CellId, CellView};
 
+use crate::clues::Mark;
+
 /// What a tile is, inside one cell that is not yet answered.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TileStatus {
@@ -35,11 +37,11 @@ pub fn tile_status(cell: &CellView, tile: u8) -> TileStatus {
     }
 }
 
-/// Whether a candidate button wears the clue highlight. Only open candidates
-/// are lit; hidden and ruled-out candidates stay unhighlighted.
+/// The highlight border a candidate button wears. Only open candidates wear
+/// one; hidden and ruled-out candidates stay unhighlighted.
 #[must_use]
-pub const fn candidate_lit(status: TileStatus, tile_lit: bool) -> bool {
-    matches!(status, TileStatus::Candidate) && tile_lit
+pub fn candidate_mark(status: TileStatus, mark: Option<Mark>) -> Option<Mark> {
+    mark.filter(|_| status == TileStatus::Candidate)
 }
 
 /// Which element has focus on the board.
@@ -366,13 +368,13 @@ mod tests {
 
     #[test]
     fn only_open_candidates_wear_the_clue_highlight() {
-        use super::candidate_lit;
-        assert!(candidate_lit(TileStatus::Candidate, true));
-        assert!(!candidate_lit(TileStatus::Candidate, false));
-        assert!(!candidate_lit(TileStatus::Hidden, true));
-        assert!(!candidate_lit(TileStatus::Hidden, false));
-        assert!(!candidate_lit(TileStatus::RuledOut, true));
-        assert!(!candidate_lit(TileStatus::RuledOut, false));
+        use super::candidate_mark;
+        use crate::clues::Mark;
+        let mark = Some(Mark::Solid);
+        assert_eq!(candidate_mark(TileStatus::Candidate, mark), mark);
+        assert_eq!(candidate_mark(TileStatus::Candidate, None), None);
+        assert_eq!(candidate_mark(TileStatus::Hidden, mark), None);
+        assert_eq!(candidate_mark(TileStatus::RuledOut, mark), None);
     }
 
     #[test]

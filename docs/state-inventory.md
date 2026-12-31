@@ -39,7 +39,7 @@ style, a marker or a mark, not a color), **Color** or tone (never the only one),
 | Normal | Text (sentence as the name), Shape (picture with arrows), the kind's name in the group heading, Color (tint per kind) |
 | Crossed out | Text (the word "hidden"; the clue popup button reads "Show"), Shape (a line through), Color (dimmed) |
 | Tried crossed out (in Try a path) | Text (the words "hidden while trying"; the clue popup button reads "Show"), Shape (dashed border, a line through, and a ✎ badge; stays visible in the list until kept), Color (violet tint) |
-| Highlighted | Text (the clue popup button reads "Remove highlight"), Shape (a ring on the card and fill on its tiles, plus a ring and fill on its tiles on the board), Color (yellow fill) |
+| Highlighted (on opening the clue, or from its popup) | Text (the clue popup button reads "Remove highlight"; its tiles on the board are named "in the highlighted clue", and the clue's sentence says how they relate), Shape (a ring on the card, and a border on each of its tiles there and on the board: corners on the tile the others relate to, solid and double on the pair), Color (gold, teal and orange) |
 | Popup open | Text (the popup is a dialog named by the clue's sentence), `aria-expanded` on the card, Shape (a ring round the card) |
 | Changed by the latest undo (also a candidate or an answered cell) | Text (a notification says what was undone), Announcement (the same words), Shape (a dashed ring and a ↶ mark in the corner), Color (purple) |
 

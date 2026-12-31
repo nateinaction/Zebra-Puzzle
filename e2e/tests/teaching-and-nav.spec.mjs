@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {
   chooseLanguage,
   closeScreen,
-  clueAction,
+  highlightClue,
   loseAndRead,
   openClueExplanation,
   openFreshSettings,
@@ -212,7 +212,7 @@ test('a hamburger menu at the top left holds Settings and How to play, and Setti
   await page.mouse.click(300, 400);
   await page.locator('#menu').waitFor({ state: 'detached' });
   // The puzzle waits behind Settings and is as it was when Back returns to it.
-  await clueAction(page, page.locator('.clue').first(), 'Highlight');
+  await highlightClue(page, page.locator('.clue').first());
   await openSettings(page);
   await page.getByRole('heading', { name: 'Settings', level: 2 }).waitFor();
   for (const id of ['#lang', '#theme', '#sound-toggle', '#volume', '#clue-view-pictures', '#clue-view-words']) {
