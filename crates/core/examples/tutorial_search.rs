@@ -11,7 +11,7 @@ use zebra_core::grid::{Board, Tile};
 use zebra_core::play::{Action, Failure, Status};
 use zebra_core::puzzle::Puzzle;
 use zebra_core::session::Session;
-use zebra_core::tutorial_prototype::targets;
+use zebra_core::tutorial_prototype::{refutable, targets};
 
 struct Rng(u64);
 impl Rng {
@@ -30,25 +30,35 @@ fn kind(c: &Clue) -> char {
         _ => '?',
     }
 }
-/// The coach's walk: stay on a clue until it is spent, then take the first that helps.
+/// The coach's walk: take the first clue that helps; when none does, try the
+/// Either branch that fails soonest and cross it out. A try is step kind 'T'.
 fn walk(puzzle: &Puzzle) -> Option<Vec<(usize, char, usize)>> {
     let mut s = Session::from_puzzle(puzzle.clone(), Failure::WarningOnly);
+    let mut clues = puzzle.clues().to_vec();
     let mut steps = Vec::new();
     for _ in 0..60 {
         if s.status() == Status::Won {
             return Some(steps);
         }
         let v = s.view();
-        let (i, ts) = puzzle
-            .clues()
+        let next = clues
             .iter()
             .enumerate()
             .filter(|(_, c)| !matches!(c, Clue::Open { .. }))
             .map(|(i, c)| (i, targets(&v, c)))
-            .find(|(_, t)| !t.is_empty())?;
-        steps.push((i, kind(&puzzle.clues()[i]), ts.len()));
+            .find(|(_, t)| !t.is_empty());
+        let Some((i, ts)) = next else {
+            if steps.iter().any(|s: &(usize, char, usize)| s.1 == 'T') {
+                return None;
+            }
+            let (i, branch, n) = refutable(s.play(), &clues)?;
+            steps.push((i, 'T', n));
+            clues[i] = clues[i].without(branch)?;
+            continue;
+        };
+        steps.push((i, kind(&clues[i]), ts.len()));
         for _ in 0..30 {
-            let Some(t) = targets(&s.view(), &puzzle.clues()[i]).first().copied() else {
+            let Some(t) = targets(&s.view(), &clues[i]).first().copied() else {
                 break;
             };
             s.apply(Action::Hide {
@@ -105,9 +115,13 @@ fn main() {
         .unwrap_or(0);
     let opens = (arg % 2) as usize;
     let mut rng = Rng(0x9e37_79b9_7f4a_7c15 ^ (arg << 20));
-    let (mut solved, mut all_used) = (0, 0);
+    let (mut solved, mut all_used, mut tries) = (0, 0, 0);
+    let began = std::time::Instant::now();
     let mut best = Vec::new();
-    for _ in 0..40_000 {
+    for _ in 0..2_000_000 {
+        if began.elapsed().as_secs() > 50 {
+            break;
+        }
         let mut clues = vec![];
         for (pool, n) in [
             (&ds, 2 + rng.below(3)),
@@ -144,16 +158,25 @@ fn main() {
         solved += 1;
         all_used += usize::from(used);
         let early = steps.iter().take(3).all(|s| s.2 <= 4);
-        if used && early && order.starts_with('D') && order.len() == 3 && steps.len() >= 5 {
+        let tried = steps.iter().position(|s| s.1 == 'T');
+        let good = tried.is_some_and(|at| {
+            let before: String = steps[..at].iter().map(|s| s.1).collect();
+            ['D', 'V', 'E'].iter().all(|k| before.contains(*k))
+                && (2..=5).contains(&steps[at].2)
+                && (1..=6).contains(&(steps.len() - at - 1))
+        });
+        tries += usize::from(tried.is_some());
+        let _ = (early, &order);
+        if used && good && steps.len() <= 16 {
             best.push((steps.len(), steps, clues));
         }
     }
     best.sort_by_key(|b| b.0);
     println!(
-        "opens {opens} solved {solved} all used {all_used} found {}",
+        "tries {tries} opens {opens} solved {solved} all used {all_used} found {}",
         best.len()
     );
-    for b in best.iter().rev().take(4).chain(best.iter().take(3)) {
+    for b in best.iter().rev().take(2).chain(best.iter().take(4)) {
         println!("{} {:?}\n  {:?}", b.0, b.1, b.2);
     }
 }

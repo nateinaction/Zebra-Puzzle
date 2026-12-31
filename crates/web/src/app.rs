@@ -192,6 +192,13 @@ pub fn App() -> impl IntoView {
         Screen::Play
     });
     let lesson = tutorial::variant();
+    let practice = tutorial::Practice {
+        topic: RwSignal::new(None),
+        from: RwSignal::new(Screen::Play),
+        screen,
+        explained: open,
+    };
+    provide_context(practice);
     if lesson.is_some() {
         provide_context(tutorial::Coach::new());
     }
@@ -333,14 +340,17 @@ pub fn App() -> impl IntoView {
     // a fresh screen on each transition and drops the previous one cleanly.
     Either::Right(view! {
         <ShapePatterns />
-        {lesson.map(|now| view! { <tutorial::Switcher now /> })}
+        <tutorial::Switcher now=lesson />
         <TopBar i18n data screen feedback_open />
+        // Before the puzzle, so that its board's ids are the first on the page.
+        <Show when=move || screen.get() == Screen::Practice><tutorial::PracticeScreen practice i18n /></Show>
+        <Show when=move || screen.get() == Screen::Play && matches!(page.get(), Page::Setup(_))><tutorial::Welcome /></Show>
         <div hidden=boxed_fn(Box::new(move || screen.get() != Screen::Play))>
             <For
                 each=move || [page.get()]
                 key=|p| *p
                 children=move |current| match current {
-                    Page::Drills => EitherOf4::D(view! { <tutorial::Drills i18n /> }),
+                    Page::Drills => EitherOf4::D(view! { <tutorial::Drills i18n only=None /> }),
                     Page::Setup(_) => {
                         EitherOf4::A(view! { <SetupScreen i18n data notice help=open on_settings on_start /> })
                     }
@@ -366,14 +376,14 @@ pub fn App() -> impl IntoView {
         </div>
         <For
             each=move || match screen.get() {
-                Screen::Play => None,
+                Screen::Play | Screen::Practice => None,
                 overlay => Some(overlay),
             }
             key=|s| *s
             children=move |overlay| match overlay {
                 Screen::Settings => EitherOf3::A(view! { <SettingsScreen i18n data notice screen on_erase /> }),
                 Screen::Stats => EitherOf3::B(view! { <StatsScreen i18n data screen /> }),
-                Screen::Help | Screen::Play => EitherOf3::C(view! { <HelpPage i18n screen /> }),
+                Screen::Help | Screen::Play | Screen::Practice => EitherOf3::C(view! { <HelpPage i18n screen /> }),
             }
         />
         <Explainer open i18n />
@@ -1141,7 +1151,9 @@ fn Game(
             <Note id=NOTE_BOARD message="note-first-board" show=Signal::derive(move || coach.is_none()) data notice i18n />
             <Note id=NOTE_WARNING message="note-first-warning" show=Signal::derive(move || warnings.get() > 0) data notice i18n />
             {tutorial::variant().zip(coach).map(|(which, coach)| tutorial::panel(which, tutorial::InGame {
-                coach, view, highlight, reveal, families, i18n,
+                coach, view, highlight, reveal, families, i18n, play,
+                trying: trying.into(), tried: tried_branch.into(), out: branches_out,
+                sound: tutorial::sound(play, trying.into(), branches_out),
             }))}
             <Board
                 categories=usize::from(config.categories)

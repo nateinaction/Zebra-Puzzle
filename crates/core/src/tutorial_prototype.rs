@@ -3,9 +3,10 @@
 //! It reads only the board as shown, never the solution, so a coach built on
 //! it can explain every step without giving anything away (ADR 0009).
 
-use crate::clue::Clue;
+use crate::clue::{Branch, Clue};
 use crate::grid::Tile;
-use crate::play::{CellContent, CellId, View};
+use crate::play::{Action, CellContent, CellId, Play, View};
+use crate::session::Session;
 
 /// A tile a clue rules out of a cell.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -104,4 +105,87 @@ pub fn targets(view: &View, clue: &Clue) -> Vec<Target> {
         }
     }
     found
+}
+
+/// Why the board as shown cannot be finished.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeadEnd {
+    /// This clue can no longer be true.
+    Clue(Clue),
+    /// This tile has no cell left.
+    NoPlace(Tile),
+}
+
+/// The first thing on the board that cannot work out under `clues`, if any.
+#[must_use]
+pub fn dead_end(view: &View, clues: &[Clue]) -> Option<DeadEnd> {
+    let positions = view.board.positions();
+    let homeless = (0..view.board.categories())
+        .flat_map(|category| (0..positions).map(move |index| Tile { category, index }))
+        .find(|&tile| places(view, tile).is_empty());
+    let broken = || {
+        clues.iter().find(|clue| {
+            clue.tiles().first().is_some_and(|&tile| {
+                places(view, tile)
+                    .into_iter()
+                    .all(|p| example(view, clue, tile, p).is_none())
+            })
+        })
+    };
+    broken()
+        .map(|&clue| DeadEnd::Clue(clue))
+        .or_else(|| homeless.map(DeadEnd::NoPlace))
+}
+
+/// How many clues in a row it takes to reach a dead end from `play` when
+/// `clues` hold, or `None` when following them one at a time does not.
+/// Uses a path, so nothing is checked against the solution.
+#[must_use]
+pub fn refutation(play: &Play, clues: &[Clue]) -> Option<usize> {
+    const MOST_STEPS: usize = 60;
+    let mut session = Session::new(play.clone());
+    if !session.start_trial() {
+        return None;
+    }
+    for step in 0..MOST_STEPS {
+        let view = session.view();
+        if dead_end(&view, clues).is_some() {
+            return Some(step);
+        }
+        let found = clues
+            .iter()
+            .map(|clue| targets(&view, clue))
+            .find(|found| !found.is_empty())?;
+        for target in found {
+            session.apply(Action::Hide {
+                cell: target.cell,
+                tile: target.tile,
+            });
+        }
+    }
+    None
+}
+
+/// The clues once `index`'s clue is replaced by "same position" for `branch`.
+#[must_use]
+pub fn supposing(clues: &[Clue], index: usize, branch: Branch) -> Option<Vec<Clue>> {
+    let (a, b) = clues.get(index)?.branch_pair(branch)?;
+    let rest = clues.iter().enumerate().filter(|&(i, _)| i != index);
+    Some(
+        std::iter::once(Clue::Vertical(a, b))
+            .chain(rest.map(|(_, &clue)| clue))
+            .collect(),
+    )
+}
+
+/// The Either branch that takes the fewest steps to prove wrong by trying it.
+#[must_use]
+pub fn refutable(play: &Play, clues: &[Clue]) -> Option<(usize, Branch, usize)> {
+    (0..clues.len())
+        .flat_map(|i| [(i, Branch::First), (i, Branch::Second)])
+        .filter_map(|(i, branch)| {
+            let steps = refutation(play, &supposing(clues, i, branch)?)?;
+            Some((i, branch, steps))
+        })
+        .min_by_key(|&(_, _, steps)| steps)
 }

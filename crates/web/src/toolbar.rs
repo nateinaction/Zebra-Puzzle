@@ -58,6 +58,8 @@ pub enum Screen {
     Settings,
     /// The "How to play" page.
     Help,
+    /// PROTOTYPE (#179): the drills, over the puzzle.
+    Practice,
 }
 
 /// Reloads the page at its own path, which drops the puzzle code and shows the form.

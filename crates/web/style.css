@@ -1012,10 +1012,26 @@ input[role="switch"]:checked::before { left: auto; right: 4px; background: var(-
 .coach-row p { margin: 0; }
 .coach-row button { flex: none; }
 .coach[data-variant="C"][data-open="false"] { padding: 4px 4px 4px 14px; border-color: var(--edge); background: var(--answer); }
-.cand[data-faded="true"] > * { opacity: 0.3; }
-.drill-steps { display: flex; justify-content: center; gap: 24px; list-style: none; margin: 0 0 12px; padding: 0; font-size: 0.85rem; }
-.drill-steps li { display: flex; flex-direction: column; align-items: center; }
-.drill-dots { display: flex; }
+/* Tiles to hide keep their full strength and carry a cross; tiles the clue
+   says nothing about step back. */
+.cand-cross { display: none; }
+.cand[data-cross="true"][data-status="candidate"] .cand-cross { display: grid; place-items: center; position: absolute; z-index: 3; top: 2px; right: 2px; width: clamp(0.95rem, 40cqi, 1.6rem); aspect-ratio: 1; border-radius: 50%; background: var(--bad); color: var(--on-solid); box-shadow: 0 0 0 2px var(--box); font-size: clamp(0.6rem, 26cqi, 1rem); font-weight: 900; line-height: 1; opacity: 1; translate: none; }
+.board:has(.cand[data-cross="true"][data-status="candidate"]) .cand[data-status="candidate"]:not([data-cross="true"], [data-lit="true"]) > * { opacity: 0.4; }
+.learn-card { max-width: 44rem; margin: 0 auto 16px; padding: 14px 16px; background: var(--box); border: 1px solid var(--acc); border-radius: 12px; }
+.learn-card h3 { margin: 0 0 6px; }
+.learn-card p { margin: 0; }
+.practise { min-height: 2.75rem; margin-top: 10px; padding: 4px 16px; background: var(--cell); color: var(--fg); border: 1px solid var(--acc); border-radius: 8px; font: inherit; font-weight: 600; cursor: pointer; }
+.learn-card .practise { margin-top: 0; }
+.learn-card .coach-actions { flex-wrap: wrap; }
+.practise:focus-visible, .coach-link:focus-visible, .path-clue:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
+.drill-chapters { position: relative; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 0 0 4px; }
+.drill-chapters button { min-height: 2.75rem; padding: 2px 12px; background: none; color: var(--fg); border: 1px solid var(--line); border-radius: 999px; font: inherit; font-size: 0.85rem; cursor: pointer; }
+.drill-chapters button[aria-current="step"] { background: var(--acc); color: var(--on-solid); border-color: var(--acc); font-weight: 700; }
+.path-clues { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-bottom: 8px; }
+.coach .path-clue { display: grid; place-items: stretch; padding: 3px; }
+.coach .path-clue .coach-clue { display: flex; justify-content: center; height: 100%; }
+.coach .path-clue[aria-pressed="true"] { border: 2px solid var(--acc); }
+.drill-dots { display: flex; justify-content: center; margin: 0 0 8px; }
 .drill-dot { width: 1.75rem; height: 1.75rem; padding: 0; background: none; border: 0; cursor: pointer; }
 .drill-dot::before { content: ""; display: block; width: 0.75rem; height: 0.75rem; margin: auto; border: 2px solid var(--acc); border-radius: 50%; }
 .drill-dot[data-state="done"]::before { background: var(--acc); }
@@ -1039,10 +1055,14 @@ input[role="switch"]:checked::before { left: auto; right: 4px; background: var(-
   main:has(.coach) .board-stage[data-cats="3"] { max-width: 18rem; }
   /* The dock already shows the lit clue. */
   main:has(.clue-dock) .coach-clue { display: none; }
+  .path-clue .picture { gap: 2px; }
   .coach h2 { margin-bottom: 4px; font-size: 1rem; }
   .coach p { margin-bottom: 4px; line-height: 1.3; }
-  .drill-steps { margin-bottom: 6px; }
-  .drill-foot { position: sticky; bottom: 0; margin-top: 6px; padding: 6px 0; background: var(--bg); }
+  .drill-chapters { flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; }
+  .drill-chapters button { flex: none; }
+  .drill-dots { margin-bottom: 4px; }
+  .coach-link { min-height: 2.75rem; }
+  .drill-foot { position: sticky; z-index: 5; bottom: 0; margin-top: 6px; padding: 6px 0; background: var(--bg); }
   .drill-foot p { margin: 0; }
   .drill-foot .coach-actions { margin-top: 6px; }
 }
