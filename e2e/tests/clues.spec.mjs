@@ -582,9 +582,15 @@ const eitherPuzzle = 'c=6&p=6&o=2&failure=quiet&seed=a39f9372a131f5da82c5381f989
 async function openEither(page) {
   const card = page.locator('.clue[data-kind=either]').first();
   const button = card.locator('.clue-btn');
-  for (let turn = 0; turn < 10 && !(await button.isVisible()); turn += 1) {
+  // Starting a path pages the clues anew, so it can be behind as well as ahead.
+  let way = '#dock-next';
+  for (let turn = 0; turn < 20 && !(await button.isVisible()); turn += 1) {
+    if (!(await page.locator(way).isVisible())) {
+      way = way === '#dock-next' ? '#dock-previous' : '#dock-next';
+      continue;
+    }
     const before = await page.locator('#dock-page').textContent();
-    await page.locator('#dock-next').click();
+    await page.locator(way).click();
     await page.waitForFunction((b) => document.querySelector('#dock-page')?.textContent !== b, before);
   }
   await button.click();
