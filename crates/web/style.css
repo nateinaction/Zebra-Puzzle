@@ -980,3 +980,69 @@ input[role="switch"]:checked::before { left: auto; right: 4px; background: var(-
 .feedback-diag-actions a.button { text-decoration: underline; }
 .feedback-diag-status { margin: 8px 0 0; font-size: 0.9rem; font-weight: 600; color: var(--fg); }
 .feedback-diag-status:empty { margin: 0; }
+
+/* ---------------------------------------------------------------------------
+   PROTOTYPE (#179): tutorial variants. Not for merging.
+   --------------------------------------------------------------------------- */
+.proto-bar { display: flex; align-items: center; gap: 4px; margin: -16px -16px 16px; padding: 4px 10px; background: #1b1f2e; color: #fff; font-size: 0.85rem; }
+.proto-tag { margin-right: 6px; font-size: 0.65rem; letter-spacing: 0.08em; opacity: 0.7; }
+.proto-bar a { display: inline-flex; gap: 6px; padding: 6px 12px; border-radius: 999px; color: #fff; text-decoration: none; }
+.proto-bar a[aria-current] { background: #fff; color: #1b1f2e; }
+.coach { max-width: 44rem; margin: 0 auto 12px; padding: 12px 14px; background: var(--box); border: 1px solid var(--acc); border-radius: 12px; }
+.coach h2 { margin: 0 0 8px; font-size: 1.05rem; }
+.coach p { margin: 0 0 6px; }
+.coach p:last-child { margin-bottom: 0; }
+.coach-body { display: flex; align-items: center; gap: 14px; }
+.coach-clue { flex: none; display: flex; flex-direction: column; align-items: center; gap: 6px; max-width: 13rem; margin: 0; padding: 8px 10px; background: var(--tint, var(--panel)); border: 0; border-radius: 8px; }
+.coach-sentence { font-size: 0.8rem; line-height: 1.3; text-align: center; }
+.coach-text { flex: 1; min-width: 0; }
+.coach-do { font-weight: 700; }
+.coach-said:empty { display: none; }
+.coach-said { padding: 6px 10px; border-radius: 8px; border-left: 4px solid var(--bad); background: var(--panel); }
+.coach .coach-said { margin-top: 10px; }
+.coach-said[data-good="true"] { border-left-color: var(--good); }
+.coach-said::before { content: "\2716\00a0" / ""; color: var(--bad); font-weight: 700; }
+.coach-said[data-good="true"]::before { content: "\2713\00a0" / ""; color: var(--good); }
+.coach button, .drill-foot button, .coach-link { min-height: 2.75rem; padding: 4px 16px; background: var(--cell); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; font: inherit; font-weight: 600; cursor: pointer; }
+.coach .coach-more, .drill-foot .coach-more, .coach-link { background: var(--acc); color: var(--on-solid); border-color: var(--acc); }
+.coach-link { display: inline-flex; align-items: center; text-decoration: none; }
+.coach > .coach-more { margin-top: 10px; }
+.coach-actions { display: flex; gap: 8px; margin-top: 10px; }
+.coach-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.coach-row p { margin: 0; }
+.coach-row button { flex: none; }
+.coach[data-variant="C"][data-open="false"] { padding: 4px 4px 4px 14px; border-color: var(--edge); background: var(--answer); }
+.cand[data-faded="true"] > * { opacity: 0.3; }
+.drill-steps { display: flex; justify-content: center; gap: 24px; list-style: none; margin: 0 0 12px; padding: 0; font-size: 0.85rem; }
+.drill-steps li { display: flex; flex-direction: column; align-items: center; }
+.drill-dots { display: flex; }
+.drill-dot { width: 1.75rem; height: 1.75rem; padding: 0; background: none; border: 0; cursor: pointer; }
+.drill-dot::before { content: ""; display: block; width: 0.75rem; height: 0.75rem; margin: auto; border: 2px solid var(--acc); border-radius: 50%; }
+.drill-dot[data-state="done"]::before { background: var(--acc); }
+.drill-dot[data-state="now"]::before { width: 1rem; height: 1rem; border-width: 4px; }
+.drill-foot { max-width: 44rem; margin: 12px auto 0; }
+.coach button:focus-visible, .drill-foot button:focus-visible, .drill-dot:focus-visible, .proto-bar a:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
+@media (max-width: 600px) {
+  .proto-bar { margin: -8px -8px 8px; }
+  .proto-tag, .proto-bar a:not([aria-current]) .proto-name { display: none; }
+  .coach { margin-bottom: 8px; padding: 8px 10px; font-size: 0.9rem; }
+  .coach-body { gap: 10px; }
+  .coach-clue { max-width: 8.5rem; padding: 6px; }
+  .coach-clue .tile { width: 2.2rem; height: 2.2rem; font-size: 1.4rem; }
+}
+/* The board shrinks so that it and the coach fit on one screen. */
+@media (orientation: landscape) {
+  main:has(.coach) :is(.row .cell, .pos-index) { max-width: 7.5rem; }
+}
+@media (orientation: portrait) and (max-width: 600px) {
+  main:has(.coach) .board-stage[data-cats="2"] { max-width: 13.5rem; }
+  main:has(.coach) .board-stage[data-cats="3"] { max-width: 18rem; }
+  /* The dock already shows the lit clue. */
+  main:has(.clue-dock) .coach-clue { display: none; }
+  .coach h2 { margin-bottom: 4px; font-size: 1rem; }
+  .coach p { margin-bottom: 4px; line-height: 1.3; }
+  .drill-steps { margin-bottom: 6px; }
+  .drill-foot { position: sticky; bottom: 0; margin-top: 6px; padding: 6px 0; background: var(--bg); }
+  .drill-foot p { margin: 0; }
+  .drill-foot .coach-actions { margin-top: 6px; }
+}

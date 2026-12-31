@@ -16,6 +16,7 @@ pub mod solver;
 mod tile_data;
 mod tile_mask;
 pub mod tiles;
+pub mod tutorial_prototype;
 pub mod verify;
 
 pub use deduce::{deduce_with_stats, narrow_with_stats, DeduceStats};

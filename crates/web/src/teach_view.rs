@@ -23,7 +23,7 @@ use crate::toolbar::Screen;
 use crate::ui::{bool_attr, boxed_ev, boxed_fn, say_text, ModalDialog, PageHeader};
 
 /// The animals, fruit and food families the examples draw from.
-fn example_families() -> Vec<Family> {
+pub(crate) fn example_families() -> Vec<Family> {
     let sets = builtin_sets();
     ["animals", "fruit", "food"]
         .iter()

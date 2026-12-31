@@ -3,7 +3,7 @@
 //! puzzle from [`crate::session`], [`crate::board::Board`],
 //! [`crate::announcer::LiveRegion`], and [`crate::clue_dock::ClueDock`].
 
-use leptos::either::{Either, EitherOf3};
+use leptos::either::{Either, EitherOf3, EitherOf4};
 use leptos::prelude::*;
 use leptos::wasm_bindgen::closure::Closure;
 use leptos::wasm_bindgen::{JsCast, JsValue};
@@ -44,6 +44,7 @@ use crate::timer::Reading;
 use crate::timer_view::TimerView;
 use crate::toast::{Toaster, Toasts};
 use crate::toolbar::{Screen, TopBar};
+use crate::tutorial_prototype::{self as tutorial, Variant};
 use crate::ui::{boxed_ev, boxed_fn, say_text};
 
 /// Everything chosen before the first frame.
@@ -60,7 +61,24 @@ fn setup(i18n: I18n, enabled: &[String]) -> Result<Setup, String> {
         .location()
         .search()
         .map_err(|e| format!("no address: {e:?}"))?;
+    // PROTOTYPE (#179): the tutorial's own boards, always from the start.
+    let query = match tutorial::variant() {
+        Some(Variant::Guided) => {
+            let (config, puzzle) = tutorial::guided().ok_or("the guided board is broken")?;
+            storage::clear_progress(&session::puzzle_id(&config));
+            return Ok(Setup {
+                play: Play::new(puzzle, config.failure),
+                config,
+                families: crate::teach_view::example_families(),
+            });
+        }
+        Some(Variant::InPlay) => tutorial::IN_PLAY_QUERY.to_string(),
+        _ => query,
+    };
     let config = parse_query(&query, random_seed).map_err(|e| format!("{e:?}"))?;
+    if tutorial::variant().is_some() {
+        storage::clear_progress(&session::puzzle_id(&config));
+    }
     let params = Params::new(
         config.categories,
         config.positions,
@@ -116,6 +134,8 @@ enum Page {
     Setup(u32),
     Game(u32),
     Error(u32),
+    /// PROTOTYPE (#179).
+    Drills,
 }
 
 fn query_wants_help(query: &str) -> bool {
@@ -171,8 +191,13 @@ pub fn App() -> impl IntoView {
     } else {
         Screen::Play
     });
-    let (initial_page, initial_pending) = if wants_help || query.trim_start_matches('?').is_empty()
-    {
+    let lesson = tutorial::variant();
+    if lesson.is_some() {
+        provide_context(tutorial::Coach::new());
+    }
+    let (initial_page, initial_pending) = if lesson == Some(Variant::Drills) {
+        (Page::Drills, None)
+    } else if wants_help || query.trim_start_matches('?').is_empty() {
         (Page::Setup(1), None)
     } else {
         match setup(i18n, &enabled) {
@@ -308,22 +333,24 @@ pub fn App() -> impl IntoView {
     // a fresh screen on each transition and drops the previous one cleanly.
     Either::Right(view! {
         <ShapePatterns />
+        {lesson.map(|now| view! { <tutorial::Switcher now /> })}
         <TopBar i18n data screen feedback_open />
         <div hidden=boxed_fn(Box::new(move || screen.get() != Screen::Play))>
             <For
                 each=move || [page.get()]
                 key=|p| *p
                 children=move |current| match current {
+                    Page::Drills => EitherOf4::D(view! { <tutorial::Drills i18n /> }),
                     Page::Setup(_) => {
-                        EitherOf3::A(view! { <SetupScreen i18n data notice help=open on_settings on_start /> })
+                        EitherOf4::A(view! { <SetupScreen i18n data notice help=open on_settings on_start /> })
                     }
                     Page::Game(_) => match pending.try_update_value(Option::take).flatten() {
-                        Some(Ok(setup)) => EitherOf3::B(view! {
+                        Some(Ok(setup)) => EitherOf4::B(view! {
                             <Game setup i18n data notice open screen feedback_open on_new_puzzle on_restart />
                         }),
-                        Some(Err(e)) => EitherOf3::C(view! { <p role="alert">{e}</p> }),
+                        Some(Err(e)) => EitherOf4::C(view! { <p role="alert">{e}</p> }),
                         None => {
-                            EitherOf3::A(view! { <SetupScreen i18n data notice help=open on_settings on_start /> })
+                            EitherOf4::A(view! { <SetupScreen i18n data notice help=open on_settings on_start /> })
                         }
                     },
                     Page::Error(_) => {
@@ -332,7 +359,7 @@ pub fn App() -> impl IntoView {
                             .flatten()
                             .and_then(Result::err)
                             .unwrap_or_default();
-                        EitherOf3::C(view! { <p role="alert">{msg}</p> })
+                        EitherOf4::C(view! { <p role="alert">{msg}</p> })
                     }
                 }
             />
@@ -370,6 +397,7 @@ fn Game(
     on_new_puzzle: Callback<()>,
     on_restart: Callback<Setup>,
 ) -> impl IntoView {
+    let coach = use_context::<tutorial::Coach>();
     let fresh_setup = StoredValue::new(setup.clone());
     let Setup {
         config,
@@ -672,9 +700,18 @@ fn Game(
 
     let apply = move |action: Action| {
         undone.set(Vec::new());
+        let before = coach.map(|_| view.get_untracked());
         let Some(step) = session.try_update_value(|s| s.apply(action)) else {
             return;
         };
+        if let Some((coach, before)) = coach.zip(before) {
+            let applied = step.applied();
+            coach.saw.set(Some(tutorial::Saw {
+                before,
+                action,
+                applied,
+            }));
+        }
         if trying.get_untracked() {
             if step.applied() {
                 play.set(session.with_value(|s| s.play().clone()));
@@ -1101,8 +1138,11 @@ fn Game(
             <Show when=boxed_fn(Box::new(move || elapsed.with(Option::is_some)))>
                 <TimerView i18n reading status=Signal::derive(move || view.with(|v| v.status)) average />
             </Show>
-            <Note id=NOTE_BOARD message="note-first-board" show=Signal::derive(|| true) data notice i18n />
+            <Note id=NOTE_BOARD message="note-first-board" show=Signal::derive(move || coach.is_none()) data notice i18n />
             <Note id=NOTE_WARNING message="note-first-warning" show=Signal::derive(move || warnings.get() > 0) data notice i18n />
+            {tutorial::variant().zip(coach).map(|(which, coach)| tutorial::panel(which, tutorial::InGame {
+                coach, view, highlight, reveal, families, i18n,
+            }))}
             <Board
                 categories=usize::from(config.categories)
                 positions=usize::from(config.positions)

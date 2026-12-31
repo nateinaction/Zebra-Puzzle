@@ -147,6 +147,8 @@ pub fn Board(
     /// Interface text and language.
     i18n: I18n,
 ) -> impl IntoView {
+    // PROTOTYPE (#179): candidates the coach fades.
+    let coach = use_context::<crate::tutorial_prototype::Coach>();
     let cursor = RwSignal::new((0usize, 0usize));
     let popover = RwSignal::new(None::<Pop>);
     let pop_tabbing = StoredValue::new(false);
@@ -596,6 +598,9 @@ pub fn Board(
                         class="cand"
                         tabindex="-1"
                         data-status=boxed_fn(Box::new(move || status.get().attr()))
+                        data-faded=boxed_fn(Box::new(move || bool_attr(coach.is_some_and(|k| k.faded.with(|f| f.iter().any(|x| {
+                            usize::from(x.cell.category) == r && usize::from(x.cell.position) == c && usize::from(x.tile) == t
+                        }))))))
                         data-lit=boxed_fn(Box::new(move || bool_attr(mark.get().is_some())))
                         data-mark=boxed_fn(Box::new(move || mark.get().map(Mark::attr)))
                         data-open=boxed_fn(Box::new(move || bool_attr(popover.get() == Some(Pop { r, c, t: Some(t) }))))
