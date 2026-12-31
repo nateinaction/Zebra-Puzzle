@@ -256,7 +256,16 @@ mod tests {
             either.without(Branch::Second),
             Some(Clue::Vertical(tile(0, 0), tile(1, 1)))
         );
+        assert_eq!(
+            either.branch_pair(Branch::First),
+            Some((tile(0, 0), tile(1, 1)))
+        );
+        assert_eq!(
+            either.branch_pair(Branch::Second),
+            Some((tile(0, 0), tile(1, 0)))
+        );
         let near = Clue::Near(tile(0, 0), tile(1, 0));
+        assert_eq!(near.branch_pair(Branch::First), None);
         assert_eq!(near.branch(Branch::First), None);
         assert_eq!(near.without(Branch::First), None);
     }
