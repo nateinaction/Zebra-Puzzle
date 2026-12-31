@@ -190,7 +190,7 @@ impl WebSession {
     /// prior warnings, player-only saves, and legacy saves that interleaved
     /// cascaded forced moves.
     #[must_use]
-    pub fn hydrate(start: Play, clue_count: usize, encoded: &str) -> Option<Self> {
+    pub fn hydrate(start: Play, encoded: &str) -> Option<Self> {
         let (warnings, step_text) = storage::decode_moves_payload(encoded);
         let steps = game::decode_steps(step_text)?;
         let clues = start.view().clues;
@@ -200,7 +200,7 @@ impl WebSession {
         for step in steps {
             match step {
                 Step::Clue { index, hidden } => {
-                    if usize::from(index) >= clue_count {
+                    if usize::from(index) >= clues.len() {
                         return None;
                     }
                     pending_forced.clear();
@@ -522,7 +522,7 @@ pub fn restore_progress(
             time: saved_time,
             reset_storage: false,
         },
-        Some(text) => match WebSession::hydrate(play.clone(), clue_count, text) {
+        Some(text) => match WebSession::hydrate(play.clone(), text) {
             Some(session) => Restored {
                 session,
                 marks: marks_or_fresh(saved_marks),
@@ -831,7 +831,6 @@ mod tests {
     #[test]
     fn web_session_interleaves_clues_and_forced_moves_and_round_trips() {
         let start = start_play(Failure::WarningOnly);
-        let clue_count = start.view().clues.len();
         let mut session = WebSession::new(start.clone());
         let (cell, candidates) = first_open_cell(&start);
         // Hide wrong candidates until a forced move cascades.
@@ -863,8 +862,8 @@ mod tests {
 
         // Both the new player-only encoding and legacy interleaved encoding hydrate identically.
         let encoded = session.encode();
-        let from_new = WebSession::hydrate(start.clone(), clue_count, &encoded).expect("hydrates");
-        let from_legacy = WebSession::hydrate(start.clone(), clue_count, &legacy).expect("legacy");
+        let from_new = WebSession::hydrate(start.clone(), &encoded).expect("hydrates");
+        let from_legacy = WebSession::hydrate(start.clone(), &legacy).expect("legacy");
         assert_eq!(from_new.view(), session.view());
         assert_eq!(from_new.warned(), session.warned());
         assert_eq!(from_legacy.view(), session.view());
@@ -884,7 +883,7 @@ mod tests {
         assert!(!step.forced.is_empty());
 
         // Invalid clue index or duplicate move is rejected on hydrate.
-        assert!(WebSession::hydrate(start.clone(), clue_count, "K255;").is_none());
+        assert!(WebSession::hydrate(start.clone(), "K255;").is_none());
         let (_, steps) = crate::storage::decode_moves_payload(&encoded);
         let first_hide = steps
             .split_inclusive(';')
@@ -892,7 +891,7 @@ mod tests {
             .expect("hide step after K0;");
         assert!(first_hide.starts_with('H'));
         let dup = format!("{first_hide}{first_hide}");
-        assert!(WebSession::hydrate(start, clue_count, &dup).is_none());
+        assert!(WebSession::hydrate(start, &dup).is_none());
     }
 
     #[test]
@@ -999,7 +998,7 @@ mod tests {
         session.record_branch(either, first, second);
 
         let saved = session.encode();
-        let mut reloaded = WebSession::hydrate(start.clone(), count, &saved).expect("hydrates");
+        let mut reloaded = WebSession::hydrate(start.clone(), &saved).expect("hydrates");
         assert_eq!(reloaded.encode(), saved);
         let undone = |from, to| {
             Some(UndoneStep::Branch {
@@ -1013,7 +1012,7 @@ mod tests {
         assert_eq!(reloaded.undo(), None);
 
         // A step or a mark on a clue without branches is damage.
-        assert!(WebSession::hydrate(start.clone(), count, &format!("B{other}.01;")).is_none());
+        assert!(WebSession::hydrate(start.clone(), &format!("B{other}.01;")).is_none());
         let mut marks = vec![ClueMark::default(); count];
         marks[usize::from(either)].out = second;
         let restore = |m: &Vec<ClueMark>| {
@@ -1042,7 +1041,6 @@ mod tests {
         use zebra_data::GameResult;
 
         let start = start_play(Failure::WarningOnly);
-        let clue_count = start.view().clues.len();
         let mut session = WebSession::new(start.clone());
         let (cell, candidates) = first_open_cell(&start);
 
@@ -1066,8 +1064,7 @@ mod tests {
         // Reload from encoded storage (even with zero applied moves).
         let encoded = session.encode();
         assert_eq!(encoded, "!");
-        let mut reloaded =
-            WebSession::hydrate(start.clone(), clue_count, &encoded).expect("hydrates warned");
+        let mut reloaded = WebSession::hydrate(start.clone(), &encoded).expect("hydrates warned");
         assert!(reloaded.warned());
 
         // Solve the reloaded puzzle completely by trial under WarningOnly.

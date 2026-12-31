@@ -870,7 +870,7 @@ impl Play {
 /// How far two tiles are from sharing a position, on the board as shown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Meeting {
-    /// Neither is placed.
+    /// Neither is placed, and some position still has both as candidates.
     Unplaced,
     /// One is placed, and the other is still a candidate at its position.
     Open {
@@ -891,7 +891,15 @@ impl View {
     #[must_use]
     pub fn meeting(&self, a: Tile, b: Tile) -> Meeting {
         let (position, tile) = match (self.placed_at(a), self.placed_at(b)) {
-            (None, None) => return Meeting::Unplaced,
+            (None, None) => {
+                // Two tiles of one category never share a position.
+                let compatible = a == b || a.category != b.category;
+                return if compatible && self.share_an_open_position(a, b) {
+                    Meeting::Unplaced
+                } else {
+                    Meeting::Failed
+                };
+            }
             (Some(at), Some(other)) if at == other => return Meeting::Together,
             (Some(_), Some(_)) => return Meeting::Failed,
             (Some(at), None) => (at, b),
@@ -901,17 +909,32 @@ impl View {
             category: tile.category,
             position,
         };
-        let content = self
-            .cells
+        if self.is_open(tile, position) {
+            Meeting::Open { tile, cell }
+        } else {
+            Meeting::Failed
+        }
+    }
+
+    /// Whether both tiles are still candidates at some one position.
+    fn share_an_open_position(&self, a: Tile, b: Tile) -> bool {
+        self.cells.first().is_some_and(|cells| {
+            cells
+                .iter()
+                .map(|cv| cv.cell.position)
+                .any(|at| self.is_open(a, at) && self.is_open(b, at))
+        })
+    }
+
+    /// Whether `tile` is still a candidate at `position`.
+    fn is_open(&self, tile: Tile, position: u8) -> bool {
+        self.cells
             .get(usize::from(tile.category))
             .and_then(|cells| cells.get(usize::from(position)))
-            .map(|cv| &cv.content);
-        match content {
-            Some(CellContent::Open(tiles)) if tiles.contains(&tile.index) => {
-                Meeting::Open { tile, cell }
-            }
-            _ => Meeting::Failed,
-        }
+            .is_some_and(|cv| match &cv.content {
+                CellContent::Open(tiles) => tiles.contains(&tile.index),
+                CellContent::Given(_) | CellContent::Answered(_) => false,
+            })
     }
 
     /// The position `tile` is placed at, if it is.
@@ -975,6 +998,16 @@ mod tests {
         assert_eq!(together.view().meeting(a, b), Meeting::Together);
         let apart = after(&one, choose(at(1, 0), 2));
         assert_eq!(apart.view().meeting(a, b), Meeting::Failed);
+
+        // Neither is placed, but one is hidden wherever the other is not.
+        let split = (0..4).fold(start.clone(), |game, position| {
+            let (category, tile) = if position < 2 { (0, 1) } else { (1, 2) };
+            let cell = at(category, position);
+            after(&game, Action::Hide { cell, tile })
+        });
+        assert_eq!(split.view().meeting(a, b), Meeting::Failed);
+        assert_eq!(start.view().meeting(a, tile(0, 2)), Meeting::Failed);
+        assert_eq!(start.view().meeting(a, a), Meeting::Unplaced);
     }
 
     fn play(failure: Failure) -> Play {

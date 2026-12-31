@@ -384,8 +384,13 @@ pub fn Board(
         view.with_untracked(|v| {
             indices
                 .iter()
-                .filter_map(|&i| v.clues.get(i))
-                .map(|cv| clue_sentence(&cv.clue))
+                .filter_map(|&i| Some((i, v.clues.get(i)?.clue)))
+                .map(|(i, clue)| {
+                    let out = branches.with_untracked(|b| b.get(i).copied().flatten());
+                    // What is left of the clue, as its card says.
+                    let left = out.and_then(|out| clue.without(out));
+                    clue_sentence(&left.unwrap_or(clue))
+                })
                 .collect::<Vec<_>>()
                 .join(" ")
         })
@@ -678,7 +683,6 @@ pub fn Board(
                 aria-label=boxed_fn(Box::new(cell_label))
                 aria-disabled=boxed_fn(Box::new(move || is_locked_answer.get().then_some("true")))
                 data-state=boxed_fn(Box::new(move || summary.get().state()))
-                data-lit="false"
                 data-failed=boxed_fn(Box::new(move || bool_attr(failed.get().is_some_and(|(fr, fc, _)| fr == r && fc == c))))
                 data-undone=boxed_fn(Box::new(move || bool_attr(undone.with(|u| game::undone_at(u, r, c, None)))))
                 data-trial=boxed_fn(Box::new(move || bool_attr(is_trial_answer.get())))

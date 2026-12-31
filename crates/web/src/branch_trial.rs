@@ -8,24 +8,32 @@
 use leptos::prelude::*;
 use zebra_core::clue::{Branch, Clue};
 use zebra_core::grid::Tile;
-use zebra_core::play::{Action, Meeting, View};
+use zebra_core::play::{Action, Meeting};
 use zebra_core::tiles::Family;
 use zebra_text::Arg;
 
 use crate::art::tile_art;
+use crate::dom::focus_soon;
+use crate::game::cell_id;
 use crate::i18n::I18n;
 use crate::ui::{boxed_ev, boxed_fn, say_text};
 
-/// A branch of an Either clue: the clue's index, and which branch.
-pub type BranchOf = (usize, Branch);
+/// A branch of an Either clue.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BranchOf {
+    /// Index of the clue in the puzzle's clue list.
+    pub clue: usize,
+    /// Which of its branches.
+    pub branch: Branch,
+}
 
 /// What the reminder needs from the page.
 #[derive(Clone, Copy)]
 pub struct BranchTrial {
     /// The two tiles supposed to share a position, while a branch is tried.
     pub pair: Memo<Option<(Tile, Tile)>>,
-    /// The board as shown.
-    pub view: Memo<View>,
+    /// How far those two tiles are from sharing one.
+    pub meeting: Memo<Option<Meeting>>,
     /// Tile families drawn for each category.
     pub families: StoredValue<Vec<Family>>,
     /// A clue's sentence, in the language in force.
@@ -80,23 +88,22 @@ pub fn reminder(trial: BranchTrial, place: Place, i18n: I18n) -> impl IntoView {
                         " "
                         <span class="branch-trial-sentence">{boxed_fn(Box::new(words))}</span>
                     </span>
-                    {next_move(trial, a, b, i18n)}
+                    {next_move(trial, i18n)}
                 </div>
             }
         })
     }
 }
 
-fn next_move(trial: BranchTrial, a: Tile, b: Tile, i18n: I18n) -> impl IntoView {
-    let meeting = Memo::new(move |_| trial.view.with(|v| v.meeting(a, b)));
+fn next_move(trial: BranchTrial, i18n: I18n) -> impl IntoView {
     let note = move |id: &'static str| {
         view! { <span class="branch-trial-note">{say_text(i18n, id)}</span> }.into_any()
     };
-    move || match meeting.get() {
-        Meeting::Unplaced => note("branch-unplaced"),
-        Meeting::Together => note("branch-together"),
-        Meeting::Failed => ().into_any(),
-        Meeting::Open { tile, cell } => {
+    move || match trial.meeting.get() {
+        Some(Meeting::Unplaced) => note("branch-unplaced"),
+        Some(Meeting::Together) => note("branch-together"),
+        None | Some(Meeting::Failed) => ().into_any(),
+        Some(Meeting::Open { tile, cell }) => {
             let label = move || {
                 let name = trial.name.run(tile);
                 i18n.say(
@@ -111,11 +118,19 @@ fn next_move(trial: BranchTrial, a: Tile, b: Tile, i18n: I18n) -> impl IntoView 
                 cell,
                 tile: tile.index,
             };
+            let place = move |_| {
+                trial.on_action.run(choose);
+                // The move takes this button away, so focus goes to the cell.
+                focus_soon(cell_id(
+                    usize::from(cell.category),
+                    usize::from(cell.position),
+                ));
+            };
             view! {
                 <button
                     type="button"
                     class="branch-place"
-                    on:click=boxed_ev(Box::new(move |_| trial.on_action.run(choose)))
+                    on:click=boxed_ev(Box::new(place))
                 >
                     <span class="branch-art" aria-hidden="true">{tile_art(trial.families, tile)}</span>
                     <span>{boxed_fn(Box::new(label))}</span>

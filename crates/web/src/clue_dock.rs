@@ -11,6 +11,7 @@ use std::time::Duration;
 use leptos::ev;
 use leptos::prelude::*;
 use leptos::wasm_bindgen::JsCast;
+use zebra_core::play::View;
 use zebra_text::Arg;
 
 use crate::branch_trial::{reminder, BranchTrial, Place};
@@ -285,6 +286,29 @@ fn clear_timeout_slot(slot: StoredValue<Option<TimeoutHandle>>) {
     }
 }
 
+/// A count bumped after each debounced window resize or orientation change.
+fn count_resizes() -> RwSignal<u32> {
+    let resized = RwSignal::new(0u32);
+    let timer = StoredValue::new(None::<TimeoutHandle>);
+    let on_resize = window_event_listener(ev::resize, move |_| {
+        clear_timeout_slot(timer);
+        let handle = set_timeout_with_handle(
+            move || {
+                let _ = timer.try_update_value(|slot| *slot = None);
+                let _ = resized.try_update(|n| *n = n.wrapping_add(1));
+            },
+            RESIZE_DEBOUNCE,
+        )
+        .ok();
+        let _ = timer.try_update_value(|slot| *slot = handle);
+    });
+    on_cleanup(move || {
+        on_resize.remove();
+        clear_timeout_slot(timer);
+    });
+    resized
+}
+
 /// The clues that pass the filters, and what the page holds, kept up to date as
 /// the filters, hidden clues, and window change. A clue put in `reveal` has its
 /// filters enabled if needed and is brought onto the page.
@@ -316,35 +340,23 @@ fn track_page(
         })
     });
     let page = RwSignal::new(Page::default());
-    // Bumped after a debounced window resize or orientation change.
-    let resized = RwSignal::new(0u32);
-    let resize_timer = StoredValue::new(None::<TimeoutHandle>);
+    let resized = count_resizes();
     let measure_timer = StoredValue::new(None::<TimeoutHandle>);
     let measure_gen = StoredValue::new(0u32);
-
-    let on_resize = window_event_listener(ev::resize, move |_| {
-        clear_timeout_slot(resize_timer);
-        let handle = set_timeout_with_handle(
-            move || {
-                let _ = resize_timer.try_update_value(|slot| *slot = None);
-                let _ = resized.try_update(|n| *n = n.wrapping_add(1));
-            },
-            RESIZE_DEBOUNCE,
-        )
-        .ok();
-        let _ = resize_timer.try_update_value(|slot| *slot = handle);
-    });
-    on_cleanup(move || {
-        on_resize.remove();
-        clear_timeout_slot(resize_timer);
-        clear_timeout_slot(measure_timer);
-    });
+    // The clue to focus once the page it moved to is measured.
+    let refocusing = StoredValue::new(None::<usize>);
+    on_cleanup(move || clear_timeout_slot(measure_timer));
 
     Effect::new(move |_| {
         let list = passing.get();
         let current = pager.get();
         let wanted = reveal.get();
         let _ = (mode.get(), resized.get(), trial.trying.get());
+        // The reminder takes its room from the clues, and crossing out a branch
+        // changes how long a clue's words are.
+        trial.branch.pair.track();
+        trial.branch.meeting.track();
+        trial.branches.track();
         clear_timeout_slot(measure_timer);
         let gen = measure_gen.get_value().wrapping_add(1);
         measure_gen.set_value(gen);
@@ -384,9 +396,16 @@ fn track_page(
                 let next = measure_pages(&all, &list, &current);
                 // Asked before the arrow goes, since it takes focus with it.
                 let arrow = arrow_to_focus(next);
+                // A clue asked for keeps the focus it has, even if it changes page.
+                let refocus =
+                    wanted.filter(|&clue| crate::dom::has_focus(&dom_ids::clue_button_id(clue)));
                 let _ = page.try_set(next);
                 if let Some(id) = arrow {
                     focus_soon(id.to_string());
+                }
+                let moved = refocusing.try_update_value(Option::take).flatten();
+                if let Some(clue) = moved {
+                    focus_soon(dom_ids::clue_button_id(clue));
                 }
                 let Some(clue) = wanted else { return };
                 let _ = reveal.try_set(None);
@@ -394,6 +413,7 @@ fn track_page(
                 if let Some(at) = list.iter().position(|&index| index == clue) {
                     if !on_page.contains(&at) {
                         let _ = pager.try_set(page_with(&all, &list, at, &current));
+                        let _ = refocusing.try_set_value(refocus);
                     }
                 }
             },
@@ -732,6 +752,7 @@ fn track_asked(
     trial: TrialDock,
     popup: RwSignal<Option<usize>>,
     board_popover: Signal<bool>,
+    board: Memo<View>,
     used: RwSignal<Vec<bool>>,
 ) -> RwSignal<bool> {
     let asked = RwSignal::new(false);
@@ -748,6 +769,13 @@ fn track_asked(
             asked.set(false);
         }
         now
+    });
+    // A move can leave the count of changes as it was, so any move counts too.
+    Effect::new(move |prev: Option<()>| {
+        board.track();
+        if prev.is_some() {
+            asked.set(false);
+        }
     });
     // On pointerdown, since tiles and clue cards stop their clicks.
     let on_elsewhere = window_event_listener(ev::pointerdown, move |ev| {
@@ -776,8 +804,6 @@ pub fn ClueDock(
     clues: Vec<(usize, Kind)>,
     /// Which clues the player has crossed out.
     used: RwSignal<Vec<bool>>,
-    /// The clue whose tiles are currently highlighted on the board.
-    highlight: RwSignal<Option<usize>>,
     /// Pictures or words, which change how many clues fit.
     mode: Signal<Mode>,
     /// Whether the puzzle is showing, rather than the settings or another page.
@@ -786,6 +812,8 @@ pub fn ClueDock(
     popup: RwSignal<Option<usize>>,
     /// Whether a board tile/cell popover is open (playing via keyboard dismisses Deciding).
     board_popover: Signal<bool>,
+    /// The board as shown.
+    board: Memo<View>,
     /// A clue to bring onto the page; cleared once done.
     reveal: RwSignal<Option<usize>>,
     /// Whether there is a move to take back.
@@ -884,7 +912,7 @@ pub fn ClueDock(
         })
     };
 
-    let asked = track_asked(trial, popup, board_popover, used);
+    let asked = track_asked(trial, popup, board_popover, board, used);
     let face = Memo::new(move |_| {
         let trying = trial.in_progress.get() && trial.trying.get();
         TrialFace::of(trying, trial.dirty.get(), asked.get())
@@ -945,7 +973,7 @@ pub fn ClueDock(
                     "\u{2192}"
                 </button>
             </div>
-            <Show when=boxed_fn(Box::new(move || page.with(|p| p.total > 1) || highlight.get().is_some()))>
+            <Show when=boxed_fn(Box::new(move || page.with(|p| p.total > 1)))>
                 <div class="dock-meta">
                     <Show when=boxed_fn(Box::new(move || page.with(|p| p.total > 1)))>
                         <span
@@ -973,22 +1001,6 @@ pub fn ClueDock(
                                 )
                             }))}
                         </span>
-                    </Show>
-                    <Show when=boxed_fn(Box::new(move || highlight.get().is_some()))>
-                        <button
-                            type="button"
-                            id=dom_ids::DOCK_CLEAR_HIGHLIGHT
-                            class="dock-clear-highlight"
-                            on:click=boxed_ev(Box::new(move |_| {
-                                let prev = highlight.get_untracked();
-                                highlight.set(None);
-                                if let Some(idx) = prev {
-                                    focus_soon(dom_ids::clue_button_id(idx));
-                                }
-                            }))
-                        >
-                            {say_text(i18n, "clue-unhighlight")}
-                        </button>
                     </Show>
                 </div>
             </Show>

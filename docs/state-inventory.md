@@ -40,8 +40,8 @@ style, a marker or a mark, not a color), **Color** or tone (never the only one),
 | Crossed out | Text (the word "hidden"; the clue popup button reads "Show"), Shape (a line through), Color (dimmed) |
 | Tried crossed out (in Try a path) | Text (the words "hidden while trying"; the clue popup button reads "Show"), Shape (dashed border, a line through, and a ✎ badge; stays visible in the list until kept), Color (violet tint) |
 | Branch crossed out (Either clues) | Text (the sentence says only what is left, then "Crossed out:" and the tile; the popup button reads "Bring back"), Shape (the fork becomes an equals sign and the tile sits apart, small, with a line through), Color (the tint of a same-position clue; the tile is gray) |
-| Branch crossed out or brought back while trying (in Try a path) | Text ("Crossed out while trying:" and the tile), Shape (dashed border round the picture and a ✎ badge), Color (violet) |
-| Highlighted (on opening the clue, or from its popup) | Text (the clue popup button reads "Remove highlight"; its tiles on the board are named "in the highlighted clue", and the clue's sentence says how they relate), Shape (a ring on the card, and a border on each of its tiles there and on the board: corners on the tile the others relate to, solid and double on the pair), Color (gold, teal and orange) |
+| Branch crossed out or brought back while trying (in Try a path) | Text ("Crossed out while trying:" or "Brought back while trying:" and the tile), Shape (dashed border round the picture or the words and a ✎ badge), Color (violet) |
+| Highlighted (from opening the clue until it is closed; moving on to the board keeps it) | Text (the word "highlighted" on the clue; its tiles on the board are named "in the highlighted clue", and the clue's sentence says how they relate), Shape (a ring on the card, and a border on each of its tiles there and on the board: corners on the tile the others relate to, solid and double on the pair), Color (gold, teal and orange) |
 | Popup open | Text (the popup is a dialog named by the clue's sentence), `aria-expanded` on the card, Shape (a ring round the card) |
 | Changed by the latest undo (also a candidate or an answered cell) | Text (a notification says what was undone), Announcement (the same words), Shape (a dashed ring and a ↶ mark in the corner), Color (purple) |
 
@@ -71,7 +71,7 @@ style, a marker or a mark, not a color), **Color** or tone (never the only one),
 | Page arrow of the clues | Text (accessible name), Shape (an arrow; it is there only when there is a page that way) |
 | Disabled | `disabled` or `aria-disabled`, Shape (dimmed with the same label) |
 | Try a path active (`Trying`) | Text (button label "Finish path", change count in `aria-describedby` and rail caption, live announcement on start), Shape (dashed violet outline around board and dock, fork icon, numeric badge when changes > 0), Color (violet) |
-| Trying a branch of an Either clue | Text ("Trying:" and the sentence with only that branch; `aria-pressed` on its Try button), Shape (a dashed box with the two tiles and an equals sign), Color (violet tint), Announcement when it starts |
+| Trying a branch of an Either clue | Text ("Trying:" and the sentence with only that branch; its Try button reads "Trying:" and has `aria-current`), Shape (a dashed box with the two tiles and an equals sign), Color (violet tint), Announcement when it starts |
 | Try a path deciding (`Deciding`) | Text (button label "Back to path", group with "Discard", "Keep", and "?" buttons), `aria-expanded="true"`, Shape (in-place dock action group replacing Undo), Color (violet) |
 
 ## Sound cues

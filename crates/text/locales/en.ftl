@@ -112,8 +112,7 @@ clue-view-pictures = Pictures
 clue-view-words = Words
 clue-cross-out = Hide
 clue-uncross = Show
-clue-highlight = Highlight
-clue-unhighlight = Remove highlight
+clue-lit = highlighted
 announce-undone = Undone: { $what }
 announce-clue-hidden = Clue hidden. { $clue }
 announce-clue-shown = Clue shown. { $clue }
@@ -143,11 +142,13 @@ branch-cross-out-label = Cross out { $tile }
 branch-restore-label = Bring back { $tile }
 clue-with-branch-out = { $clue } Crossed out: { $tile }.
 clue-with-branch-tried-out = { $clue } Crossed out while trying: { $tile }.
+clue-with-branch-tried-back = { $clue } Brought back while trying: { $tile }.
 announce-branch-out = Crossed out { $tile }. { $clue }
 announce-branch-restored = Brought back { $tile }. { $clue }
 branch-try = Try:
 branch-trying = Trying:
 branch-try-label = Try: { $a } = { $b }
+branch-trying-label = Trying: { $a } = { $b }
 branch-unplaced = Neither tile is placed yet.
 branch-together = Both tiles are placed together.
 branch-place = Place { $tile } at position { $position }

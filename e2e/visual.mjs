@@ -152,8 +152,10 @@ const scenarios = [
     name: 'phone-small-clue-lit', viewport: phone, scheme: 'light', query: small,
     steps: async (page) => {
       await page.locator('.clue .clue-btn').first().click();
-      // Opening the clue lit it; Escape closes the popup and keeps the highlight.
-      await page.keyboard.press('Escape');
+      // Opening the clue lit it; leaving the popup keeps the highlight.
+      await page.waitForFunction(() => document.activeElement?.id === 'clue-pop-primary');
+      await page.keyboard.press('Shift+Tab');
+      await page.waitForSelector('.clue [role=dialog]', { state: 'detached' });
     },
   },
   {

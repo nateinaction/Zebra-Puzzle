@@ -1,7 +1,8 @@
 //! The clue panel: clues grouped under a heading for their kind, drawn as
 //! pictures with a tint per kind and arrows, or shown as words. The sentence
-//! is always the accessible name. Tapping a clue opens a popup to cross it
-//! out or light its tiles on the board.
+//! is always the accessible name. Tapping a clue lights its tiles on the board
+//! and opens a popup to cross it out; closing the popup puts the light out,
+//! while moving on to the board leaves it.
 //!
 //! Decision (recorded for ADRs 0001 and 0002): the default view is pictures,
 //! with the sentence one setting away and always available to assistive
@@ -253,12 +254,6 @@ pub fn arrow(left: bool, both: bool, dashed: bool) -> impl IntoView {
     }
 }
 
-/// A tile box around some art.
-#[must_use]
-pub fn tile_box(art: impl IntoView) -> impl IntoView {
-    view! { <span class="tile">{art}</span> }
-}
-
 /// The picture for a clue: tiles joined by arrows, drawn from `families`.
 #[must_use]
 pub fn picture(clue: &Clue, families: StoredValue<Vec<Family>>) -> AnyView {
@@ -298,6 +293,23 @@ pub fn picture(clue: &Clue, families: StoredValue<Vec<Family>>) -> AnyView {
 /// The branches crossed out, one entry per clue.
 pub type BranchesOut = Vec<Option<Branch>>;
 
+/// The branches of Either clues, and what a card needs to cross them out and try them.
+#[derive(Clone, Copy)]
+pub struct Branches {
+    /// Which branch of each clue is crossed out.
+    pub out: RwSignal<BranchesOut>,
+    /// The same when the path being tried started, if any.
+    pub before: Signal<Option<BranchesOut>>,
+    /// Crosses out a branch of an Either clue, or brings it back.
+    pub on_cross: Callback<BranchOf>,
+    /// The branch being tried on a path, if any.
+    pub tried: Signal<Option<BranchOf>>,
+    /// Whether the puzzle is still being played, so a path can be tried.
+    pub in_progress: Signal<bool>,
+    /// Tries a branch on a path.
+    pub on_try: Callback<BranchOf>,
+}
+
 /// The picture of an Either clue, which reads as a same-position clue once a
 /// branch is crossed out. As on the board, a right-click on a branch crosses
 /// it out, or brings it back.
@@ -307,7 +319,10 @@ fn either_picture(index: usize, clue: Clue, shared: Shared) -> AnyView {
         boxed_ev(Box::new(move |ev: web_sys::MouseEvent| {
             ev.prevent_default();
             ev.stop_propagation();
-            shared.on_branch.run((index, branch));
+            shared.branches.on_cross.run(BranchOf {
+                clue: index,
+                branch,
+            });
         }))
     };
     let branch = move |branch: Branch| {
@@ -331,7 +346,9 @@ fn either_picture(index: usize, clue: Clue, shared: Shared) -> AnyView {
             Branch::First => (Branch::Second, "first"),
             Branch::Second => (Branch::First, "second"),
         };
-        let lost = clue.branch(gone).map(|t| tile_box(tile_art(families, t)));
+        let lost = clue
+            .branch(gone)
+            .map(|t| view! { <span class="tile">{tile_art(families, t)}</span> });
         view! {
             <span class="picture either one-left">
                 {fixed_tile(clue, families)}
@@ -374,8 +391,8 @@ fn picture_of_fork(
 }
 
 /// The branch of the clue at `index` that is crossed out, if any.
-fn branch_at(branches: RwSignal<BranchesOut>, index: usize) -> Option<Branch> {
-    branches.with(|b| b.get(index).copied().flatten())
+fn branch_at(branches: Branches, index: usize) -> Option<Branch> {
+    branches.out.with(|b| b.get(index).copied().flatten())
 }
 
 /// Whether the clue at `index` had its crossed-out branch changed while trying
@@ -425,18 +442,8 @@ pub fn Panel(
     undone: Signal<Option<usize>>,
     /// Hides a clue, or shows it again.
     on_toggle: Callback<usize>,
-    /// Which branch of each clue is crossed out.
-    branches: RwSignal<BranchesOut>,
-    /// The same when the path being tried started, if any.
-    branches_before: Signal<Option<BranchesOut>>,
-    /// Crosses out a branch of an Either clue, or brings it back.
-    on_branch: Callback<BranchOf>,
-    /// The branch being tried on a path, if any.
-    tried: Signal<Option<BranchOf>>,
-    /// Whether the puzzle is still being played, so a path can be tried.
-    in_progress: Signal<bool>,
-    /// Tries a branch on a path.
-    on_try: Callback<BranchOf>,
+    /// The branches of Either clues, and crossing them out.
+    branches: Branches,
     /// A tile's name, in the language in force.
     name: Callback<Tile, String>,
     /// Interface text and language.
@@ -444,20 +451,20 @@ pub fn Panel(
     /// The open explanation, shared across the page.
     open: RwSignal<Option<Topic>>,
 ) -> impl IntoView {
-    let on_doc_click = window_event_listener(ev::click, move |_| {
-        if popup.try_get_untracked().flatten().is_some() {
+    let on_doc_click = window_event_listener(ev::click, move |ev| {
+        if let Some(index) = popup.try_get_untracked().flatten() {
             let _ = popup.try_set(None);
+            // A click on nothing puts the clue away; one on the board or a
+            // control gets on with the game, and the clue stays lit for it.
+            if !crate::dom::target_within(ev.target(), "button, a, .cell") {
+                unlight(highlight, index);
+            }
         }
     });
     on_cleanup(move || on_doc_click.remove());
     let shared = Shared {
         families,
         branches,
-        branches_before,
-        on_branch,
-        tried,
-        in_progress,
-        on_try,
         name,
         used,
         marks_before,
@@ -485,23 +492,20 @@ pub fn Panel(
         .collect_view()
 }
 
+/// Stops lighting the clue at `index`, if it is the one lit.
+fn unlight(highlight: RwSignal<Option<usize>>, index: usize) {
+    if highlight.try_get_untracked().flatten() == Some(index) {
+        let _ = highlight.try_set(None);
+    }
+}
+
 /// What the cards share with the rest of the page.
 #[derive(Clone, Copy)]
 struct Shared {
     /// Tile families drawn for each category.
     families: StoredValue<Vec<Family>>,
-    /// Which branch of each clue is crossed out.
-    branches: RwSignal<BranchesOut>,
-    /// The same when the path being tried started, if any.
-    branches_before: Signal<Option<BranchesOut>>,
-    /// Crosses out a branch of an Either clue, or brings it back.
-    on_branch: Callback<BranchOf>,
-    /// The branch being tried on a path, if any.
-    tried: Signal<Option<BranchOf>>,
-    /// Whether the puzzle is still being played.
-    in_progress: Signal<bool>,
-    /// Tries a branch on a path.
-    on_try: Callback<BranchOf>,
+    /// The branches of Either clues, and crossing them out.
+    branches: Branches,
     /// A tile's name.
     name: Callback<Tile, String>,
     /// Which clues the player has crossed out.
@@ -528,7 +532,6 @@ fn card(item: Item, mode: Signal<Mode>, shared: Shared, i18n: I18n) -> impl Into
         popup,
         undone,
         branches,
-        branches_before,
         ..
     } = shared;
     let Item {
@@ -544,8 +547,10 @@ fn card(item: Item, mode: Signal<Mode>, shared: Shared, i18n: I18n) -> impl Into
     };
     let branch_out = move || branch_at(branches, index).is_some();
     let branch_tried = move || {
-        branches.with(|b| {
-            branches_before.with(|before| branch_changed_on_path(index, b, before.as_deref()))
+        branches.out.with(|b| {
+            branches
+                .before
+                .with(|before| branch_changed_on_path(index, b, before.as_deref()))
         })
     };
     let is_used = move || used.with(|u| u.get(index).copied().unwrap_or(false));
@@ -575,6 +580,7 @@ fn card(item: Item, mode: Signal<Mode>, shared: Shared, i18n: I18n) -> impl Into
             on:keydown=boxed_ev(Box::new(move |ev: web_sys::KeyboardEvent| {
                 if ev.key() == "Escape" && is_open() {
                     ev.stop_propagation();
+                    unlight(highlight, index);
                     close();
                 }
             }))
@@ -589,6 +595,7 @@ fn card(item: Item, mode: Signal<Mode>, shared: Shared, i18n: I18n) -> impl Into
                     ev.stop_propagation();
                     if is_open() {
                         popup.set(None);
+                        unlight(highlight, index);
                     } else {
                         popup.set(Some(index));
                         if !untrack(is_used) {
@@ -609,6 +616,9 @@ fn card(item: Item, mode: Signal<Mode>, shared: Shared, i18n: I18n) -> impl Into
                     i18n.say(if is_tried() { "clue-trial-used" } else { "clue-used" }, &[])
                 }))}
             </span>
+            <span class="visually-hidden" hidden=boxed_fn(Box::new(move || !is_lit()))>
+                {say_text(i18n, "clue-lit")}
+            </span>
             <Show when=boxed_fn(Box::new(is_open))>
                 {move || card_popover(index, clue, sentence, shared, i18n)}
             </Show>
@@ -624,18 +634,26 @@ fn try_button(
     close: impl Fn() + Copy + Send + Sync + 'static,
     i18n: I18n,
 ) -> impl IntoView {
-    let (index, branch) = of;
-    let Clue::Either { tile, .. } = clue else {
-        return None;
+    let BranchOf {
+        clue: index,
+        branch,
+    } = of;
+    let (tile, other) = clue.branch_pair(branch)?;
+    let branches = shared.branches;
+    let is_tried = move || branches.tried.get() == Some(of);
+    // A hidden clue is out of play, and is not highlighted either.
+    let is_used = move || shared.used.with(|u| u.get(index).copied().unwrap_or(false));
+    let can_try = move || {
+        branches.in_progress.get() && !is_used() && branch_at(branches, index) != Some(branch)
     };
-    let other = clue.branch(branch)?;
-    let is_tried = move || shared.tried.get() == Some(of);
-    let can_try =
-        move || shared.in_progress.get() && branch_at(shared.branches, index) != Some(branch);
     let label = move || {
         let (a, b) = (shared.name.run(tile), shared.name.run(other));
         i18n.say(
-            "branch-try-label",
+            if is_tried() {
+                "branch-trying-label"
+            } else {
+                "branch-try-label"
+            },
             &[("a", Arg::from(&a)), ("b", Arg::from(&b))],
         )
     };
@@ -645,10 +663,10 @@ fn try_button(
                 type="button"
                 class="branch-try"
                 aria-label=boxed_fn(Box::new(label))
-                aria-pressed=boxed_fn(Box::new(move || bool_attr(is_tried())))
+                aria-current=boxed_fn(Box::new(move || bool_attr(is_tried())))
                 on:click=boxed_ev(Box::new(move |_| {
                     close();
-                    shared.on_try.run(of);
+                    branches.on_try.run(of);
                 }))
             >
                 <span>{boxed_fn(Box::new(move || i18n.say(if is_tried() { "branch-trying" } else { "branch-try" }, &[])))}</span>
@@ -685,7 +703,7 @@ fn branch_buttons(
                 data-act=boxed_fn(Box::new(move || if is_out() { "show" } else { "hide" }))
                 aria-label=boxed_fn(Box::new(label))
                 on:click=boxed_ev(Box::new(move |_| {
-                    shared.on_branch.run((index, branch));
+                    shared.branches.on_cross.run(BranchOf { clue: index, branch });
                     close();
                 }))
             >
@@ -701,7 +719,7 @@ fn branch_buttons(
                 {[Branch::First, Branch::Second]
                     .map(|branch| view! {
                         <div class="pop-branch">
-                            {try_button((index, branch), clue, shared, close, i18n)}
+                            {try_button(BranchOf { clue: index, branch }, clue, shared, close, i18n)}
                             {button(branch)}
                         </div>
                     })
@@ -721,14 +739,12 @@ fn card_popover(
     let kind = Kind::of(&clue);
     let Shared {
         used,
-        highlight,
         popup,
         on_toggle,
         open,
         ..
     } = shared;
     let is_used = move || used.with(|u| u.get(index).copied().unwrap_or(false));
-    let is_lit = move || highlight.get() == Some(index);
     let pop_tabbing = StoredValue::new(false);
     let close = move || {
         popup.set(None);
@@ -742,10 +758,6 @@ fn card_popover(
     };
     let cross_out = move |_| {
         on_toggle.run(index);
-        close();
-    };
-    let light = move |_| {
-        highlight.update(|h| *h = if *h == Some(index) { None } else { Some(index) });
         close();
     };
     view! {
@@ -784,11 +796,6 @@ fn card_popover(
                 >
                     {boxed_fn(Box::new(move || i18n.say(if is_used() { "clue-uncross" } else { "clue-cross-out" }, &[])))}
                 </button>
-                <Show when=boxed_fn(Box::new(move || !is_used()))>
-                    <button type="button" data-act="light" on:click=boxed_ev(Box::new(light))>
-                        {boxed_fn(Box::new(move || i18n.say(if is_lit() { "clue-unhighlight" } else { "clue-highlight" }, &[])))}
-                    </button>
-                </Show>
                 <button type="button" class="explain" aria-label=say_text(i18n, "clue-explain") on:click=boxed_ev(Box::new(explain))>"?"</button>
             </div>
             {branch_buttons(index, clue, shared, close, i18n)}

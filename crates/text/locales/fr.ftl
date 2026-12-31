@@ -129,8 +129,7 @@ clue-view-pictures = Images
 clue-view-words = Mots
 clue-cross-out = Masquer
 clue-uncross = Afficher
-clue-highlight = Surligner
-clue-unhighlight = Retirer le surlignage
+clue-lit = surligné
 announce-undone = Annulé : { $what }
 announce-clue-hidden = Indice masqué. { $clue }
 announce-clue-shown = Indice affiché. { $clue }
@@ -160,11 +159,13 @@ branch-cross-out-label = Barrer : { $tile }
 branch-restore-label = Rétablir : { $tile }
 clue-with-branch-out = { $clue } Barrée : { $tile }.
 clue-with-branch-tried-out = { $clue } Barrée à l'essai : { $tile }.
+clue-with-branch-tried-back = { $clue } Rétablie à l'essai : { $tile }.
 announce-branch-out = Tuile barrée : { $tile }. { $clue }
 announce-branch-restored = Tuile rétablie : { $tile }. { $clue }
 branch-try = Essayer :
 branch-trying = Essai :
 branch-try-label = Essayer : { $a } = { $b }
+branch-trying-label = Essai : { $a } = { $b }
 branch-unplaced = Aucune des deux tuiles n'est encore placée.
 branch-together = Les deux tuiles sont placées ensemble.
 branch-place = Placer en position { $position } : { $tile }

@@ -126,8 +126,7 @@ clue-view-pictures = Imagens
 clue-view-words = Palavras
 clue-cross-out = Ocultar
 clue-uncross = Mostrar
-clue-highlight = Destacar
-clue-unhighlight = Remover destaque
+clue-lit = destacada
 announce-undone = Desfeito: { $what }
 announce-clue-hidden = Pista oculta. { $clue }
 announce-clue-shown = Pista visível. { $clue }
@@ -157,11 +156,13 @@ branch-cross-out-label = Riscar: { $tile }
 branch-restore-label = Recuperar: { $tile }
 clue-with-branch-out = { $clue } Riscada: { $tile }.
 clue-with-branch-tried-out = { $clue } Riscada no teste: { $tile }.
+clue-with-branch-tried-back = { $clue } Recuperada no teste: { $tile }.
 announce-branch-out = Peça riscada: { $tile }. { $clue }
 announce-branch-restored = Peça recuperada: { $tile }. { $clue }
 branch-try = Testar:
 branch-trying = Testando:
 branch-try-label = Testar: { $a } = { $b }
+branch-trying-label = Testando: { $a } = { $b }
 branch-unplaced = Nenhuma das duas peças foi colocada ainda.
 branch-together = As duas peças estão colocadas juntas.
 branch-place = Colocar na posição { $position }: { $tile }
