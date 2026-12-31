@@ -52,13 +52,19 @@ fn shape_view(shape: Shape, color: Color) -> impl IntoView {
     view! { <svg class=class viewBox="0 0 24 24" aria-hidden="true">{body}</svg> }
 }
 
-const fn shape_class(color: Color) -> &'static str {
-    match color {
-        Color::Red => "shape red",
-        Color::Blue => "shape blue",
-        Color::Green => "shape green",
-        Color::Orange => "shape orange",
-        Color::Purple => "shape purple",
-        Color::Yellow => "shape yellow",
+fn shape_class(color: Color) -> String {
+    format!("shape {}", color.id())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shape_class;
+    use zebra_core::tiles::Color;
+
+    #[test]
+    fn shape_classes_follow_color_ids() {
+        for color in Color::ALL {
+            assert_eq!(shape_class(color), format!("shape {}", color.id()));
+        }
     }
 }

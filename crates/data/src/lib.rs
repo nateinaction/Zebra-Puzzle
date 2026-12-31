@@ -48,6 +48,27 @@ pub enum Theme {
     Dark,
 }
 
+impl Theme {
+    /// Every theme setting, in display order.
+    pub const ALL: [Self; 3] = [Self::System, Self::Light, Self::Dark];
+
+    /// A short stable name, used in stored data and the web interface.
+    #[must_use]
+    pub const fn token(self) -> &'static str {
+        match self {
+            Self::System => "system",
+            Self::Light => "light",
+            Self::Dark => "dark",
+        }
+    }
+
+    /// The theme a token names.
+    #[must_use]
+    pub fn from_token(token: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|t| t.token() == token)
+    }
+}
+
 /// The interface language.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -791,6 +812,15 @@ mod tests {
 
     fn json() -> String {
         to_json(&PlayerData::default()).expect("json")
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn theme_tokens_round_trip() {
+        for theme in super::Theme::ALL {
+            assert_eq!(super::Theme::from_token(theme.token()), Some(theme));
+        }
+        assert_eq!(super::Theme::from_token("sepia"), None);
     }
 
     #[test]

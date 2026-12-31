@@ -35,6 +35,9 @@
       const theme = settings?.version === 1 ? settings.data?.theme : null;
       if (theme === 'light' || theme === 'dark') {
         root.dataset.theme = theme;
+        for (const meta of document.querySelectorAll('meta[name="theme-color"][data-scheme]')) {
+          meta.media = meta.dataset.scheme === theme ? 'all' : 'not all';
+        }
       }
     }
   } catch (error) {

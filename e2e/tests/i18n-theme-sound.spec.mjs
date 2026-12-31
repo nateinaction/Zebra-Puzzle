@@ -104,26 +104,52 @@ test('the theme follows the system, can be chosen, and is remembered', async ({ 
   await page.emulateMedia({ colorScheme: 'light' });
   await page.goto('/');
   const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  const themeColorMedia = () => page.evaluate(() => {
+    const metas = [...document.querySelectorAll('meta[name="theme-color"][data-scheme]')];
+    return Object.fromEntries(metas.map((m) => [m.dataset.scheme, m.getAttribute('media')]));
+  });
+  const hasThemeColorMeta = Object.keys(await themeColorMedia()).length > 0;
   const light = await background();
   await page.emulateMedia({ colorScheme: 'dark' });
   const system = await background();
   assert.notEqual(system, light);
+  if (hasThemeColorMeta) {
+    assert.deepEqual(await themeColorMedia(), {
+      light: '(prefers-color-scheme: light)',
+      dark: '(prefers-color-scheme: dark)',
+    });
+  }
   // Choosing light overrides a dark system.
   await openSettings(page);
   await page.selectOption('#theme', 'light');
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'light');
   assert.equal(await background(), light);
+  if (hasThemeColorMeta) {
+    assert.deepEqual(await themeColorMedia(), { light: 'all', dark: 'not all' });
+  }
   // Choosing dark overrides a light system, and persists.
   await page.emulateMedia({ colorScheme: 'light' });
   await page.selectOption('#theme', 'dark');
   assert.equal(await background(), system);
+  if (hasThemeColorMeta) {
+    assert.deepEqual(await themeColorMedia(), { light: 'not all', dark: 'all' });
+  }
   await page.goto('/');
   // The theme is applied once the game has started, a moment after the page loads.
   await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
+  if (hasThemeColorMeta) {
+    assert.deepEqual(await themeColorMedia(), { light: 'not all', dark: 'all' });
+  }
   await openSettings(page);
   assert.equal(await page.locator('#theme').inputValue(), 'dark');
   await page.selectOption('#theme', 'system');
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme ?? ''), '');
+  if (hasThemeColorMeta) {
+    assert.deepEqual(await themeColorMedia(), {
+      light: '(prefers-color-scheme: light)',
+      dark: '(prefers-color-scheme: dark)',
+    });
+  }
 });
 
 test('sound is on by default, cues go with text, and no audio files are fetched', async ({ page, browser, baseURL }) => {

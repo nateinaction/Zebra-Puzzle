@@ -790,6 +790,21 @@ fn every_literal_fluent_key_in_the_web_crate_exists_in_english() {
     );
 }
 
+/// Every shape color in [`zebra_core::tiles::Color::ALL`] must have a
+/// `family-{id}` entry in every locale file.
+#[test]
+fn every_shape_color_has_a_family_name_in_every_locale() {
+    let locales = files("crates/text/locales", &["ftl"]);
+    assert_eq!(locales.len(), zebra_core::language::Language::ALL.len());
+    for (path, source) in locales {
+        let ids = fluent_message_ids(&source);
+        for color in zebra_core::tiles::Color::ALL {
+            let key = format!("family-{}", color.id());
+            assert!(ids.contains(&key), "{path} lacks `{key}`");
+        }
+    }
+}
+
 #[test]
 fn fluent_key_lint_catches_unknown_keys_and_ignores_comments_and_valid_keys() {
     let known = fluent_message_ids("title = Zebra\naction-hide = Hide\naction-close = Close\n");

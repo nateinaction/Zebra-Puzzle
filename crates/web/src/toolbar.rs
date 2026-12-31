@@ -1,15 +1,14 @@
 //! The top bar: a hamburger menu at the top left, the game title beside it,
-//! and the feedback button at the top right, plus the effects that apply the
-//! theme and language to the page.
+//! and the feedback button at the top right.
 
 use leptos::prelude::*;
 use leptos::wasm_bindgen::JsCast;
-use zebra_data::{PlayerData, Theme};
+use zebra_data::PlayerData;
 
 use crate::dom::{close_on_tab_focusout, focus_id, focus_soon, schedule_tab_exit};
 use crate::dom_ids;
 use crate::feedback::FeedbackButton;
-use crate::i18n::{html_lang, I18n};
+use crate::i18n::I18n;
 use crate::ui::{bool_attr, boxed_ev, boxed_fn, say_text};
 
 /// The menu items on show, in order. Stats is there only while something
@@ -59,40 +58,6 @@ pub enum Screen {
     Settings,
     /// The "How to play" page.
     Help,
-}
-
-/// The `data-theme` attribute value, or `None` to follow the system.
-#[must_use]
-pub const fn theme_attr(theme: Theme) -> Option<&'static str> {
-    match theme {
-        Theme::System => None,
-        Theme::Light => Some("light"),
-        Theme::Dark => Some("dark"),
-    }
-}
-
-/// Applies the theme and the language to the document. Call once at the top.
-pub fn apply_to_document(i18n: I18n, data: RwSignal<PlayerData>) {
-    Effect::new(move |_| {
-        let theme = data.with(|d| d.settings.theme);
-        let lang = html_lang(i18n.language());
-        let Some(root) = web_sys::window()
-            .and_then(|w| w.document())
-            .and_then(|d| d.document_element())
-        else {
-            return;
-        };
-        // A failed attribute write leaves the previous theme, which is safe.
-        if let Err(e) = match theme_attr(theme) {
-            Some(value) => root.set_attribute("data-theme", value),
-            None => root.remove_attribute("data-theme"),
-        } {
-            tracing::warn!(error = ?e, "could not apply the theme");
-        }
-        if let Err(e) = root.set_attribute("lang", lang) {
-            tracing::warn!(lang, error = ?e, "could not set the page language");
-        }
-    });
 }
 
 /// Reloads the page at its own path, which drops the puzzle code and shows the form.
@@ -252,16 +217,8 @@ pub fn TopBar(
 
 #[cfg(test)]
 mod tests {
-    use super::{menu_items, step_menu_item, theme_attr};
+    use super::{menu_items, step_menu_item};
     use crate::dom_ids;
-    use zebra_data::Theme;
-
-    #[test]
-    fn the_system_theme_sets_no_attribute() {
-        assert_eq!(theme_attr(Theme::System), None);
-        assert_eq!(theme_attr(Theme::Light), Some("light"));
-        assert_eq!(theme_attr(Theme::Dark), Some("dark"));
-    }
 
     #[test]
     fn menu_arrows_step_and_wrap_between_items() {

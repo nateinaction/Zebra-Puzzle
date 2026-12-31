@@ -28,6 +28,7 @@ pub mod stats_view;
 pub mod storage;
 pub mod teach;
 pub mod teach_view;
+pub mod theme;
 pub mod tile_picker;
 pub mod tile_shortage;
 pub mod timer;

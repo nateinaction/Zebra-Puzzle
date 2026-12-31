@@ -127,6 +127,32 @@ pub enum Color {
     Yellow,
 }
 
+impl Color {
+    /// Every color in the fixed shape palette, in canonical order.
+    pub const ALL: [Self; 6] = [
+        Self::Red,
+        Self::Blue,
+        Self::Green,
+        Self::Orange,
+        Self::Purple,
+        Self::Yellow,
+    ];
+
+    /// Stable lowercase identifier used for family IDs, CSS classes, and
+    /// Fluent message keys (`family-{id}`).
+    #[must_use]
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::Red => "red",
+            Self::Blue => "blue",
+            Self::Green => "green",
+            Self::Orange => "orange",
+            Self::Purple => "purple",
+            Self::Yellow => "yellow",
+        }
+    }
+}
+
 /// What a tile looks like.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Art {
@@ -718,6 +744,22 @@ mod tests {
 
     fn shape_family() -> Family {
         shapes().families[0].clone()
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn shape_colors_have_unique_ids_matching_shape_families() {
+        let ids: Vec<&str> = super::Color::ALL
+            .into_iter()
+            .map(super::Color::id)
+            .collect();
+        for (i, id) in ids.iter().enumerate() {
+            assert!(!id.is_empty());
+            assert!(!ids[i + 1..].contains(id), "duplicate color id {id}");
+        }
+        let shape_set = shapes();
+        let family_ids: Vec<&str> = shape_set.families.iter().map(|f| f.id.as_str()).collect();
+        assert_eq!(family_ids, ids);
     }
 
     #[test]

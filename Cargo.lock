@@ -2581,6 +2581,9 @@ dependencies = [
 [[package]]
 name = "zebra-policy"
 version = "0.0.0"
+dependencies = [
+ "zebra-core",
+]
 
 [[package]]
 name = "zebra-terminal"

@@ -5,8 +5,9 @@ edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
-# Test-only: checks the repository against the rules in the ADRs. It has no
-# dependencies and ships nothing.
+# Test-only: checks the repository against the rules in the ADRs. Ships nothing.
+[dev-dependencies]
+zebra-core = { path = "../core" }
 
 [lints]
 workspace = true
