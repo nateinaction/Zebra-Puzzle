@@ -33,8 +33,6 @@ pub const DOCK_NEXT: &str = "dock-next";
 pub const DOCK_PAGE: &str = "dock-page";
 /// Clue-dock empty-filter reset button ("Show all").
 pub const DOCK_SHOW_ALL: &str = "dock-show-all";
-/// Clue-dock button to clear an active clue tile highlight.
-pub const DOCK_CLEAR_HIGHLIGHT: &str = "dock-clear-highlight";
 /// Label element for the clue-dock filter group.
 pub const DOCK_FILTERS_LABEL: &str = "dock-filters-label";
 /// Visually-hidden count description for the hidden-clues filter chip.

@@ -673,7 +673,6 @@ pub fn Board(
                 aria-label=boxed_fn(Box::new(cell_label))
                 aria-disabled=boxed_fn(Box::new(move || is_locked_answer.get().then_some("true")))
                 data-state=boxed_fn(Box::new(move || summary.get().state()))
-                data-lit="false"
                 data-failed=boxed_fn(Box::new(move || bool_attr(failed.get().is_some_and(|(fr, fc, _)| fr == r && fc == c))))
                 data-undone=boxed_fn(Box::new(move || bool_attr(undone.with(|u| game::undone_at(u, r, c, None)))))
                 data-trial=boxed_fn(Box::new(move || bool_attr(is_trial_answer.get())))

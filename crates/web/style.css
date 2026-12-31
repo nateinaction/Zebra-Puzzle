@@ -59,7 +59,7 @@ button { border-radius: 8px; }
 /* The category name is for screen readers only; the tiles show the category. */
 .rowhead { position: absolute; top: 0; left: 0; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus, .note button:focus, .popover button:focus, .page select:focus, .page textarea:focus, #feedback-button:focus, #feedback-notes:focus, #feedback-diag-toggle:focus, #feedback-diag-preview:focus, #feedback-diag-copy:focus, #setup-shortage:focus, .toast-new:focus, .status-actions button:focus, .dock-show-all:focus, .dock-clear-highlight:focus { outline: 3px solid var(--focus); outline-offset: 1px; }
+a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus, .note button:focus, .popover button:focus, .page select:focus, .page textarea:focus, #feedback-button:focus, #feedback-notes:focus, #feedback-diag-toggle:focus, #feedback-diag-preview:focus, #feedback-diag-copy:focus, #setup-shortage:focus, .toast-new:focus, .status-actions button:focus, .dock-show-all:focus { outline: 3px solid var(--focus); outline-offset: 1px; }
 .cell:focus, .cand:focus, #menu-button:focus, .menu button:focus { outline: 3px solid var(--focus); outline-offset: -3px; }
 .clue .clue-btn:focus { outline: 3px solid var(--focus); outline-offset: 2px; }
 
@@ -126,7 +126,7 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
 .row .cell:nth-child(even):not([data-state="answered"], [data-state="given"]) { --rim: color-mix(in srgb, var(--cellbg) 82%, var(--acc)); }
 .row .cell:nth-child(even):not([data-state="answered"], [data-state="given"]) .cand { background: color-mix(in srgb, var(--box) 90%, var(--acc)); }
 /* A tile a clue lights keeps the same highlight on the tinted bands. */
-.row .cell:nth-child(even):not([data-state="answered"], [data-state="given"]) .cand[data-mark] { background: color-mix(in srgb, var(--mark) 24%, var(--cell)); }
+.row .cell:nth-child(even):not([data-state="answered"], [data-state="given"]) .cand[data-mark] { background: var(--mark-bg); }
 
 .answer { container-type: inline-size; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; font-size: 0.75rem; }
 .answer .emoji { font-size: clamp(1.2rem, 50cqi, 3.2rem); line-height: 1; }
@@ -140,12 +140,18 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
    can be told apart: corners on the one the others relate to, solid and double on the
    pair. Never dashed, which means a path or an undo, and never a drawn shape, which
    could be taken for a tile. */
-[data-mark="solid"] { --mark: var(--lit); --edge: 3px solid; }
-[data-mark="double"] { --mark: var(--mark-double); --edge: 6px double; }
-[data-mark="corners"] { --mark: var(--mark-corners); --edge: 6px solid; }
+[data-mark="solid"] { --mark: var(--lit); --mark-edge: 3px solid; }
+[data-mark="double"] { --mark: var(--mark-double); --mark-edge: 6px double; }
+/* The smallest tiles have no room for the full double line. */
+.board:is([data-n="8"], [data-n="9"]) [data-mark="double"] { --mark-edge: 5px double; }
+[data-mark="corners"] { --mark: var(--mark-corners); --mark-edge: 6px solid; }
+[data-mark] { --mark-bg: color-mix(in srgb, var(--mark) 24%, var(--cell)); }
 .answer[data-mark], .clue[data-lit="true"] .tile { position: relative; }
-.cand[data-mark], .clue[data-lit="true"] .tile { background: color-mix(in srgb, var(--mark) 24%, var(--cell)); }
-:is(.cand, .answer, .clue[data-lit="true"] .tile)[data-mark]::after { content: ""; position: absolute; inset: 0; pointer-events: none; border: var(--edge) var(--mark); }
+.cand[data-mark], .clue[data-lit="true"] .tile { background: var(--mark-bg); }
+:is(.cand, .answer, .clue[data-lit="true"] .tile)[data-mark]::after { content: ""; position: absolute; inset: var(--mark-inset, 0); pointer-events: none; border: var(--mark-edge) var(--mark); }
+/* The ring of a focused, open, failed or undone tile lies outside its mark, so neither hides the other. */
+.answer[data-mark] { --mark-inset: 2px; }
+.cand[data-mark]:is(:focus, :active, [data-open="true"], [data-failed="true"], [data-undone="true"]) { --mark-inset: 3px; }
 :is(.cand, .answer, .clue[data-lit="true"] .tile)[data-mark="corners"]::after { mask: conic-gradient(at 35% 35%, transparent 75%, #000 0) 0 0 / 74% 74%; }
 /* Out of play means crossed out and grey: hidden or ruled-out candidates get a diagonal strike.
    Only the picture and the strike fade, so the tile keeps the colour of its cell. */
@@ -171,7 +177,7 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
 .board-stage[data-trying="true"] { outline: 3px dashed var(--undone); outline-offset: 2px; border-radius: 8px; }
 .cell[data-trial="true"] { background-color: var(--tint-path); outline: 2px dashed var(--undone); outline-offset: -3px; }
 .cell[data-trial="true"]::after { content: "\270E" / ""; position: absolute; top: 3px; right: 5px; font-size: 0.78rem; line-height: 1; color: var(--undone); font-weight: 700; }
-.cell[data-trial="true"]:has(.answer[data-mark])::after { z-index: 2; top: 8px; right: 10px; }
+.cell:is([data-trial="true"], [data-state="given"]):has(.answer[data-mark])::after { z-index: 2; top: 9px; right: 11px; }
 /* Hidden on this path: as strong as a tile chosen on it, with the picture still
    readable. The selectors outweigh the tint of every other column. */
 .board .row .cell .cand[data-trial="true"]:not([data-lit="true"]) { background: color-mix(in srgb, var(--undone) 34%, var(--cell)); }
@@ -209,13 +215,12 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
 .pop-name::first-letter { text-transform: uppercase; }
 .pop-actions { display: flex; gap: 6px; }
 .popover button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; font: inherit; font-weight: 600; padding: 6px 14px; min-height: 2.5rem; background: var(--box); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; white-space: nowrap; }
-/* Each action repeats the sign it leaves behind: a tick, a strike, a lit tile. */
+/* Each action repeats the sign it leaves behind: a tick, a strike. */
 .popover [data-act]::before { flex: none; line-height: 1; }
 .popover [data-act="choose"]::before { content: "\2713" / ""; }
 .popover [data-act="close"]::before { content: "\2715" / ""; }
-.popover [data-act="hide"]::before, .popover [data-act="light"]::before { content: "" / ""; width: 0.95rem; height: 0.95rem; border: 1.5px solid currentColor; border-radius: 3px; }
+.popover [data-act="hide"]::before { content: "" / ""; width: 0.95rem; height: 0.95rem; border: 1.5px solid currentColor; border-radius: 3px; }
 .popover [data-act="hide"]::before { background: linear-gradient(to top right, transparent calc(50% - 1px), currentColor calc(50% - 1px), currentColor calc(50% + 1px), transparent calc(50% + 1px)); }
-.popover [data-act="light"]::before { background: var(--hi); border: 2px solid var(--lit); }
 .popover [data-act="choose"] { background: var(--acc); color: var(--bg); border-color: var(--acc); }
 /* Whether the order of a clue's tiles matters. The sign turns with the board. */
 .order { display: inline-flex; align-items: center; gap: 6px; padding: 1px 10px; background: var(--cell); color: var(--fg); border: 1px solid var(--line); border-radius: 999px; font-size: 0.8rem; font-weight: 600; }
@@ -273,7 +278,6 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
 .clue:not([data-cur]), .clue[data-hide] { display: none; }
 .dock-meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; padding: 2px max(8px, 50% - 28rem) 0; font-size: 0.8rem; }
 .dock-page { color: var(--muted); font-weight: 600; font-variant-numeric: tabular-nums; }
-.dock-clear-highlight { padding: 4px 10px; background: var(--hi); color: var(--fg); border: 2px solid var(--lit); font-weight: 600; cursor: pointer; }
 .dock-show-all { padding: 6px 14px; background: var(--acc); color: var(--bg); border: 1px solid var(--acc); font-weight: 600; cursor: pointer; align-self: center; }
 .dock-note { margin: 0; padding: 10px 12px 0; font-weight: 600; }
 .dock-note:empty { display: none; }
@@ -437,7 +441,6 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
   /* The page number sits under the arrow, and the highlight button floats over
      the board, so neither takes a line of its own. */
   .dock-page { grid-area: 2 / 3; align-self: end; justify-self: center; max-width: 100%; overflow: hidden; padding-bottom: 6px; font-size: 0.68rem; letter-spacing: -0.02em; white-space: nowrap; pointer-events: none; }
-  .clue-dock .dock-clear-highlight { position: absolute; right: 8px; bottom: calc(100% + 8px); padding: 4px 14px; box-shadow: var(--float); }
   /* Empty-state notice and Show all button sit in separate full-width rows so long translations never overlap the button. */
   .dock-note { grid-area: 2 / 1 / 3 / -1; padding: 8px 12px 4px; font-size: 0.9rem; line-height: 1.35; text-align: center; }
   .clue-dock:has(.dock-note:not(:empty)) .clue-panel { grid-area: 3 / 1 / 4 / -1; height: auto; padding: 4px 12px 10px; align-content: center; }
@@ -521,7 +524,6 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
   .dock-turn { grid-row: 3; }
   .dock-meta { grid-column: 2; grid-row: 3; flex-wrap: nowrap; padding: 0; }
   .dock-page { white-space: nowrap; }
-  .clue-dock .dock-clear-highlight { padding: 2px 6px; font-size: 0.72rem; line-height: 1.1; }
   .dock-note { grid-column: 1 / -1; grid-row: 4; }
   .dock-bar { grid-column: 1 / -1; grid-row: 5; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 8px 10px 10px; border-top: 1px solid var(--edge); }
   .dock-bar .dock-undo { grid-column: 1 / -2; }
@@ -591,6 +593,8 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
 .cand, .clue, .popover button { transition: box-shadow 0.18s ease-out; }
 /* The tile being acted on. The ring is drawn inside it, so nothing clips it. */
 .cand:not([data-status="ruled-out"]):active, .cand[data-open="true"] { box-shadow: inset 0 0 0 3px var(--acc), inset 0 0 12px 4px rgb(var(--glow) / 0.5), inset 0 0 0 99px rgb(var(--glow) / 0.16); }
+/* No glow on a tile a clue lights: it would wash out the tile and its mark. */
+.cand[data-mark]:is(:active, [data-open="true"]) { box-shadow: inset 0 0 0 3px var(--acc); }
 .clue:active:not(:has(.popover)) { border-color: var(--acc); box-shadow: 0 0 0 1px var(--acc), 0 0 14px 2px rgb(var(--glow) / 0.6); }
 
 /* The row and the column of the cell pointed at are lanes: a faint wash between
@@ -624,6 +628,7 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
 @media (hover: hover) {
   .cell:not([data-glow="0"])::before { opacity: 1; }
   .cand:not([data-status="ruled-out"], [data-open="true"]):hover { box-shadow: inset 0 0 0 2px var(--acc), inset 0 0 12px 4px rgb(var(--glow) / 0.5), inset 0 0 0 99px rgb(var(--glow) / 0.16); }
+  .cand[data-mark]:not([data-status="ruled-out"], [data-open="true"]):hover { --mark-inset: 3px; box-shadow: inset 0 0 0 3px var(--acc); }
   /* A lit clue keeps its own ring; the pointer's goes beside it. */
   .clue:not(:has(.popover)):hover { border-color: var(--acc); box-shadow: 0 0 0 1px var(--acc), 0 0 14px 2px rgb(var(--glow) / 0.6); }
   .clue[data-lit="true"]:not(:has(.popover)):hover { border-color: var(--lit); box-shadow: 0 0 0 2px var(--lit), 0 0 0 4px var(--acc), 0 0 14px 4px rgb(var(--glow) / 0.6); }

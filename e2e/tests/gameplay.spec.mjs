@@ -874,7 +874,7 @@ test('a clue crossed out on a path stays in the list until the path is kept', as
   assert.equal(await used.isVisible(), true);
   // Screen-reader text distinguishes a trial cross-out from a committed one,
   // and no "0" board-change badge is shown for clue-only edits.
-  assert.match(await used.locator('.visually-hidden').textContent(), /while trying/);
+  assert.match(await used.locator('.visually-hidden:not([hidden])').textContent(), /while trying/);
   assert.equal(await page.locator('#trial-start .trial-badge').count(), 0);
   // Uncrossing the clue returns to zero net changes, so one press exits Try mode.
   await used.locator('.clue-btn').click();
