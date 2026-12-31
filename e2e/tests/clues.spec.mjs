@@ -184,10 +184,10 @@ test('a highlighted Either or Between clue puts corners on the tile the others r
 
 test('the tiles of a left-of clue point to their own sides, on the clue and on the board', async ({ page }) => {
   const pointed = (selector) => page.locator(selector).evaluateAll((els) => els.map((el) => {
-    // The point is the one corner of the sign halfway along a side.
-    const sign = getComputedStyle(el, '::before').clipPath;
-    const tip = sign.match(/polygon\((.*)\)/)[1].split(', ').find((p) => p.split(' ').includes('50%'));
-    return { '0px 50%': 'left', '100% 50%': 'right', '50% 0px': 'up', '50% 100%': 'down' }[tip] ?? `${tip} of ${sign}`;
+    // The border's outline comes first, and its point is the corner halfway along a side.
+    const ring = getComputedStyle(el, '::after').clipPath;
+    const tip = ring.match(/polygon\((.*)\)/)?.[1].split(', ').find((p) => p.split(' ').includes('50%'));
+    return { '0px 50%': 'left', '100% 50%': 'right', '50% 0px': 'up', '50% 100%': 'down' }[tip] ?? `${tip} of ${ring}`;
   }));
   await page.setViewportSize({ width: 1280, height: 800 });
   // Quiet, so that any tile can be placed.
@@ -215,6 +215,7 @@ test('the tiles of a left-of clue point to their own sides, on the clue and on t
   const cell = `#cell-${(await cand.getAttribute('id')).split('-').slice(1, 3).join('-')}`;
   await choose(page, cand);
   await page.locator(`${cell} .answer[data-mark=after]`).waitFor();
+  assert.deepEqual(await pointed(`${cell} .answer`), ['down']);
   assert.match(await page.locator(cell).getAttribute('aria-label'), /The lower tile of the highlighted clue\.$/);
   // A tile that an undo brought back wears the undo sign as well as its point.
   const back = page.locator('.cand[data-mark=before]').first();
@@ -224,9 +225,8 @@ test('the tiles of a left-of clue point to their own sides, on the clue and on t
   await page.locator(`#${id}[data-undone=true]`).waitFor();
   if ((await clue.getAttribute('data-lit')) !== 'true') await highlightClue(page, clue);
   await page.locator(`#${id}[data-undone=true][data-mark=before]`).waitFor();
-  const drawn = await page.locator(`#${id}`).evaluate((el) => [getComputedStyle(el, '::before').content, getComputedStyle(el, '::after').clipPath]);
-  assert.match(drawn[0], /\u21b6/);
-  assert.match(drawn[1], /^polygon/);
+  assert.match(await page.locator(`#${id}`).evaluate((el) => getComputedStyle(el, '::before').content), /\u21b6/);
+  assert.deepEqual(await pointed(`#${id}`), ['up']);
 });
 
 test('highlighting a clue lights open candidates only, never hidden or ruled-out ones', async ({ page }) => {

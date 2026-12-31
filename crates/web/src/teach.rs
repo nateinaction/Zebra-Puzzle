@@ -430,6 +430,7 @@ mod tests {
 
     #[test]
     fn every_topic_has_its_messages_in_every_language() {
+        use crate::clues::Mark;
         use zebra_core::language::Language;
         use zebra_text::Text;
         for language in Language::ALL {
@@ -460,15 +461,29 @@ mod tests {
                 "teach-directional-title",
                 "teach-directional-text",
                 "teach-vertical-text",
-                "candidate-before-in-clue",
-                "candidate-after-in-clue",
-                "cell-before-in-clue",
-                "cell-after-in-clue",
             ] {
                 assert!(
                     text.has_message(&format!("{id}-turned")),
                     "{language:?} {id}"
                 );
+            }
+            // The policy test sees only ids written out in a call, not those a mark returns.
+            for mark in [
+                Mark::Solid,
+                Mark::Double,
+                Mark::Corners,
+                Mark::Before,
+                Mark::After,
+            ] {
+                let sided = matches!(mark, Mark::Before | Mark::After);
+                for id in [mark.candidate_message(), mark.cell_message()] {
+                    assert!(text.has_message(id), "{language:?} {id}");
+                    assert_eq!(
+                        text.has_message(&format!("{id}-turned")),
+                        sided,
+                        "{language:?} {id}"
+                    );
+                }
             }
             for id in [
                 "help-label",

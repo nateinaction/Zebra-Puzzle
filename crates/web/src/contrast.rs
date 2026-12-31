@@ -291,6 +291,19 @@ fn check_marks(name: &str, theme: &BTreeMap<String, Rgb>) {
         let text = ratio(get(theme, "fg"), surface);
         assert!(text >= 4.5, "{name}: text on a {mark} tile is {text:.2}:1");
     }
+    // A pointed border leaves the tile's corners bare, so it meets what is behind them:
+    // an open cell on either band, the clue's card, and a cell answered on a path.
+    for mark in ["lit", "mark-double"] {
+        for (behind, surface) in [
+            ("box", get(theme, "box")),
+            ("band-cand", band_cand(theme)),
+            ("tint-directional", get(theme, "tint-directional")),
+            ("tint-path", get(theme, "tint-path")),
+        ] {
+            let r = ratio(get(theme, mark), surface);
+            assert!(r >= 3.0, "{name}: {mark} against {behind} is {r:.2}:1");
+        }
+    }
 }
 
 fn check_shapes(name: &str, theme: &BTreeMap<String, Rgb>) {

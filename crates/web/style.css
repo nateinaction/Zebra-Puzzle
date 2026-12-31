@@ -124,9 +124,7 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
 /* Bands: cells of one category alternate between a plain and a tinted background.
    The first child of a row is its hidden header, so the first cell is even. */
 .row .cell:nth-child(even):not([data-state="answered"], [data-state="given"]) { --rim: color-mix(in srgb, var(--cellbg) 82%, var(--acc)); }
-.row .cell:nth-child(even):not([data-state="answered"], [data-state="given"]) .cand { background: color-mix(in srgb, var(--box) 90%, var(--acc)); }
-/* A tile a clue lights keeps the same highlight on the tinted bands. */
-.row .cell:nth-child(even):not([data-state="answered"], [data-state="given"]) .cand[data-mark] { background: var(--mark-bg); }
+.row .cell:nth-child(even):not([data-state="answered"], [data-state="given"]) .cand { --cand-bg: color-mix(in srgb, var(--box) 90%, var(--acc)); }
 
 .answer { container-type: inline-size; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; font-size: 0.75rem; }
 .answer .emoji { font-size: clamp(1.2rem, 50cqi, 3.2rem); line-height: 1; }
@@ -134,7 +132,7 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
 /* Candidate columns inherit `--bcols` from `.board-stage`. */
 .candidates { display: grid; grid-template-columns: repeat(var(--bcols, 3), 1fr); grid-auto-rows: 1fr; gap: 1.5px; width: 100%; height: 100%; border-radius: 4px; overflow: hidden; }
 
-.cand { position: relative; container-type: inline-size; font: inherit; width: 100%; height: auto; min-width: 0; min-height: 0; aspect-ratio: 1; display: flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: 0; background: var(--box); color: var(--fg); cursor: pointer; }
+.cand { --cand-bg: var(--box); position: relative; container-type: inline-size; font: inherit; width: 100%; height: auto; min-width: 0; min-height: 0; aspect-ratio: 1; display: flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: 0; background: var(--cand-bg); color: var(--fg); cursor: pointer; }
 .cand .emoji { font-size: clamp(0.75rem, 56cqi, 2.2rem); line-height: 1; }
 /* A highlighted clue borders each of its tiles, on the clue and on the board, so they
    can be told apart: corners on the one the others relate to, solid and double on the
@@ -156,7 +154,11 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
 /* The tiles of a left-of clue say their own side by the border itself, which comes to a
    point there: left and right, or up and down on a turned board. The border is a shape cut
    out of the mark's colour, `--t` being the width of one line of it; only the inside of
-   the sign is tinted. The picture steps back from the point. */
+   the sign is tinted. The picture steps back from the point.
+   The point is 22% of the tile deep, so on a square tile its slopes run 22 across for every
+   50 along. An inner line `n` widths in keeps its distance from them by meeting the flat
+   sides (sqrt(22² + 50²) - 22) / 50 = 0.65n short of the bend, and the tip
+   sqrt(22² + 50²) / 50 = 1.09n short of the edge. The factors below are those, times n. */
 [data-mark="before"] { --mark: var(--lit); --t: 3px; }
 [data-mark="after"] { --mark: var(--mark-double); --t: 2px; }
 .board:is([data-n="8"], [data-n="9"]) [data-mark="after"] { --t: 1.67px; }
@@ -168,8 +170,7 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
   [data-mark="before"] { --x: 0; --y: 1; --sign: polygon(0 100%, 0 22%, 50% 0, 100% 22%, 100% 100%); --ring: polygon(evenodd, 0 100%, 0 22%, 50% 0, 100% 22%, 100% 100%, 0 100%, var(--t) calc(100% - var(--t)), var(--t) calc(22% + 0.65 * var(--t)), 50% calc(1.09 * var(--t)), calc(100% - var(--t)) calc(22% + 0.65 * var(--t)), calc(100% - var(--t)) calc(100% - var(--t)), var(--t) calc(100% - var(--t))); }
   [data-mark="after"] { --x: 0; --y: -1; --sign: polygon(0 0, 0 78%, 50% 100%, 100% 78%, 100% 0); --ring: polygon(evenodd, 0 0, 0 78%, 50% 100%, 100% 78%, 100% 0, 0 0, var(--t) var(--t), var(--t) calc(78% - 0.65 * var(--t)), 50% calc(100% - 1.09 * var(--t)), calc(100% - var(--t)) calc(78% - 0.65 * var(--t)), calc(100% - var(--t)) var(--t), var(--t) var(--t), calc(2 * var(--t)) calc(2 * var(--t)), calc(2 * var(--t)) calc(78% - 1.31 * var(--t)), 50% calc(100% - 2.19 * var(--t)), calc(100% - 2 * var(--t)) calc(78% - 1.31 * var(--t)), calc(100% - 2 * var(--t)) calc(2 * var(--t)), calc(2 * var(--t)) calc(2 * var(--t)), calc(3 * var(--t)) calc(3 * var(--t)), calc(3 * var(--t)) calc(78% - 1.96 * var(--t)), 50% calc(100% - 3.28 * var(--t)), calc(100% - 3 * var(--t)) calc(78% - 1.96 * var(--t)), calc(100% - 3 * var(--t)) calc(3 * var(--t)), calc(3 * var(--t)) calc(3 * var(--t))); }
 }
-:is(.cand, .answer, .clue[data-lit="true"] .tile):is([data-mark="before"], [data-mark="after"]) { --mark-bg: var(--box); isolation: isolate; }
-.row .cell:nth-child(even) .cand:is([data-mark="before"], [data-mark="after"]) { --mark-bg: color-mix(in srgb, var(--box) 90%, var(--acc)); }
+:is(.cand, .answer, .clue[data-lit="true"] .tile):is([data-mark="before"], [data-mark="after"]) { --mark-bg: var(--cand-bg); isolation: isolate; }
 .clue[data-lit="true"] .tile:is([data-mark="before"], [data-mark="after"]) { --mark-bg: none; }
 :is(.cand, .answer, .clue[data-lit="true"] .tile):is([data-mark="before"], [data-mark="after"])::after { border: 0; background: var(--mark); clip-path: var(--ring); }
 :is(.cand:not([data-undone="true"]), .clue[data-lit="true"] .tile):is([data-mark="before"], [data-mark="after"])::before { content: ""; position: absolute; z-index: -1; inset: var(--mark-inset, 0); pointer-events: none; background: var(--mark-fill); clip-path: var(--sign); }
@@ -207,6 +208,13 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
 .cell[data-trial="true"] { background-color: var(--tint-path); outline: 2px dashed var(--undone); outline-offset: -3px; }
 .cell[data-trial="true"]::after { content: "\270E" / ""; position: absolute; top: 3px; right: 5px; font-size: 0.78rem; line-height: 1; color: var(--undone); font-weight: 700; }
 .cell:is([data-trial="true"], [data-state="given"]):has(.answer[data-mark])::after { z-index: 2; top: 9px; right: 11px; }
+/* A point to the right or up slopes across that corner, so the sign moves to a square one. */
+@media (orientation: landscape) {
+  .cell:is([data-trial="true"], [data-state="given"]):has(.answer[data-mark="after"])::after { right: auto; left: 11px; }
+}
+@media (orientation: portrait) {
+  .cell:is([data-trial="true"], [data-state="given"]):has(.answer[data-mark="before"])::after { top: auto; bottom: 9px; }
+}
 /* Hidden on this path: as strong as a tile chosen on it, with the picture still
    readable. The selectors outweigh the tint of every other column. */
 .board .row .cell .cand[data-trial="true"]:not([data-lit="true"]) { background: color-mix(in srgb, var(--undone) 34%, var(--cell)); }
