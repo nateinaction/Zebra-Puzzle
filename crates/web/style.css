@@ -358,8 +358,8 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
 .gone .tile > * { opacity: 0.8; filter: grayscale(1); }
 .gone::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to top right, transparent calc(50% - 0.75px), var(--fg) calc(50% - 0.75px), var(--fg) calc(50% + 0.75px), transparent calc(50% + 0.75px)); }
 .clue[data-branch-trial="true"] .picture { outline: 2px dashed var(--undone); outline-offset: 1px; }
-.pop-branches { display: flex; gap: 6px; padding: 8px; border-top: 1px solid var(--edge); }
-.clue-panel .popover .branch-cross { flex: 1 1 0; padding: 4px 8px; }
+.pop-branches { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px; border-top: 1px solid var(--edge); }
+.clue-panel .popover .branch-cross { flex: 1 0 auto; padding: 4px 8px; }
 .branch-art { display: inline-flex; font-size: 1.5rem; line-height: 1; }
 .branch-art .shape { width: 1.5rem; height: 1.5rem; }
 .clue .words { font-size: 0.9rem; padding: 2px 4px; max-width: 18rem; }
