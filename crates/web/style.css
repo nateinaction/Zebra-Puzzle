@@ -145,7 +145,7 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
 /* The smallest tiles have no room for the full double line. */
 .board:is([data-n="8"], [data-n="9"]) [data-mark="double"] { --mark-edge: 5px double; }
 [data-mark="corners"] { --mark: var(--mark-corners); --mark-edge: 6px solid; }
-[data-mark] { --mark-bg: color-mix(in srgb, var(--mark) 24%, var(--cell)); }
+[data-mark] { --mark-fill: color-mix(in srgb, var(--mark) 24%, var(--cell)); --mark-bg: var(--mark-fill); }
 .answer[data-mark], .clue[data-lit="true"] .tile { position: relative; }
 .cand[data-mark], .clue[data-lit="true"] .tile { background: var(--mark-bg); }
 :is(.cand, .answer, .clue[data-lit="true"] .tile)[data-mark]::after { content: ""; position: absolute; inset: var(--mark-inset, 0); pointer-events: none; border: var(--mark-edge) var(--mark); }
@@ -153,6 +153,35 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
 .answer[data-mark] { --mark-inset: 2px; }
 .cand[data-mark]:is(:focus, :active, [data-open="true"], [data-failed="true"], [data-undone="true"]) { --mark-inset: 3px; }
 :is(.cand, .answer, .clue[data-lit="true"] .tile)[data-mark="corners"]::after { mask: conic-gradient(at 35% 35%, transparent 75%, #000 0) 0 0 / 74% 74%; }
+/* The tiles of a left-of clue say their own side by the border itself, which comes to a
+   point there: left and right, or up and down on a turned board. The border is a shape cut
+   out of the mark's colour, `--t` being the width of one line of it; only the inside of
+   the sign is tinted. The picture steps back from the point. */
+[data-mark="before"] { --mark: var(--lit); --t: 3px; }
+[data-mark="after"] { --mark: var(--mark-double); --t: 2px; }
+.board:is([data-n="8"], [data-n="9"]) [data-mark="after"] { --t: 1.67px; }
+@media (orientation: landscape) {
+  [data-mark="before"] { --x: 1; --y: 0; --sign: polygon(100% 0, 22% 0, 0 50%, 22% 100%, 100% 100%); --ring: polygon(evenodd, 100% 0, 22% 0, 0 50%, 22% 100%, 100% 100%, 100% 0, calc(100% - var(--t)) var(--t), calc(22% + 0.65 * var(--t)) var(--t), calc(1.09 * var(--t)) 50%, calc(22% + 0.65 * var(--t)) calc(100% - var(--t)), calc(100% - var(--t)) calc(100% - var(--t)), calc(100% - var(--t)) var(--t)); }
+  [data-mark="after"] { --x: -1; --y: 0; --sign: polygon(0 0, 78% 0, 100% 50%, 78% 100%, 0 100%); --ring: polygon(evenodd, 0 0, 78% 0, 100% 50%, 78% 100%, 0 100%, 0 0, var(--t) var(--t), calc(78% - 0.65 * var(--t)) var(--t), calc(100% - 1.09 * var(--t)) 50%, calc(78% - 0.65 * var(--t)) calc(100% - var(--t)), var(--t) calc(100% - var(--t)), var(--t) var(--t), calc(2 * var(--t)) calc(2 * var(--t)), calc(78% - 1.31 * var(--t)) calc(2 * var(--t)), calc(100% - 2.19 * var(--t)) 50%, calc(78% - 1.31 * var(--t)) calc(100% - 2 * var(--t)), calc(2 * var(--t)) calc(100% - 2 * var(--t)), calc(2 * var(--t)) calc(2 * var(--t)), calc(3 * var(--t)) calc(3 * var(--t)), calc(78% - 1.96 * var(--t)) calc(3 * var(--t)), calc(100% - 3.28 * var(--t)) 50%, calc(78% - 1.96 * var(--t)) calc(100% - 3 * var(--t)), calc(3 * var(--t)) calc(100% - 3 * var(--t)), calc(3 * var(--t)) calc(3 * var(--t))); }
+}
+@media (orientation: portrait) {
+  [data-mark="before"] { --x: 0; --y: 1; --sign: polygon(0 100%, 0 22%, 50% 0, 100% 22%, 100% 100%); --ring: polygon(evenodd, 0 100%, 0 22%, 50% 0, 100% 22%, 100% 100%, 0 100%, var(--t) calc(100% - var(--t)), var(--t) calc(22% + 0.65 * var(--t)), 50% calc(1.09 * var(--t)), calc(100% - var(--t)) calc(22% + 0.65 * var(--t)), calc(100% - var(--t)) calc(100% - var(--t)), var(--t) calc(100% - var(--t))); }
+  [data-mark="after"] { --x: 0; --y: -1; --sign: polygon(0 0, 0 78%, 50% 100%, 100% 78%, 100% 0); --ring: polygon(evenodd, 0 0, 0 78%, 50% 100%, 100% 78%, 100% 0, 0 0, var(--t) var(--t), var(--t) calc(78% - 0.65 * var(--t)), 50% calc(100% - 1.09 * var(--t)), calc(100% - var(--t)) calc(78% - 0.65 * var(--t)), calc(100% - var(--t)) var(--t), var(--t) var(--t), calc(2 * var(--t)) calc(2 * var(--t)), calc(2 * var(--t)) calc(78% - 1.31 * var(--t)), 50% calc(100% - 2.19 * var(--t)), calc(100% - 2 * var(--t)) calc(78% - 1.31 * var(--t)), calc(100% - 2 * var(--t)) calc(2 * var(--t)), calc(2 * var(--t)) calc(2 * var(--t)), calc(3 * var(--t)) calc(3 * var(--t)), calc(3 * var(--t)) calc(78% - 1.96 * var(--t)), 50% calc(100% - 3.28 * var(--t)), calc(100% - 3 * var(--t)) calc(78% - 1.96 * var(--t)), calc(100% - 3 * var(--t)) calc(3 * var(--t)), calc(3 * var(--t)) calc(3 * var(--t))); }
+}
+:is(.cand, .answer, .clue[data-lit="true"] .tile):is([data-mark="before"], [data-mark="after"]) { --mark-bg: var(--box); isolation: isolate; }
+.row .cell:nth-child(even) .cand:is([data-mark="before"], [data-mark="after"]) { --mark-bg: color-mix(in srgb, var(--box) 90%, var(--acc)); }
+.clue[data-lit="true"] .tile:is([data-mark="before"], [data-mark="after"]) { --mark-bg: none; }
+:is(.cand, .answer, .clue[data-lit="true"] .tile):is([data-mark="before"], [data-mark="after"])::after { border: 0; background: var(--mark); clip-path: var(--ring); }
+:is(.cand:not([data-undone="true"]), .clue[data-lit="true"] .tile):is([data-mark="before"], [data-mark="after"])::before { content: ""; position: absolute; z-index: -1; inset: var(--mark-inset, 0); pointer-events: none; background: var(--mark-fill); clip-path: var(--sign); }
+/* An undone tile spends its ::before on the undo sign, so the whole tile is tinted. */
+.board .row .cell .cand:is([data-mark="before"], [data-mark="after"])[data-undone="true"] { --mark-bg: var(--mark-fill); }
+.cand:is([data-mark="before"], [data-mark="after"]) > * { translate: calc(var(--x) * 5cqi) calc(var(--y) * 5cqi); }
+.answer:is([data-mark="before"], [data-mark="after"]) > * { translate: calc(var(--x) * 5cqi) calc(var(--y) * 5cqi); scale: 0.8; }
+.clue[data-lit="true"] .tile:is([data-mark="before"], [data-mark="after"]) > * { translate: calc(var(--x) * 5%) calc(var(--y) * 5%); scale: 0.88; }
+/* Forced colours paint every background as the page, which would erase a border drawn as one. */
+@media (forced-colors: active) {
+  :is(.cand, .answer, .clue[data-lit="true"] .tile):is([data-mark="before"], [data-mark="after"])::after { forced-color-adjust: none; background: CanvasText; }
+}
 /* Out of play means crossed out and grey: hidden or ruled-out candidates get a diagonal strike.
    Only the picture and the strike fade, so the tile keeps the colour of its cell. */
 .cand:is([data-status="hidden"], [data-status="ruled-out"]) > * { opacity: 0.25; filter: grayscale(1); }

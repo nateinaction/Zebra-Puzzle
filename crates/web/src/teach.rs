@@ -460,6 +460,10 @@ mod tests {
                 "teach-directional-title",
                 "teach-directional-text",
                 "teach-vertical-text",
+                "candidate-before-in-clue",
+                "candidate-after-in-clue",
+                "cell-before-in-clue",
+                "cell-after-in-clue",
             ] {
                 assert!(
                     text.has_message(&format!("{id}-turned")),

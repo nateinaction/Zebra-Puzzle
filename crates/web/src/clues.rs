@@ -135,6 +135,12 @@ pub enum Mark {
     /// The tile the other two relate to: the one an Either clue places, or the
     /// middle of a Between clue.
     Corners,
+    /// The left tile of a Directional clue, the upper one on a turned board:
+    /// solid, with a point on that side.
+    Before,
+    /// The right tile of a Directional clue, the lower one on a turned board:
+    /// double, with a point on that side.
+    After,
 }
 
 impl Mark {
@@ -142,9 +148,14 @@ impl Mark {
     #[must_use]
     pub fn of(clue: &Clue, tile: Tile) -> Option<Self> {
         let (centre, first, second) = match *clue {
-            Clue::Near(a, b) | Clue::Vertical(a, b) | Clue::Directional { left: a, right: b } => {
-                (None, a, Some(b))
+            Clue::Directional { left, right } => {
+                return if tile == left {
+                    Some(Self::Before)
+                } else {
+                    (tile == right).then_some(Self::After)
+                };
             }
+            Clue::Near(a, b) | Clue::Vertical(a, b) => (None, a, Some(b)),
             Clue::Either {
                 tile,
                 first,
@@ -181,6 +192,28 @@ impl Mark {
             Self::Solid => "solid",
             Self::Double => "double",
             Self::Corners => "corners",
+            Self::Before => "before",
+            Self::After => "after",
+        }
+    }
+
+    /// The message that names an open candidate wearing this mark.
+    #[must_use]
+    pub const fn candidate_message(self) -> &'static str {
+        match self {
+            Self::Solid | Self::Double | Self::Corners => "candidate-in-clue",
+            Self::Before => "candidate-before-in-clue",
+            Self::After => "candidate-after-in-clue",
+        }
+    }
+
+    /// The message that names a cell whose answer wears this mark.
+    #[must_use]
+    pub const fn cell_message(self) -> &'static str {
+        match self {
+            Self::Solid | Self::Double | Self::Corners => "cell-in-clue",
+            Self::Before => "cell-before-in-clue",
+            Self::After => "cell-after-in-clue",
         }
     }
 }
@@ -882,14 +915,29 @@ mod tests {
     #[test]
     fn a_pair_of_tiles_is_marked_solid_then_double() {
         let (a, b) = (t(0, 0), t(1, 2));
-        for clue in [
-            Clue::Near(a, b),
-            Clue::Directional { left: a, right: b },
-            Clue::Vertical(a, b),
-        ] {
+        for clue in [Clue::Near(a, b), Clue::Vertical(a, b)] {
             assert_eq!(Mark::of(&clue, a), Some(Mark::Solid));
             assert_eq!(Mark::of(&clue, b), Some(Mark::Double));
             assert_eq!(Mark::of(&clue, t(0, 2)), None);
+        }
+    }
+
+    #[test]
+    fn a_directional_clue_marks_which_tile_comes_first() {
+        let (left, right) = (t(1, 2), t(0, 0));
+        let clue = Clue::Directional { left, right };
+        assert_eq!(Mark::of(&clue, left), Some(Mark::Before));
+        assert_eq!(Mark::of(&clue, right), Some(Mark::After));
+        assert_eq!(Mark::of(&clue, t(0, 2)), None);
+        // Only these two say a side, so only they have wording of their own.
+        assert_ne!(
+            Mark::Before.candidate_message(),
+            Mark::After.candidate_message()
+        );
+        assert_ne!(Mark::Before.cell_message(), Mark::After.cell_message());
+        for plain in [Mark::Solid, Mark::Double, Mark::Corners] {
+            assert_eq!(plain.candidate_message(), "candidate-in-clue");
+            assert_eq!(plain.cell_message(), "cell-in-clue");
         }
     }
 
