@@ -326,7 +326,7 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
 .clue-panel .popover { position: absolute; left: 0; right: auto; top: auto; bottom: calc(100% + 6px); z-index: 70; flex-direction: column; align-items: stretch; width: max-content; max-width: min(21rem, calc(100vw - 16px)); padding: 0; overflow: hidden; touch-action: none; }
 .clue-panel .pop-head { flex-direction: column; align-items: flex-start; gap: 4px; padding: 10px 12px; background: var(--tint); }
 .pop-kind { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-weight: 700; }
-.clue-panel .pop-actions { padding: 0 8px 8px; }
+.clue-panel .pop-actions { flex-wrap: wrap; padding: 0 8px 8px; }
 .clue-panel .popover button { flex: 1 0 auto; min-height: 2.75rem; border-radius: 8px; touch-action: none; }
 .clue-panel .popover .explain { flex: 0 0 auto; min-width: 2.75rem; color: var(--acc); font-weight: 700; }
 

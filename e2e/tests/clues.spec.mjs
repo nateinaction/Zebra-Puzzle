@@ -35,6 +35,32 @@ test('clues are grouped, drawn and unnumbered, and the view is a setting', async
   assert.equal(await page.locator('#clue-view-pictures').getAttribute('aria-pressed'), 'false');
 });
 
+// The buttons of the open clue popup that stick out of it, or cut off their own text.
+const cutOff = (page) => page.locator('.clue .popover').evaluate((popup) => {
+  const { left, right } = popup.getBoundingClientRect();
+  return [...popup.querySelectorAll('button')]
+    .filter((b) => {
+      const at = b.getBoundingClientRect();
+      return b.scrollWidth > b.clientWidth + 1 || at.left < left || at.right > right;
+    })
+    .map((b) => b.textContent);
+});
+
+for (const locale of ['en', 'es', 'fr', 'de', 'pt', 'ru']) {
+  test(`every button of a clue popup fits in ${locale}`, async ({ browser, baseURL }) => {
+    for (const viewport of [{ width: 360, height: 740 }, { width: 1280, height: 800 }]) {
+      const context = await browser.newContext({ baseURL, locale, viewport });
+      const page = await context.newPage();
+      await page.goto(`/?${allKinds}`);
+      await page.waitForSelector('.clue');
+      await page.locator('.clue-btn:visible').first().click();
+      await page.locator('.clue .popover').waitFor();
+      assert.deepEqual(await cutOff(page), [], `${viewport.width} wide`);
+      await context.close();
+    }
+  });
+}
+
 test('a clue opens a popup to cross it out or light its tiles, by keyboard too', async ({ page }) => {
   await page.goto(`/?${settings}&failure=warning`);
   await page.waitForSelector('.clue');
