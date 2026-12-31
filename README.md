@@ -33,6 +33,13 @@ The game is built around a set of architecture decision records in
   `Action` / `View` boundary, with closed data-only tile art and a Leptos
   WebAssembly front end over real DOM.
 
+## Browser Support
+
+The web front end needs Chrome or Edge 123+, Firefox 120+, or Safari 17.5+
+(iOS and iPadOS 17.5+). Every theme color in `crates/web/style.css` uses CSS
+`light-dark()`, with no fallback: older browsers lose the colors, which makes
+colored shapes impossible to tell apart.
+
 ## Workspace Layout
 
 | Path | Role |

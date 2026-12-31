@@ -13,7 +13,7 @@ use crate::sound::{self, Cue};
 use crate::stats_settings::StatsSettings;
 use crate::storage::{commit, Notice};
 use crate::tile_picker::TilePicker;
-use crate::toolbar::{theme_attr, Screen};
+use crate::toolbar::Screen;
 use crate::ui::{bool_attr, boxed_ev, boxed_fn, say_text, PageHeader};
 
 fn update(
@@ -54,14 +54,10 @@ pub fn SettingsScreen(
         });
     };
     let choose_theme = move |ev| {
-        let theme = match event_target_value(&ev).as_str() {
-            "light" => Theme::Light,
-            "dark" => Theme::Dark,
-            _ => Theme::System,
-        };
+        let theme = Theme::from_token(&event_target_value(&ev)).unwrap_or(Theme::System);
         update(data, notice, |d| d.settings.theme = theme);
     };
-    let current_theme = move || theme_attr(data.with(|d| d.settings.theme)).unwrap_or("system");
+    let current_theme = move || data.with(|d| d.settings.theme.token());
     let toggle_sound = move |ev| {
         let on = event_target_checked(&ev);
         update(data, notice, |d| d.settings.sound_on = on);
@@ -115,14 +111,17 @@ pub fn SettingsScreen(
             }
         })
         .collect_view();
-    let theme_options = [
-        ("system", "theme-system"),
-        ("light", "theme-light"),
-        ("dark", "theme-dark"),
-    ]
-    .into_iter()
-    .map(|(value, msg)| view! { <option value=value>{say_text(i18n, msg)}</option> })
-    .collect_view();
+    let theme_options = Theme::ALL
+        .into_iter()
+        .map(|theme| {
+            let msg = match theme {
+                Theme::System => "theme-system",
+                Theme::Light => "theme-light",
+                Theme::Dark => "theme-dark",
+            };
+            view! { <option value=theme.token()>{say_text(i18n, msg)}</option> }
+        })
+        .collect_view();
     let clue_view_buttons = [
         (
             "clue-view-pictures",

@@ -628,7 +628,6 @@ const SHAPES: [(Shape, Specs); 9] = [
 /// How a color is said in each language.
 struct Hue {
     color: Color,
-    family: &'static str,
     english: &'static str,
     /// Spanish masculine and feminine.
     spanish: (&'static str, &'static str),
@@ -643,13 +642,13 @@ struct Hue {
 }
 
 #[rustfmt::skip]
-const HUES: [Hue; 6] = [
-    Hue { color: Color::Red, family: "red", english: "red", spanish: ("rojo", "roja"), french: ("rouge", "rouge"), german: "rot", portuguese: ("vermelho", "vermelha"), russian: ("красн", false) },
-    Hue { color: Color::Blue, family: "blue", english: "blue", spanish: ("azul", "azul"), french: ("bleu", "bleue"), german: "blau", portuguese: ("azul", "azul"), russian: ("син", true) },
-    Hue { color: Color::Green, family: "green", english: "green", spanish: ("verde", "verde"), french: ("vert", "verte"), german: "grün", portuguese: ("verde", "verde"), russian: ("зелён", false) },
-    Hue { color: Color::Orange, family: "orange", english: "orange", spanish: ("naranja", "naranja"), french: ("orange", "orange"), german: "orangefarben", portuguese: ("laranja", "laranja"), russian: ("оранжев", false) },
-    Hue { color: Color::Purple, family: "purple", english: "purple", spanish: ("morado", "morada"), french: ("violet", "violette"), german: "violett", portuguese: ("roxo", "roxa"), russian: ("фиолетов", false) },
-    Hue { color: Color::Yellow, family: "yellow", english: "yellow", spanish: ("amarillo", "amarilla"), french: ("jaune", "jaune"), german: "gelb", portuguese: ("amarelo", "amarela"), russian: ("жёлт", false) },
+const HUES: [Hue; Color::ALL.len()] = [
+    Hue { color: Color::Red, english: "red", spanish: ("rojo", "roja"), french: ("rouge", "rouge"), german: "rot", portuguese: ("vermelho", "vermelha"), russian: ("красн", false) },
+    Hue { color: Color::Blue, english: "blue", spanish: ("azul", "azul"), french: ("bleu", "bleue"), german: "blau", portuguese: ("azul", "azul"), russian: ("син", true) },
+    Hue { color: Color::Green, english: "green", spanish: ("verde", "verde"), french: ("vert", "verte"), german: "grün", portuguese: ("verde", "verde"), russian: ("зелён", false) },
+    Hue { color: Color::Orange, english: "orange", spanish: ("naranja", "naranja"), french: ("orange", "orange"), german: "orangefarben", portuguese: ("laranja", "laranja"), russian: ("оранжев", false) },
+    Hue { color: Color::Purple, english: "purple", spanish: ("morado", "morada"), french: ("violet", "violette"), german: "violett", portuguese: ("roxo", "roxa"), russian: ("фиолетов", false) },
+    Hue { color: Color::Yellow, english: "yellow", spanish: ("amarillo", "amarilla"), french: ("jaune", "jaune"), german: "gelb", portuguese: ("amarelo", "amarela"), russian: ("жёлт", false) },
 ];
 
 fn plain_forms(text: &str) -> Forms {
@@ -752,7 +751,7 @@ pub(crate) fn shape_set() -> TileSet {
                     names: shape_names(specs, hue),
                 })
                 .collect();
-            family(hue.family, tiles)
+            family(hue.color.id(), tiles)
         })
         .collect();
     TileSet {
@@ -764,7 +763,15 @@ pub(crate) fn shape_set() -> TileSet {
 
 #[cfg(test)]
 mod tests {
-    use super::{emoji_tile, EMOJI, THEMES};
+    use super::{emoji_tile, EMOJI, HUES, THEMES};
+    use crate::tiles::Color;
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn every_shape_color_has_a_hue_entry() {
+        let colors: Vec<Color> = HUES.iter().map(|h| h.color).collect();
+        assert_eq!(colors.as_slice(), Color::ALL);
+    }
 
     #[test]
     #[wasm_bindgen_test::wasm_bindgen_test]

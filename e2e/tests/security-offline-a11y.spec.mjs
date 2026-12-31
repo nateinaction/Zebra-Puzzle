@@ -223,6 +223,14 @@ test('the shell serves manifest and favicon, applies the saved theme before wasm
   });
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark');
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const metas = [...document.querySelectorAll('meta[name="theme-color"][data-scheme]')];
+      return Object.fromEntries(metas.map((m) => [m.dataset.scheme, m.getAttribute('media')]));
+    }),
+    { light: 'not all', dark: 'all' },
+    'start.js should sync theme-color media attributes before wasm loads',
+  );
   assert.equal(await page.locator('#boot-loading').isVisible(), true);
   releaseWasm();
   await page.getByRole('heading', { name: 'New puzzle' }).waitFor();

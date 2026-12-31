@@ -62,3 +62,16 @@ const fn shape_class(color: Color) -> &'static str {
         Color::Yellow => "shape yellow",
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::shape_class;
+    use zebra_core::tiles::Color;
+
+    #[test]
+    fn shape_classes_follow_color_ids() {
+        for color in Color::ALL {
+            assert_eq!(shape_class(color).strip_prefix("shape "), Some(color.id()));
+        }
+    }
+}

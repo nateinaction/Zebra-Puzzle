@@ -40,23 +40,6 @@ fn parse_clue_view(s: &str) -> Result<ClueView, DataError> {
     }
 }
 
-const fn theme_str(theme: Theme) -> &'static str {
-    match theme {
-        Theme::System => "system",
-        Theme::Light => "light",
-        Theme::Dark => "dark",
-    }
-}
-
-fn parse_theme(s: &str) -> Result<Theme, DataError> {
-    match s {
-        "system" => Ok(Theme::System),
-        "light" => Ok(Theme::Light),
-        "dark" => Ok(Theme::Dark),
-        _ => Err(malformed("unknown theme")),
-    }
-}
-
 const fn lang_str(lang: Lang) -> &'static str {
     match lang {
         Lang::English => "english",
@@ -176,7 +159,7 @@ pub(crate) fn encode_player_data(data: &PlayerData) -> String {
     out.push_str("        \"clue_view\": \"");
     out.push_str(clue_view_str(data.settings.clue_view));
     out.push_str("\",\n        \"theme\": \"");
-    out.push_str(theme_str(data.settings.theme));
+    out.push_str(data.settings.theme.token());
     out.push_str("\",\n        \"language\": ");
     match data.settings.language {
         Some(lang) => {
@@ -576,7 +559,8 @@ impl<'a> Parser<'a> {
                 set_once(&mut clue_view, v)
             }
             "theme" => {
-                let v = parse_theme(&p.parse_string()?)?;
+                let v = Theme::from_token(&p.parse_string()?)
+                    .ok_or_else(|| malformed("unknown theme"))?;
                 set_once(&mut theme, v)
             }
             "language" => {

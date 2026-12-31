@@ -37,11 +37,12 @@ use crate::stats_view::StatsScreen;
 use crate::storage::{self, ClueMark, Notice};
 use crate::teach::{Topic, NOTE_BOARD, NOTE_WARNING};
 use crate::teach_view::{Explainer, HelpPage, Note};
+use crate::theme::apply_to_document;
 use crate::tile_shortage::{parse_categories, TileAvailability};
 use crate::timer::Reading;
 use crate::timer_view::TimerView;
 use crate::toast::{Toaster, Toasts};
-use crate::toolbar::{apply_to_document, Screen, TopBar};
+use crate::toolbar::{Screen, TopBar};
 use crate::ui::{boxed_ev, boxed_fn, say_text};
 
 /// Everything chosen before the first frame.
