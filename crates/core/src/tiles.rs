@@ -446,6 +446,127 @@ fn overlaps(a: &Family, b: &Family) -> bool {
         .any(|t| matches!(&t.art, Art::Emoji(_)) && b.tiles.iter().any(|u| u.art == t.art))
 }
 
+/// The color of a monochromatic shape family, or `None` for emoji or mixed sets.
+fn shape_color(family: &Family) -> Option<Color> {
+    let first = match family.tiles.first()?.art {
+        Art::Shape(_, color) => color,
+        Art::Emoji(_) => return None,
+    };
+    family
+        .tiles
+        .iter()
+        .all(|t| matches!(t.art, Art::Shape(_, c) if c == first))
+        .then_some(first)
+}
+
+/// Relative pairwise perceptual separation between two shape colors across
+/// common forms of color-vision deficiency (higher means more distinct;
+/// `0` for identical colors).
+///
+/// Used by [`draw_families_for_board`] to prefer high-separation shape subsets
+/// when fewer than all six shape families appear on a board.
+#[must_use]
+pub const fn color_separation(a: Color, b: Color) -> u16 {
+    use Color::{Blue, Green, Orange, Purple, Red, Yellow};
+    match (a, b) {
+        (Red, Red)
+        | (Blue, Blue)
+        | (Green, Green)
+        | (Orange, Orange)
+        | (Purple, Purple)
+        | (Yellow, Yellow) => 0,
+        (Blue, Orange) | (Orange, Blue) => 251,
+        (Red, Blue) | (Blue, Red) => 200,
+        (Green, Purple) | (Purple, Green) => 194,
+        (Purple, Yellow) | (Yellow, Purple) => 175,
+        (Red, Purple) | (Purple, Red) => 174,
+        (Blue, Yellow) | (Yellow, Blue) => 144,
+        (Orange, Purple) | (Purple, Orange) => 112,
+        (Red, Orange) | (Orange, Red) => 77,
+        (Blue, Purple) | (Purple, Blue) => 61,
+        (Green, Orange) | (Orange, Green) => 54,
+        (Red, Yellow) | (Yellow, Red) => 49,
+        (Green, Yellow) | (Yellow, Green) => 42,
+        (Blue | Red, Green) | (Green, Blue | Red) => 39,
+        (Orange, Yellow) | (Yellow, Orange) => 30,
+    }
+}
+
+/// Evaluates the minimum and total pairwise [`color_separation`] among the
+/// colors selected by `mask` in `available`.
+fn subset_separation<T>(available: &[(T, Color)], mask: u8) -> (u16, u32) {
+    let mut min_sep = u16::MAX;
+    let mut sum_sep = 0u32;
+    for (i, &(_, a)) in available.iter().enumerate() {
+        if mask & (1u8 << i) == 0 {
+            continue;
+        }
+        for (j, &(_, b)) in available.iter().enumerate().skip(i + 1) {
+            if mask & (1u8 << j) == 0 {
+                continue;
+            }
+            let sep = color_separation(a, b);
+            min_sep = min_sep.min(sep);
+            sum_sep += u32::from(sep);
+        }
+    }
+    (min_sep, sum_sep)
+}
+
+/// When a draw includes multiple monochromatic shape families and the pool
+/// holds spares, replaces the chosen shape categories with the exact max-min
+/// separation subset that keeps the first drawn shape family.
+///
+/// Monochromatic shape families hold no emoji, so they never clash in
+/// [`overlaps`] and swapping among pool shape families preserves clash-freeness
+/// and board capacity.
+fn prefer_separated_shapes<'a>(pool: &[FamilyRef<'a>], chosen: &mut [FamilyRef<'a>]) {
+    let shape_categories: Vec<usize> = chosen
+        .iter()
+        .enumerate()
+        .filter_map(|(cat, fam)| shape_color(fam.family).map(|_| cat))
+        .collect();
+    let available: Vec<(FamilyRef<'a>, Color)> = pool
+        .iter()
+        .filter_map(|&fam| shape_color(fam.family).map(|color| (fam, color)))
+        .collect();
+    let count = shape_categories.len();
+    let total = available.len();
+    if total > Color::ALL.len() {
+        return;
+    }
+    let Some(first_category) = shape_categories.first().copied() else {
+        return;
+    };
+    let Some(first_chosen) = chosen.get(first_category).copied() else {
+        return;
+    };
+    if available
+        .first()
+        .is_none_or(|(fam, _)| fam != &first_chosen)
+    {
+        return;
+    }
+
+    let Some(best_mask) = (1u8..(1u8 << total))
+        .filter(|&mask| mask & 1 != 0 && usize::try_from(mask.count_ones()) == Ok(count))
+        .max_by_key(|&mask| {
+            let (min_sep, sum_sep) = subset_separation(&available, mask);
+            // Reversed bit order ranks earlier shuffled pool indices higher on ties.
+            (min_sep, sum_sep, mask.reverse_bits())
+        })
+    else {
+        return;
+    };
+
+    let picked = (0..total).filter(|&i| best_mask & (1u8 << i) != 0);
+    for (category, idx) in shape_categories.into_iter().zip(picked) {
+        if let (Some(dest), Some(&(fam, _))) = (chosen.get_mut(category), available.get(idx)) {
+            *dest = fam;
+        }
+    }
+}
+
 /// The families of the enabled sets with at least `min_tiles` tiles, in display order.
 fn enabled_families<'a>(
     sets: &'a [TileSet],
@@ -622,6 +743,7 @@ pub fn draw_families_for_board<'a>(
         }
     }
     if chosen.len() == needed {
+        prefer_separated_shapes(&pool, &mut chosen);
         Ok(chosen)
     } else {
         Err(DrawError::NotEnoughFamilies {
@@ -1184,14 +1306,239 @@ mod tests {
     fn a_key_always_draws_the_same_families() {
         let sets = builtin();
         for (key, expected) in [
-            (0, ["purple", "green", "yellow", "orange"]),
-            (42, ["purple", "orange", "red", "green"]),
-            (u64::MAX, ["orange", "yellow", "red", "blue"]),
+            (0, ["purple", "orange", "red", "blue"]),
+            (u64::MAX, ["orange", "red", "blue", "purple"]),
         ] {
             let drawn = draw_families(&sets, &["shapes"], 4, key).expect("enough");
             let ids: Vec<&str> = drawn.iter().map(|f| f.family.id.as_str()).collect();
             assert_eq!(ids, expected, "key {key}");
         }
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn color_separation_is_symmetric_and_positive_for_distinct_colors() {
+        use super::{color_separation, Color};
+        for &a in &Color::ALL {
+            assert_eq!(color_separation(a, a), 0);
+            for &b in &Color::ALL {
+                assert_eq!(color_separation(a, b), color_separation(b, a));
+                if a != b {
+                    assert!(color_separation(a, b) > 0);
+                }
+            }
+        }
+        assert!(
+            color_separation(Color::Blue, Color::Orange)
+                > color_separation(Color::Red, Color::Green)
+        );
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn drawing_two_or_three_shape_families_avoids_confusable_pairs() {
+        let sets = builtin();
+        let mut seen_starts = std::collections::BTreeSet::new();
+        let mut checked_purple_3 = false;
+        let mut checked_purple_4 = false;
+        let mut checked_red_3 = false;
+        for key in 0..200u64 {
+            let two = draw_families(&sets, &["shapes"], 2, key).expect("2 shapes fit");
+            let ids2: Vec<&str> = two.iter().map(|f| f.family.id.as_str()).collect();
+            seen_starts.insert(ids2[0]);
+            for (a, b) in [
+                ("red", "green"),
+                ("orange", "yellow"),
+                ("blue", "green"),
+                ("green", "yellow"),
+                ("red", "yellow"),
+                ("green", "orange"),
+                ("blue", "purple"),
+                ("red", "orange"),
+            ] {
+                assert!(
+                    !(ids2.contains(&a) && ids2.contains(&b)),
+                    "key {key} drew confusable 2-shape pair ({a}, {b}): {ids2:?}"
+                );
+            }
+
+            let three = draw_families(&sets, &["shapes"], 3, key).expect("3 shapes fit");
+            let ids3: Vec<&str> = three.iter().map(|f| f.family.id.as_str()).collect();
+            for (a, b) in [
+                ("red", "green"),
+                ("orange", "yellow"),
+                ("blue", "green"),
+                ("green", "yellow"),
+                ("red", "yellow"),
+            ] {
+                assert!(
+                    !(ids3.contains(&a) && ids3.contains(&b)),
+                    "key {key} drew confusable pair ({a}, {b}) in 3-shape board: {ids3:?}"
+                );
+            }
+            if ids3[0] == "purple" {
+                checked_purple_3 = true;
+                let mut sorted = ids3.clone();
+                sorted.sort_unstable();
+                assert_eq!(
+                    sorted,
+                    ["orange", "purple", "red"],
+                    "key {key}: optimal 3-shape subset starting from purple has min_sep=77"
+                );
+            }
+            if ids3[0] == "red" {
+                checked_red_3 = true;
+                let mut sorted = ids3.clone();
+                sorted.sort_unstable();
+                assert_eq!(
+                    sorted,
+                    ["blue", "orange", "red"],
+                    "key {key}: optimal 3-shape subset starting from red maximizes sum_sep (527 > 363)"
+                );
+            }
+
+            let four = draw_families(&sets, &["shapes"], 4, key).expect("4 shapes fit");
+            let ids4: Vec<&str> = four.iter().map(|f| f.family.id.as_str()).collect();
+            if ids4[0] == "purple" {
+                checked_purple_4 = true;
+                let mut sorted = ids4.clone();
+                sorted.sort_unstable();
+                assert_eq!(
+                    sorted,
+                    ["blue", "orange", "purple", "red"],
+                    "key {key}: optimal 4-shape subset starting from purple has min_sep=61"
+                );
+            }
+        }
+        assert_eq!(
+            seen_starts.len(),
+            6,
+            "all 6 shape colors can still appear across keys"
+        );
+        assert!(
+            checked_purple_3 && checked_purple_4 && checked_red_3,
+            "tested optimal subsets for purple (k=3, k=4) and red (k=3)"
+        );
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn drawing_all_six_shape_families_still_succeeds_and_mixed_draws_stay_separated() {
+        let sets = builtin();
+        assert_eq!(super::largest_board(&sets, &["shapes"]), 6);
+        let mut purple_orders: Vec<Vec<&str>> = Vec::new();
+        for key in 0..40u64 {
+            let all_six = draw_families(&sets, &["shapes"], 6, key).expect("all 6 fit");
+            let ids: Vec<&str> = all_six.iter().map(|f| f.family.id.as_str()).collect();
+            if ids[0] == "purple" {
+                purple_orders.push(ids.clone());
+            }
+            let mut unique = ids;
+            unique.sort_unstable();
+            unique.dedup();
+            assert_eq!(unique.len(), 6);
+        }
+        assert!(
+            purple_orders.len() >= 2 && purple_orders.iter().any(|o| o != &purple_orders[0]),
+            "6-of-6 shape draws must preserve shuffled order across keys starting with the same color: {purple_orders:?}"
+        );
+
+        // Mixed emoji + shapes: when 2 or 3 shape families land on the board,
+        // they still avoid Red+Green and Orange+Yellow while staying
+        // deterministic and overlap-free.
+        let mixed = ["animals", "music", "shapes"];
+        let mut saw_two_shapes = false;
+        let mut saw_three_shapes = false;
+        for key in 0..100u64 {
+            let drawn = draw_families(&sets, &mixed, 4, key).expect("mixed 4 fit");
+            assert_eq!(drawn, draw_families(&sets, &mixed, 4, key).expect("same"));
+            let shape_ids: Vec<&str> = drawn
+                .iter()
+                .filter(|f| f.set == "shapes")
+                .map(|f| f.family.id.as_str())
+                .collect();
+            if shape_ids.len() == 2 {
+                saw_two_shapes = true;
+            }
+            if shape_ids.len() == 3 {
+                saw_three_shapes = true;
+            }
+            if (2..=3).contains(&shape_ids.len()) {
+                assert!(
+                    !(shape_ids.contains(&"red") && shape_ids.contains(&"green")),
+                    "mixed key {key} drew red+green: {shape_ids:?}"
+                );
+                assert!(
+                    !(shape_ids.contains(&"orange") && shape_ids.contains(&"yellow")),
+                    "mixed key {key} drew orange+yellow: {shape_ids:?}"
+                );
+            }
+        }
+        assert!(
+            saw_two_shapes && saw_three_shapes,
+            "mixed pool exercised 2- and 3-shape subsets"
+        );
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn tied_separation_follows_pool_order_and_oversized_shape_sets_do_not_overflow() {
+        let sets = builtin();
+        // In a 3-family {green, red, blue} set, green-red and green-blue both
+        // have separation 39, so earlier shuffled pool order wins.
+        let shapes_set = sets.iter().find(|s| s.id == "shapes").expect("shapes");
+        let tied_set = TileSet {
+            version: SCHEMA_VERSION,
+            id: "tied-shapes".into(),
+            families: shapes_set
+                .families
+                .iter()
+                .filter(|f| matches!(f.id.as_str(), "green" | "red" | "blue"))
+                .cloned()
+                .collect(),
+        };
+        let mut saw_green_red = false;
+        let mut saw_green_blue = false;
+        for key in 0..60u64 {
+            let full = draw_families(std::slice::from_ref(&tied_set), &["tied-shapes"], 3, key)
+                .expect("3 tied shapes fit");
+            let full_ids: Vec<&str> = full.iter().map(|f| f.family.id.as_str()).collect();
+            let drawn = draw_families(std::slice::from_ref(&tied_set), &["tied-shapes"], 2, key)
+                .expect("2 tied shapes fit");
+            let ids: Vec<&str> = drawn.iter().map(|f| f.family.id.as_str()).collect();
+            if full_ids[0] == "green" {
+                assert_eq!(
+                    ids,
+                    &full_ids[..2],
+                    "key {key}: tied separation must keep earlier shuffled pool order"
+                );
+                if ids == ["green", "red"] {
+                    saw_green_red = true;
+                } else if ids == ["green", "blue"] {
+                    saw_green_blue = true;
+                }
+            }
+        }
+        assert!(
+            saw_green_red && saw_green_blue,
+            "tied separation must follow shuffled pool order (saw red={saw_green_red}, blue={saw_green_blue})"
+        );
+
+        // Synthetic shape set with > Color::ALL.len() families exits cleanly without overflow.
+        let mut extra_families = shapes_set.families.clone();
+        for extra in 0..3usize {
+            let mut fam = shapes_set.families[extra].clone();
+            fam.id = format!("extra-{extra}");
+            extra_families.push(fam);
+        }
+        let oversized_set = TileSet {
+            version: SCHEMA_VERSION,
+            id: "many-shapes".into(),
+            families: extra_families,
+        };
+        let drawn = draw_families(std::slice::from_ref(&oversized_set), &["many-shapes"], 3, 7)
+            .expect("oversized shape set still draws");
+        assert_eq!(drawn.len(), 3);
     }
 
     fn emoji_of(f: &Family) -> Vec<&Art> {

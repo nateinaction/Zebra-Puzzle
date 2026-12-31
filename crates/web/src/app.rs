@@ -17,6 +17,7 @@ use zebra_data::{time_key, ClueView, PlayerData};
 use zebra_text::Arg;
 
 use crate::announcer::{Announcer, LiveRegion};
+use crate::art::ShapePatterns;
 use crate::board::Board;
 use crate::branch_trial::{BranchOf, BranchTrial};
 use crate::clue_dock::ClueDock;
@@ -306,6 +307,7 @@ pub fn App() -> impl IntoView {
     // and help pages, so coming back finds it as it was. Keying by `Page` mounts
     // a fresh screen on each transition and drops the previous one cleanly.
     Either::Right(view! {
+        <ShapePatterns />
         <TopBar i18n data screen feedback_open />
         <div hidden=boxed_fn(Box::new(move || screen.get() != Screen::Play))>
             <For
