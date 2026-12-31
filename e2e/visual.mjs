@@ -152,7 +152,8 @@ const scenarios = [
     name: 'phone-small-clue-lit', viewport: phone, scheme: 'light', query: small,
     steps: async (page) => {
       await page.locator('.clue .clue-btn').first().click();
-      await page.locator('.clue [role=dialog] button').nth(1).click();
+      // Opening the clue lit it; Escape closes the popup and keeps the highlight.
+      await page.keyboard.press('Escape');
     },
   },
   {
