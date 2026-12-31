@@ -1,0 +1,5 @@
+# Without this file trunk reads the workspace Cargo.toml as its config and stops
+# with "could not find the root package of the target crate".
+[build]
+target = "crates/web/index.html"
+dist = "crates/web/dist"
