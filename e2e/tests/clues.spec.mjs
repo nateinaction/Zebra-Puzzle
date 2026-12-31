@@ -40,6 +40,7 @@ test('clues are grouped, drawn and unnumbered, and the view is a setting', async
 const cutOff = (page) => page.locator('.clue .popover').evaluate((popup) => {
   const { left, right } = popup.getBoundingClientRect();
   return [...popup.querySelectorAll('button')]
+    .filter((b) => b.checkVisibility())
     .filter((b) => {
       const at = b.getBoundingClientRect();
       return b.scrollWidth > b.clientWidth + 1 || at.left < left || at.right > right;

@@ -775,6 +775,7 @@ fn card_popover(
         popup,
         on_toggle,
         open,
+        highlight,
         ..
     } = shared;
     let is_used = move || used.with(|u| u.get(index).copied().unwrap_or(false));
@@ -782,6 +783,11 @@ fn card_popover(
     let close = move || {
         popup.set(None);
         focus_soon(dom_ids::clue_button_id(index));
+    };
+    // As with Escape or a second tap on the card, which the popup can cover.
+    let put_away = move |_| {
+        unlight(highlight, index);
+        close();
     };
     let explain = move |_| {
         popup.set(None);
@@ -828,6 +834,9 @@ fn card_popover(
                     on:click=boxed_ev(Box::new(cross_out))
                 >
                     {boxed_fn(Box::new(move || i18n.say(if is_used() { "clue-uncross" } else { "clue-cross-out" }, &[])))}
+                </button>
+                <button type="button" class="pop-close" data-act="close" on:click=boxed_ev(Box::new(put_away))>
+                    {say_text(i18n, "action-close")}
                 </button>
                 <button type="button" class="explain" aria-label=say_text(i18n, "clue-explain") on:click=boxed_ev(Box::new(explain))>"?"</button>
             </div>
