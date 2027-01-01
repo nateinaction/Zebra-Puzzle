@@ -2,7 +2,7 @@
 //! teaching, as parts of one whole, switchable with `?tutorial=`:
 //!
 //! - `A` Guided first puzzle: one real small board that needs a path once.
-//! - `B` Clue drills for every kind of clue, and for trying a path. Also opened
+//! - `B` Clue drills for every kind of clue, and for comparing clues. Also opened
 //!   for one kind from its explanation, over the puzzle in play.
 //! - `C` Coach in normal play: help only when the player asks.
 //! - no `tutorial`: the ordinary game, with the ways in to A and B.
@@ -28,7 +28,7 @@ use zebra_core::tutorial_prototype::{
 };
 
 use crate::board::Board;
-use crate::branch_trial::{equation, BranchOf};
+use crate::branch_trial::BranchOf;
 use crate::clues::{self, BranchesOut, Kind};
 use crate::config::Config;
 use crate::dom::focus_soon;
@@ -149,13 +149,21 @@ pub const PRACTICE: &str = "practice-topic";
 /// "Practice this clue", under the explanation of a topic that has drills.
 pub fn practice_button(topic: Topic, in_sheet: bool) -> Option<impl IntoView> {
     let practice = use_context::<Practice>()?;
+    if topic == Topic::TryPath {
+        // Not over a puzzle in play, which the link would leave.
+        return (!in_sheet).then(|| {
+            view! { <a class="coach-link" href="?tutorial=A">"Try one in the guided puzzle"</a> }
+                .into_any()
+        });
+    }
     chapter_name(topic).map(|_| {
         view! {
             <button type="button" class="practice-go" id=in_sheet.then_some(PRACTICE)
                 on:click=move |_| practice.start(Some(topic))>
-                {if topic == Topic::TryPath { "Practice trying a path" } else { "Practice this clue" }}
+                "Practice this clue"
             </button>
         }
+        .into_any()
     })
 }
 
@@ -801,7 +809,7 @@ fn GuidedCoach(game: InGame) -> impl IntoView {
     let given = move |i: usize| game.view.with(|v| v.clues.get(i).map(|c| c.clue));
     let pair = move |of: BranchOf| given(of.clue).and_then(|c| c.branch_pair(of.branch));
     let heading = move || match (stage.get(), current.get()) {
-        (Stage::Suppose(_), _) => "No clue helps on its own. Try a path".to_string(),
+        (Stage::Suppose(_), _) => "No clue helps on its own. Time to try a path".to_string(),
         (Stage::Dead(..), _) => "Dead end".to_string(),
         (Stage::Fits, _) => "Everything fits".to_string(),
         (Stage::Loose, _) => "This path proves nothing".to_string(),
@@ -852,14 +860,15 @@ fn GuidedCoach(game: InGame) -> impl IntoView {
         Some(match stage.get() {
             Stage::Clue => clue_step(current.get()?)?,
             Stage::Suppose(of) => {
-                let (a, b) = pair(of)?;
+                let clue = given(of.clue)?;
+                let (a, b) = clue.branch_pair(Branch::First)?;
+                let (_, c) = clue.branch_pair(Branch::Second)?;
                 view! {
-                    {clue_card(given(of.clue)?, words)}
+                    {clue_card(clue, words)}
                     {told(
-                        format!("One of the two must be true. Suppose {} goes with {}, and see where it leads. On a path nothing is final.", words.the(a), words.the(b)),
-                        "Tap the lit clue, then this Try:".to_string(),
+                        format!("{} goes with {} or {}, and you can't tell which yet. Pick either one and see where it leads. Nothing on a path is final.", capital(&words.the(a)), words.the(b), words.the(c)),
+                        "Tap the lit clue, then Try the option you pick.".to_string(),
                     )}
-                    <span class="coach-equation">{equation(game.families, a, b)}</span>
                 }
                 .into_any()
             }
@@ -993,7 +1002,7 @@ fn InPlayCoach(game: InGame) -> impl IntoView {
     let body = move || {
         let Some(i) = topic.get() else {
             let line = if nothing.get() {
-                "No single clue helps now. Pick an Either clue, choose Try, and see which branch hits a dead end."
+                "No single clue helps now. Pick an Either clue, choose Try, and see where that option leads."
             } else {
                 "New to a clue? Tap it to see how to use it."
             };
@@ -1059,13 +1068,12 @@ const BANANA: Tile = t(1, 1);
 const PIZZA: Tile = t(2, 0);
 
 /// The drills' chapters, easiest first.
-const CHAPTERS: [Topic; 6] = [
+const CHAPTERS: [Topic; 5] = [
     Topic::Directional,
     Topic::Vertical,
     Topic::Near,
     Topic::Between,
     Topic::Either,
-    Topic::TryPath,
 ];
 
 fn chapter_name(topic: Topic) -> Option<&'static str> {
@@ -1075,8 +1083,7 @@ fn chapter_name(topic: Topic) -> Option<&'static str> {
         Topic::Near => kind_name(Kind::Near),
         Topic::Between => kind_name(Kind::Between),
         Topic::Either => kind_name(Kind::Either),
-        Topic::TryPath => "Try a path",
-        Topic::Goal | Topic::Board | Topic::Open | Topic::Failure => return None,
+        Topic::Goal | Topic::Board | Topic::Open | Topic::Failure | Topic::TryPath => return None,
     })
 }
 
@@ -1104,7 +1111,7 @@ fn drills() -> Vec<Drill> {
         out: out.to_vec(),
         solution: vec![animals.to_vec(), fruit.to_vec()],
     };
-    use Topic::{Between, Directional, Either, Near, TryPath, Vertical};
+    use Topic::{Between, Directional, Either, Near, Vertical};
     let (a, d, b) = (APPLE, DOG, BANANA);
     vec![
         one(Directional, order, None, &[], [1, 2, 0, 3], [1, 0, 2, 3]),
@@ -1202,8 +1209,9 @@ fn drills() -> Vec<Drill> {
             [1, 2, 0, 3],
             [0, 2, 1, 3],
         ),
+        // Comparing clues: another clue already contradicts an option.
         Drill {
-            topic: TryPath,
+            topic: Either,
             clues: vec![
                 either,
                 Clue::Directional {
@@ -1212,22 +1220,37 @@ fn drills() -> Vec<Drill> {
                 },
             ],
             given: None,
-            out: vec![(d, 3), (a, 0)],
+            out: vec![],
             solution: vec![vec![1, 0, 2, 3], vec![2, 1, 0, 3]],
         },
+        // The same, one clue further away.
         Drill {
-            topic: TryPath,
+            topic: Either,
             clues: vec![
                 either,
-                Clue::Vertical(APPLE, PIZZA),
+                Clue::Vertical(BANANA, PIZZA),
                 Clue::Directional {
                     left: PIZZA,
                     right: DOG,
                 },
             ],
             given: None,
-            out: vec![(PIZZA, 3), (d, 0), (a, 3)],
-            solution: vec![vec![1, 2, 0, 3], vec![0, 2, 1, 3], vec![0, 1, 2, 3]],
+            out: vec![],
+            solution: vec![vec![1, 2, 0, 3], vec![1, 2, 0, 3], vec![0, 1, 2, 3]],
+        },
+        // Both options still fit: the player has to say so.
+        Drill {
+            topic: Either,
+            clues: vec![
+                either,
+                Clue::Directional {
+                    left: PIZZA,
+                    right: APPLE,
+                },
+            ],
+            given: None,
+            out: vec![],
+            solution: vec![vec![1, 0, 2, 3], vec![2, 0, 3, 1], vec![0, 1, 2, 3]],
         },
     ]
 }
@@ -1338,7 +1361,7 @@ pub fn Drills(i18n: I18n, only: Option<Topic>) -> impl IntoView {
         None => view! {
             <section class="coach" data-stage="finished">
                 <h2>"You know every kind of clue."</h2>
-                <p>"In a real puzzle they work together: what one rules out gives the next one something to do."</p>
+                <p>"In a real puzzle they work together: what one rules out gives the next one something to do. When none of them helps, you can try a path. The guided puzzle shows how."</p>
                 <p><a class="coach-link" href="?tutorial=A">"Use them on a small puzzle"</a></p>
             </section>
         }
@@ -1352,8 +1375,8 @@ pub fn Drills(i18n: I18n, only: Option<Topic>) -> impl IntoView {
             <For each=move || [at.get()] key=|i| *i children=move |i| {
                 let round = topic_at(i).map_or(0, |topic| i - first_of(topic));
                 match all.with_value(|a| a.get(i).cloned()) {
-                    Some(drill) if drill.topic == Topic::TryPath => {
-                        view! { <PathRound drill round at coach families i18n /> }.into_any()
+                    Some(drill) if drill.clues.len() > 1 => {
+                        view! { <CompareRound drill at coach families i18n /> }.into_any()
                     }
                     Some(drill) => view! { <Round drill round at coach families i18n /> }.into_any(),
                     None => finished(),
@@ -1474,254 +1497,105 @@ fn Round(
     .into_any()
 }
 
-/// Where a path drill stands.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum PathStage {
-    Suppose,
-    Follow(usize),
-    Dead(DeadEnd),
-    Loose,
-    Cross,
-    /// The branch is out, and this clue still rules something out.
-    Finish(usize),
-    Done,
-}
-
-/// A drill for Try a path: suppose, follow, hit a dead end, discard, cross out.
+/// A drill for reading an Either clue against the others: cross an option out
+/// when they contradict it, or say that it can't be told yet.
 #[component]
-fn PathRound(
+fn CompareRound(
     drill: Drill,
-    round: usize,
     at: RwSignal<usize>,
     coach: Coach,
     families: StoredValue<Vec<Family>>,
     i18n: I18n,
 ) -> impl IntoView {
-    let wrong = |s: &Session| refutable(s.play(), &drill.clues).map(|(_, branch, _)| branch);
-    let broken = || view! { <p role="alert">"This drill is broken."</p> }.into_any();
     let Some((session, &fork)) = start(&drill).zip(drill.clues.first()) else {
-        return broken();
+        return view! { <p role="alert">"This drill is broken."</p> }.into_any();
     };
-    let Some(bad) = wrong(&session) else {
-        return broken();
-    };
-    let Some(((subject, gone), left)) = fork.branch_pair(bad).zip(fork.without(bad)) else {
-        return broken();
-    };
+    coach.marked.set(Vec::new());
     let words = Words { i18n, families };
-    let rows = drill.solution.len();
-    let clue_table = StoredValue::new(drill.clues.clone());
-    let play = RwSignal::new(session.play().clone());
-    let session = StoredValue::new(session);
-    let view = Memo::new(move |_| play.with(|p| p.view()));
-    let tried = RwSignal::new(None::<Branch>);
-    let base = RwSignal::new(None::<View>);
-    let proved = RwSignal::new(false);
-    let branches: RwSignal<BranchesOut> =
-        RwSignal::new(vec![None; clue_table.with_value(Vec::len)]);
-    let crossed = move || branches.with(|b| b.first().copied().flatten().is_some());
-    let highlight = RwSignal::new(Some(0usize));
-    let show = RwSignal::new(round == 0);
-    let said = RwSignal::new(None::<(bool, String)>);
-    // The clues as they stand: the fork is a same-position clue once a branch
-    // is supposed or crossed out. It keeps its place, first.
-    let clues = move || {
-        clue_table.with_value(|all| {
-            if let Some(branch) = tried.get() {
-                return supposing(all, 0, branch).unwrap_or_default();
-            }
-            let mut now = all.clone();
-            if let Some(first) = now.first_mut().filter(|_| crossed()) {
-                *first = left;
-            }
-            now
-        })
+    // The option the other clues contradict, if there is one.
+    let bad = refutable(session.play(), &drill.clues).map(|(_, branch, _)| branch);
+    let others: Vec<Clue> = drill.clues.iter().skip(1).copied().collect();
+    let done = RwSignal::new(false);
+    let said = RwSignal::new(None::<String>);
+    let name = move |branch: Branch| {
+        fork.branch_pair(branch)
+            .map(|(_, b)| words.the(b))
+            .unwrap_or_default()
     };
-    let stage = Memo::new(move |_| {
-        let now = clues();
-        let next = view.with(|v| now.iter().position(|c| !targets(v, c).is_empty()));
-        if tried.get().is_some() {
-            return match (view.with(|v| dead_end(v, &now)), next) {
-                (Some(end), _) => PathStage::Dead(end),
-                (None, Some(i)) => PathStage::Follow(i),
-                (None, None) => PathStage::Loose,
-            };
-        }
-        match next {
-            _ if proved.get() && !crossed() => PathStage::Cross,
-            _ if !crossed() => PathStage::Suppose,
-            Some(i) => PathStage::Finish(i),
-            None => PathStage::Done,
-        }
+    let me =
+        untrack(|| fork.branch_pair(Branch::First).map(|(a, _)| words.the(a))).unwrap_or_default();
+    let because = untrack(|| {
+        let said: Vec<String> = others.iter().map(|c| words.clue(c)).collect();
+        said.join(" ")
     });
-    let found = move || match stage.get() {
-        PathStage::Follow(i) | PathStage::Finish(i) => {
-            let now = clues();
-            now.get(i)
-                .map(|clue| (*clue, view.with(|v| targets(v, clue))))
-        }
-        _ => None,
-    };
-    Effect::new(move |_| {
-        let marked = found().filter(|_| show.get()).map(|(_, f)| f);
-        coach.marked.set(marked.unwrap_or_default());
-    });
-    Effect::new(move |_| match stage.get() {
-        PathStage::Follow(i) | PathStage::Finish(i) if show.get() => highlight.set(Some(i)),
-        PathStage::Dead(_) if tried.get_untracked() == Some(bad) => proved.set(true),
-        PathStage::Suppose | PathStage::Cross => highlight.set(Some(0)),
-        PathStage::Done => focus_soon("drill-next".to_string()),
-        _ => {}
-    });
-    let sync = move || play.set(session.with_value(|s| s.play().clone()));
-    let suppose = move |branch: Branch| {
-        session.update_value(|s| {
-            s.start_trial();
-        });
-        base.set(session.with_value(Session::trial_base_view));
-        said.set(None);
-        tried.set(Some(branch));
-    };
-    let discard = move |_| {
-        session.update_value(|s| {
-            s.discard_trial();
-        });
-        tried.set(None);
-        base.set(None);
-        said.set(None);
-        sync();
-    };
-    let cross = move |_| {
-        branches.update(|b| {
-            if let Some(first) = b.first_mut() {
-                *first = Some(bad);
-            }
-        });
-    };
-    let act = move |action: Action| {
-        let before = view.get_untracked();
-        let now = untrack(clues);
-        let judged = matches!(action, Action::Hide { .. } | Action::Choose { .. });
-        let by = proof(&before, &now, action).and_then(|i| now.get(i).copied());
-        if judged && by.is_none() {
-            let text = if tried.get_untracked().is_some() {
-                "That doesn't follow from your idea and the clues yet."
-            } else {
-                "No clue shows that yet."
-            };
-            said.set(Some((false, text.into())));
+    let (me_task, me_pick) = (me.clone(), me);
+    let pick = move |choice: Option<Branch>| {
+        if choice == bad {
+            said.set(None);
+            done.set(true);
+            focus_soon("drill-next".to_string());
             return;
         }
-        let Some(step) = session.try_update_value(|s| s.apply(action)) else {
-            return;
-        };
-        sync();
-        let why = match (action, by) {
-            (Action::Hide { cell, tile }, Some(clue)) => {
-                Some(words.reason(&clue, Target { cell, tile }.as_tile(), &[cell.position]))
-            }
-            _ => None,
-        };
-        said.set(step.applied().then(|| (true, after(words, why, &step))));
+        said.set(Some(match choice {
+            Some(branch) => format!(
+                "{} is still possible. Cross an option out only when another clue contradicts it.",
+                capital(&name(branch))
+            ),
+            None => format!(
+                "You can tell this time. Put {me_pick} with each option in turn, and read the other clues again."
+            ),
+        }));
     };
-    let title = move || match stage.get() {
-        PathStage::Suppose => "No clue helps on its own",
-        PathStage::Follow(_) => "On the path: what follows?",
-        PathStage::Dead(_) => "Dead end",
-        PathStage::Loose => "This path proves nothing",
-        PathStage::Cross => "Now you know something new",
-        PathStage::Finish(_) => "One option left",
-        PathStage::Done => "That's trying a path",
-    };
+    let pick = StoredValue::new(pick);
     let cards = move || {
-        clue_table.with_value(|all| {
-            all.iter()
-                .enumerate()
-                .map(|(i, &clue)| {
-                    view! {
-                        <button type="button" class="path-clue" aria-label=move || words.clue(&clue)
-                            aria-pressed=move || bool_attr(highlight.get() == Some(i))
-                            on:click=move |_| highlight.set(Some(i))>
-                            {move || {
-                                let now = if i == 0 && crossed() { left } else { clue };
-                                let lit = bool_attr(highlight.get() == Some(i));
-                                view! {
-                                    <span class="example coach-clue" data-lit=lit data-kind=Kind::of(&now).attr()>{clues::picture(&now, families)}</span>
-                                }
-                            }}
-                        </button>
-                    }
-                })
-                .collect_view()
-        })
+        let first = bad
+            .filter(|_| done.get())
+            .and_then(|b| fork.without(b))
+            .unwrap_or(fork);
+        std::iter::once(first)
+            .chain(others.iter().copied())
+            .map(|clue| clue_card(clue, words))
+            .collect_view()
     };
     let task = move || {
-        let (me, it) = (words.the(subject), words.the(gone));
-        let line = |s: String| view! { <p>{s}</p> }.into_any();
-        match stage.get() {
-            PathStage::Suppose if round == 0 => line(format!(
-                "{} goes with one of two tiles. Suppose it's {it}, and see where that leads.",
-                capital(&me)
-            )),
-            PathStage::Suppose => line("Pick an option to test. You're looking for the one that breaks.".into()),
-            PathStage::Follow(_) | PathStage::Finish(_) => match found().filter(|_| show.get()) {
-                Some((clue, tiles)) => view! { {lines(words.reasons(&clue, &tiles))}<p class="coach-do">{HOW_TO_HIDE}</p> }.into_any(),
-                None => line("Tap a clue to light up its tiles, and hide what it rules out.".into()),
-            },
-            PathStage::Dead(end) => line(format!("{} The idea was wrong, and that's what you wanted to find out.", words.dead(end))),
-            PathStage::Loose => line("Nothing broke, but that doesn't make the idea true. Only a dead end proves something. Discard it and try the other.".into()),
-            PathStage::Cross => line(format!("{} can't go with {it}. Cross that option out, and the clue says just what's left.", capital(&me))),
-            PathStage::Done => line("Suppose, follow, and when it breaks, cross that option out.".into()),
+        match (done.get(), bad) {
+        (false, _) => view! {
+            <p>{format!("Could {me_task} go with either one? Check each option against the other clues.")}</p>
         }
+        .into_any(),
+        (true, Some(branch)) => view! {
+            <p>{format!("{because} So {me_task} can't go with {}.", name(branch))}</p>
+            <p>"One option is left, so the clue now says \u{201c}same position\u{201d}. No path needed."</p>
+        }
+        .into_any(),
+        (true, None) => view! {
+            <p>"Right: both options still fit. Leave the clue for now and come back when you know more."</p>
+            <p>"If no other clue helps either, that's the time to try a path."</p>
+        }
+        .into_any(),
+    }
     };
     let buttons = move || {
-        match stage.get() {
-        PathStage::Suppose => [Branch::First, Branch::Second]
-            .into_iter()
-            .filter(|&branch| round > 0 || branch == bad)
-            .filter_map(|branch| {
-                let (a, b) = fork.branch_pair(branch)?;
-                Some(view! {
-                    <button type="button" class="coach-more path-try" aria-label=format!("Try: {} = {}", words.the(a), words.the(b))
-                        on:click=move |_| suppose(branch)>"Try: " {equation(families, a, b)}</button>
-                })
+        if done.get() {
+            return view! { <button type="button" id="drill-next" class="coach-more" on:click=move |_| at.update(|i| *i += 1)>"Next"</button> }.into_any();
+        }
+        [Some(Branch::First), Some(Branch::Second), None]
+            .map(|choice| {
+                let label = choice.map_or("Can't tell yet".to_string(), |b| format!("Cross out {}", name(b)));
+                view! { <button type="button" class="compare-pick" on:click=move |_| pick.with_value(|p| p(choice))>{label}</button> }
             })
             .collect_view()
-            .into_any(),
-        PathStage::Dead(_) | PathStage::Loose => {
-            view! { <button type="button" class="coach-more" on:click=discard>"Discard"</button> }.into_any()
-        }
-        PathStage::Cross => view! {
-            <button type="button" class="coach-more" on:click=cross>{format!("Cross out {}", words.the(gone))}</button>
-        }
-        .into_any(),
-        PathStage::Follow(_) | PathStage::Finish(_) if !show.get() => {
-            view! { <button type="button" on:click=move |_| show.set(true)>"Show me"</button> }.into_any()
-        }
-        PathStage::Done => view! {
-            <button type="button" id="drill-next" class="coach-more" on:click=move |_| at.update(|i| *i += 1)>"Next"</button>
-        }
-        .into_any(),
-        _ => ().into_any(),
-    }
+            .into_any()
     };
     view! {
         <section class="coach" data-variant="B" aria-label="Lesson">
-            <h2>{title}</h2>
-            <div class="path-clues">{cards()}</div>
-            <div class="coach-text">{task}</div>
+            <h2>"Compare the clues"</h2>
+            <div class="path-clues">{cards}</div>
+            <div class="coach-text" role="status">{task}</div>
         </section>
-        <Board categories=rows positions=4 view families clue_table
-            highlight branches
-            clue_pop=RwSignal::new(None) popover_open=RwSignal::new(false)
-            failed=RwSignal::new(None) undone=RwSignal::new(Vec::new()) trial_base=base
-            on_action=Callback::new(act)
-            on_announce=Callback::new(|_: String| ())
-            on_show=Callback::new(move |(msg, _): (String, bool)| said.set(Some((false, msg))))
-            i18n />
         <div class="drill-foot">
-            <p class="coach-said" role="status" data-good=move || said.get().map(|s| bool_attr(s.0))>{move || said.get().map(|s| s.1)}</p>
-            <div class="coach-actions">{buttons}</div>
+            <p class="coach-said" role="status" data-good="false">{move || said.get()}</p>
+            <div class="coach-actions compare-picks">{buttons}</div>
         </div>
     }
     .into_any()

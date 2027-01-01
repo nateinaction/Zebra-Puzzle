@@ -50,7 +50,7 @@ try {
     await page.locator('#practice-back').click(); await wait(200);
     console.log('back on help:', await page.locator('.topic').count() > 0);
   } else {
-    let step = 0; let last = ''; let detours = which === 'B' || tag ? 0 : 1; let end = false;
+    let step = 0; let last = ''; let detours = tag ? 1 : 0; let picks = 0; let end = false;
     for (let i = 0; i < 200 && !end; i += 1) {
       const h = await coach.locator('h2').innerText();
       const at = `${await page.locator('.drill-chapters [aria-current]').allInnerTexts()}${await page.locator('.drill-dot[data-state=done]').count()}`;
@@ -59,16 +59,17 @@ try {
       if (/You solved it|every kind of clue/.test(h)) { end = true; break; }
       const stage = await coach.getAttribute('data-stage');
       const foot = page.locator('.drill-foot .coach-more');
-      if (which === 'B' && await foot.count()) {
-        // The last round: test the option that proves nothing first.
-        const wrongWay = await foot.count() > 1 && detours === 0;
-        if (wrongWay) detours += 1;
-        await (wrongWay ? foot.last() : foot.first()).click(); await wait(); continue;
+      if (which === 'B' && await foot.count()) { picks = 0; await foot.first().click(); await wait(); continue; }
+      const choices = page.locator('.compare-pick');
+      if (await choices.count()) { // every answer in turn, until one is right
+        await choices.nth(picks).click(); picks += 1; await wait(150);
+        console.log('  picked', picks, await page.locator('.drill-foot .coach-said').innerText());
+        if (await foot.count()) { await say('right'); await shot(`${step}-right`); }
+        continue;
       }
       if (stage === 'suppose') {
-        const want = strip(await page.locator('.coach-equation').innerText());
         await openLit(); await shot('trymenu');
-        await pick('.branch-try', (s) => s.endsWith(want) === (detours > 0));
+        await page.locator('.branch-try:visible').nth(detours % 2).click(); await wait(200);
         detours += 1; continue;
       }
       if (['dead', 'loose', 'fits'].includes(stage)) { await page.locator('#trial-start:visible').click(); await wait(); await shot('finish'); await page.locator(stage === 'fits' ? '#trial-keep:visible' : '#trial-discard:visible').click(); await wait(200); continue; }

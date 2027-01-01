@@ -1023,14 +1023,12 @@ input[role="switch"]:checked::before { left: auto; right: 4px; background: var(-
 .practice-go { min-height: 2.75rem; margin-top: 10px; padding: 4px 16px; background: var(--cell); color: var(--fg); border: 1px solid var(--acc); border-radius: 8px; font: inherit; font-weight: 600; cursor: pointer; }
 .learn-card .practice-go { margin-top: 0; }
 .learn-card .coach-actions { flex-wrap: wrap; }
-.practice-go:focus-visible, .coach-link:focus-visible, .path-clue:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
+.practice-go:focus-visible, .coach-link:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
 .drill-chapters { position: relative; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 0 0 4px; }
 .drill-chapters button { min-height: 2.75rem; padding: 2px 12px; background: none; color: var(--fg); border: 1px solid var(--line); border-radius: 999px; font: inherit; font-size: 0.85rem; cursor: pointer; }
 .drill-chapters button[aria-current="step"] { background: var(--acc); color: var(--on-solid); border-color: var(--acc); font-weight: 700; }
 .path-clues { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-bottom: 8px; }
-.coach .path-clue { display: grid; place-items: stretch; padding: 3px; }
-.coach .path-clue .coach-clue { display: flex; justify-content: center; height: 100%; }
-.coach .path-clue[aria-pressed="true"] { border: 2px solid var(--acc); }
+.compare-picks { flex-wrap: wrap; }
 .drill-dots { display: flex; justify-content: center; margin: 0 0 8px; }
 .drill-dot { width: 1.75rem; height: 1.75rem; padding: 0; background: none; border: 0; cursor: pointer; }
 .drill-dot::before { content: ""; display: block; width: 0.75rem; height: 0.75rem; margin: auto; border: 2px solid var(--acc); border-radius: 50%; }
@@ -1055,7 +1053,6 @@ input[role="switch"]:checked::before { left: auto; right: 4px; background: var(-
   main:has(.coach) .board-stage[data-cats="3"] { max-width: 18rem; }
   /* The dock already shows the lit clue. */
   main:has(.clue-dock) .coach-clue { display: none; }
-  .path-clue .picture { gap: 2px; }
   .coach h2 { margin-bottom: 4px; font-size: 1rem; }
   .coach p { margin-bottom: 4px; line-height: 1.3; }
   .drill-chapters { flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; }
