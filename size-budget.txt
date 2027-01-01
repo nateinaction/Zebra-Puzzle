@@ -25,7 +25,9 @@
 # (measured 499,227 B and 15,590 B gzip, plus about 10%).
 # style.css 17000 -> 19000: a border per tile of a highlighted clue, and Either
 # clues with a branch crossed out (measured 17,040 B gzip, plus about 10%).
+# style.css 19000 -> 21500: held upright, a clue's popup takes the dock's place and
+# shows the clue's picture (measured 19,130 B gzip, plus about 10%).
 
 zebra-web_bg.wasm 550000
 zebra-web.js 10000
-style.css 19000
+style.css 21500

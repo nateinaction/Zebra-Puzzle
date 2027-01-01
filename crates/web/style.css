@@ -382,7 +382,9 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
 
 /* A clue's popup opens above the card. Held upright it covers the dock instead; see below. */
 .clue-panel .popover { position: absolute; left: 0; right: auto; top: auto; bottom: calc(100% + 6px); z-index: 70; flex-direction: column; align-items: stretch; width: max-content; max-width: min(21rem, calc(100vw - 16px)); max-height: calc(100vh - 16px); padding: 0; overflow: hidden auto; overscroll-behavior: contain; touch-action: none; }
-.clue-panel .pop-head { flex-direction: column; align-items: flex-start; gap: 4px; padding: 10px 12px; background: var(--tint); }
+.clue-panel .pop-head { padding: 10px 12px; background: var(--tint); }
+.pop-says { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
+.pop-picture { display: none; }
 .pop-kind { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-weight: 700; }
 .clue-panel .pop-actions { flex-wrap: wrap; padding: 0 8px 8px; }
 .clue-panel .popover button { flex: 1 0 auto; min-height: 2.75rem; border-radius: 8px; touch-action: none; }
@@ -429,7 +431,11 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
   /* The corner marks are placed by the card, and would jump to the dock's corner. */
   .clue-panel .clue:has(.popover)::before, .clue-panel .clue:has(.popover)::after { display: none; }
   .clue-panel .popover { --side: max(12px, 50% - 17rem); left: 0; right: 0; bottom: 0; gap: 0; width: auto; max-width: none; border-width: 2px 0 0; border-radius: 0; box-shadow: none; transform: none; }
-  .clue-panel .pop-head { flex: 1 0 auto; justify-content: center; padding: 10px var(--side); }
+  .clue-panel .pop-head { flex: 1 0 auto; gap: 14px; padding: 8px var(--side); }
+  /* The popup can cover the card, so it shows the clue again, unless that is set to words. */
+  .clue:not(:has(.words:not([hidden]))) .pop-picture { flex: none; display: flex; flex-direction: column; align-self: stretch; }
+  /* Tiles one above the other need room between them for their arrows. */
+  .pop-head:is([data-kind="near"], [data-kind="directional"], [data-kind="between"]) .pop-picture { min-height: 6.5rem; }
   .clue-panel .pop-actions, .pop-branches { padding: 8px var(--side); }
   .clue-panel .popover .pop-close { display: inline-flex; }
 }

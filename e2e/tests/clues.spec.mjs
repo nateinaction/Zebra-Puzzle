@@ -885,6 +885,8 @@ test('trying a branch keeps its clue in view and focused', async ({ browser }) =
         await page.waitForFunction((b) => document.querySelector('#dock-page')?.textContent !== b, was);
       }
       await card.locator('.clue-btn').press('Enter');
+      // The popup takes focus just after it opens, and would take the next key too.
+      await page.waitForFunction(() => document.activeElement?.id === 'clue-pop-primary');
       await card.locator('.branch-try').first().press('Enter');
       await page.locator('.branch-trial:visible').waitFor();
       await page.waitForTimeout(150);
