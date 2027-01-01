@@ -1,8 +1,8 @@
 //! The clue panel: clues grouped under a heading for their kind, drawn as
 //! pictures with a tint per kind and arrows, or shown as words. The sentence
 //! is always the accessible name. Tapping a clue lights its tiles on the board
-//! and opens a popup to cross it out; closing the popup puts the light out,
-//! while moving on to the board leaves it.
+//! and opens a popup to cross it out; its Close button and moving on to
+//! the board leave them lit, while Escape and a click on nothing put them out.
 //!
 //! Decision (recorded for ADRs 0001 and 0002): the default view is pictures,
 //! with the sentence one setting away and always available to assistive
@@ -395,6 +395,15 @@ fn either_picture(index: usize, clue: Clue, shared: Shared) -> AnyView {
     .into_any()
 }
 
+/// The picture of the clue at `index` as it now stands, for its card and its popup.
+fn card_picture(index: usize, clue: Clue, shared: Shared) -> AnyView {
+    if matches!(clue, Clue::Either { .. }) {
+        either_picture(index, clue, shared)
+    } else {
+        picture(&clue, shared.families)
+    }
+}
+
 /// The tile an Either clue places.
 fn fixed_tile(clue: Clue, families: StoredValue<Vec<Family>>) -> Option<impl IntoView> {
     let Clue::Either { tile, .. } = clue else {
@@ -484,14 +493,10 @@ pub fn Panel(
     /// The open explanation, shared across the page.
     open: RwSignal<Option<Topic>>,
 ) -> impl IntoView {
-    let on_doc_click = window_event_listener(ev::click, move |ev| {
-        if let Some(index) = popup.try_get_untracked().flatten() {
+    // The page decides whether the same click puts the highlight out.
+    let on_doc_click = window_event_listener(ev::click, move |_| {
+        if popup.try_get_untracked().flatten().is_some() {
             let _ = popup.try_set(None);
-            // A click on nothing puts the clue away; one on the board or a
-            // control gets on with the game, and the clue stays lit for it.
-            if !crate::dom::target_within(ev.target(), "button, a, .cell") {
-                unlight(highlight, index);
-            }
         }
     });
     on_cleanup(move || on_doc_click.remove());
@@ -538,12 +543,6 @@ fn close_popup(popup: RwSignal<Option<usize>>, index: usize) {
     focus_soon(dom_ids::clue_button_id(index));
 }
 
-/// Puts the clue away, light and all, as Escape and the popup's Close button do.
-fn dismiss(popup: RwSignal<Option<usize>>, highlight: RwSignal<Option<usize>>, index: usize) {
-    unlight(highlight, index);
-    close_popup(popup, index);
-}
-
 /// What the cards share with the rest of the page.
 #[derive(Clone, Copy)]
 struct Shared {
@@ -585,11 +584,7 @@ fn card(item: Item, mode: Signal<Mode>, shared: Shared, i18n: I18n) -> impl Into
         clue,
         sentence,
     } = item;
-    let clue_picture = if kind == Kind::Either {
-        either_picture(index, clue, shared)
-    } else {
-        picture(&clue, shared.families)
-    };
+    let clue_picture = card_picture(index, clue, shared);
     let branch_out = move || branch_at(branches, index).is_some();
     let branch_tried = move || {
         branches.out.with(|b| {
@@ -621,7 +616,8 @@ fn card(item: Item, mode: Signal<Mode>, shared: Shared, i18n: I18n) -> impl Into
             on:keydown=boxed_ev(Box::new(move |ev: web_sys::KeyboardEvent| {
                 if ev.key() == "Escape" && is_open() {
                     ev.stop_propagation();
-                    dismiss(popup, highlight, index);
+                    unlight(highlight, index);
+                    close_popup(popup, index);
                 }
             }))
         >
@@ -782,7 +778,6 @@ fn card_popover(
         popup,
         on_toggle,
         open,
-        highlight,
         ..
     } = shared;
     let is_used = move || used.with(|u| u.get(index).copied().unwrap_or(false));
@@ -818,12 +813,16 @@ fn card_popover(
             }))
         >
             <div class="pop-head" data-kind=kind.attr()>
-                <span class="pop-kind">
-                    <span>{say_text(i18n, kind.message())}</span>
-                    {order_note(kind.topic(), i18n)}
-                </span>
-                // The dialog is already labelled with this sentence.
-                <span class="pop-sentence" aria-hidden="true">{boxed_fn(Box::new(move || sentence.get()))}</span>
+                // For when the popup covers the card. The dialog's label says the same.
+                <span class="pop-picture" aria-hidden="true">{card_picture(index, clue, shared)}</span>
+                <div class="pop-says">
+                    <span class="pop-kind">
+                        <span>{say_text(i18n, kind.message())}</span>
+                        {order_note(kind.topic(), i18n)}
+                    </span>
+                    // The dialog is already labelled with this sentence.
+                    <span class="pop-sentence" aria-hidden="true">{boxed_fn(Box::new(move || sentence.get()))}</span>
+                </div>
             </div>
             <div class="pop-actions">
                 <button
@@ -834,7 +833,7 @@ fn card_popover(
                 >
                     {boxed_fn(Box::new(move || i18n.say(if is_used() { "clue-uncross" } else { "clue-cross-out" }, &[])))}
                 </button>
-                <button type="button" class="pop-close" data-act="close" on:click=boxed_ev(Box::new(move |_| dismiss(popup, highlight, index)))>
+                <button type="button" class="pop-close" data-act="close" on:click=boxed_ev(Box::new(move |_| close()))>
                     {say_text(i18n, "action-close")}
                 </button>
                 <button type="button" class="explain" aria-label=say_text(i18n, "clue-explain") on:click=boxed_ev(Box::new(explain))>"?"</button>

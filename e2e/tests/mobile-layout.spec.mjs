@@ -129,7 +129,7 @@ phoneTest('on an upright phone the clue dock stays small and keeps one height on
   }
 });
 
-phoneTest('held upright, Close puts a clue popup and its highlight away and gives the dock back', async ({ page }) => {
+phoneTest('held upright, a clue popup shows its clue, Close keeps the clue selected, and a tap on nothing lets it go', async ({ page }) => {
   for (const viewport of [...uprightPhones, { width: 820, height: 1180 }]) {
     const name = `${viewport.width}x${viewport.height}`;
     await page.setViewportSize(viewport);
@@ -138,10 +138,21 @@ phoneTest('held upright, Close puts a clue popup and its highlight away and give
     const popup = await box(page, '.clue .popover');
     const dock = await box(page, '.clue-dock');
     assert.ok(popup.y >= dock.y - 1, `${name}: popup reaches ${dock.y - popup.y}px over the board`);
+    const marks = (within) => page.locator(`.clue[data-lit=true] ${within} .tile`).evaluateAll((els) => els.map((e) => e.dataset.mark));
+    assert.ok(await page.locator('.pop-picture').isVisible(), `${name}: popup shows the clue`);
+    assert.deepEqual(await marks('.pop-picture'), await marks('.clue-btn'), `${name}: with the card's borders`);
     await page.locator('.clue .popover').getByRole('button', { name: 'Close' }).click();
     await page.locator('.clue .popover').waitFor({ state: 'detached' });
-    assert.equal(await page.locator('.clue[data-lit=true]').count(), 0, `${name}: highlight is out`);
+    assert.equal(await page.locator('.clue[data-lit=true]').count(), 1, `${name}: the clue stays selected`);
     await page.waitForFunction(() => document.activeElement?.classList.contains('clue-btn'));
+    // Opening a tile and tapping away closes only the tile's popup.
+    await page.locator('.cand[data-status=candidate]').first().click();
+    await page.locator('#pop-primary').waitFor();
+    await page.locator('.topbar').click({ position: { x: 2, y: 2 } });
+    await page.locator('.cell .popover').waitFor({ state: 'detached' });
+    assert.equal(await page.locator('.clue[data-lit=true]').count(), 1, `${name}: still selected after a tile popup`);
+    await page.locator('.code').click({ position: { x: 1, y: 1 } });
+    await page.waitForFunction(() => !document.querySelector('.clue[data-lit=true]'));
   }
 });
 

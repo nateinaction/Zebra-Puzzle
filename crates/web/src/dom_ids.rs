@@ -100,6 +100,12 @@ pub const CONFIRM_CLOSE: &str = "confirm-close";
 pub const SEL_DIALOG: &str = "[role=dialog]";
 /// One cell of the board.
 pub const SEL_CELL: &str = ".cell";
+/// Where a click leaves the highlighted clue alone: controls, messages, dialogs
+/// with what is behind them, and the whole board, so that a tap landing between
+/// two tiles does not lose the clue.
+pub const SEL_KEEPS_HIGHLIGHT: &str = "button, a, .board-wrap, .toast, .note, .notice, \
+    .status-won, .status-lost, .dock-note, .branch-trial, .trial-caption, \
+    .menu-scrim, .scrim, [role=dialog]";
 /// Selector matching the board cell popover.
 pub const SEL_CELL_POPOVER: &str = ".cell .popover";
 /// Selector matching a clue card popover.
