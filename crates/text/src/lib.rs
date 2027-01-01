@@ -13,6 +13,7 @@ use zebra_core::clue::Clue;
 use zebra_core::grid::Tile;
 use zebra_core::language::Language;
 use zebra_core::tiles::{Gender, Name};
+use zebra_core::tutorial::{DeadEnd, Reason};
 
 const ENGLISH: &str = include_str!("../locales/en.ftl");
 const SPANISH: &str = include_str!("../locales/es.ftl");
@@ -53,6 +54,7 @@ const CASE_DAT: u8 = 1 << 2;
 const CASE_INS: u8 = 1 << 3;
 const CASE_SO: u8 = 1 << 4;
 
+const A_KEYS: [&str; 5] = ["a", "a_of", "a_dat", "a_ins", "a_so"];
 const B_KEYS: [&str; 5] = ["b", "b_of", "b_dat", "b_ins", "b_so"];
 const C_KEYS: [&str; 5] = ["c", "c_of", "c_dat", "c_ins", "c_so"];
 
@@ -348,8 +350,18 @@ impl Text {
         turned: bool,
         name: impl Fn(Tile) -> Option<Name>,
     ) -> Result<String, TextError> {
+        self.clue_turned_dyn(*clue, turned, &name)
+    }
+
+    #[inline(never)]
+    fn clue_turned_dyn(
+        &self,
+        clue: Clue,
+        turned: bool,
+        name: &dyn Fn(Tile) -> Option<Name>,
+    ) -> Result<String, TextError> {
         let named = |t: Tile| name(t).ok_or(TextError::UnnamedTile(t));
-        match *clue {
+        match clue {
             Clue::Near(a, b) => {
                 let mut args = FluentArgs::with_capacity(2);
                 args.set("a", self.tile_phrase("tile-subject", &named(a)?)?);
@@ -401,6 +413,263 @@ impl Text {
                 self.format_args("clue-open", Some(&args)).map(capitalized)
             }
         }
+    }
+
+    /// Formats a list of 0-based board positions as 1-based numbers joined by
+    /// the locale's disjunction (e.g. `"1"`, `"1 or 2"`, `"1, 2 or 3"`).
+    ///
+    /// # Errors
+    /// Returns a [`TextError`] if the list message is missing or fails to format.
+    pub fn position_list(&self, positions: &[u8]) -> Result<String, TextError> {
+        let numbers: Vec<String> = positions.iter().map(|&p| (p + 1).to_string()).collect();
+        match numbers.split_last() {
+            Some((last, rest)) if !rest.is_empty() => {
+                let first = rest.join(", ");
+                self.format(
+                    "tutorial-list-or",
+                    &[("first", Arg::from(&first)), ("last", Arg::from(last))],
+                )
+            }
+            Some((only, _)) => Ok(only.clone()),
+            None => Ok(String::new()),
+        }
+    }
+
+    /// Formats a structured tutorial [`Reason`] into a localized, capitalized
+    /// sentence using grammatical forms for every tile name.
+    ///
+    /// # Errors
+    /// Returns a [`TextError`] if a tile has no name or a message fails to format.
+    pub fn tutorial_reason(
+        &self,
+        reason: Reason,
+        positions: &[u8],
+        turned: bool,
+        name: &dyn Fn(Tile) -> Option<Name>,
+    ) -> Result<String, TextError> {
+        let positions_text = self.position_list(positions)?;
+        let extra = [("positions", Arg::from(&positions_text))];
+        match reason {
+            Reason::DirectionalAfter { tile, other } => {
+                let id = if turned {
+                    "tutorial-reason-directional-after-turned"
+                } else {
+                    "tutorial-reason-directional-after"
+                };
+                self.tutorial_tile_message(id, tile, Some(other), None, &extra, name)
+            }
+            Reason::DirectionalBefore { tile, other } => {
+                let id = if turned {
+                    "tutorial-reason-directional-before-turned"
+                } else {
+                    "tutorial-reason-directional-before"
+                };
+                self.tutorial_tile_message(id, tile, Some(other), None, &extra, name)
+            }
+            Reason::Vertical { tile, other } => self.tutorial_tile_message(
+                "tutorial-reason-vertical",
+                tile,
+                Some(other),
+                None,
+                &extra,
+                name,
+            ),
+            Reason::EitherSubject {
+                tile,
+                first,
+                second,
+            } => self.tutorial_tile_message(
+                "tutorial-reason-either-subject",
+                tile,
+                Some(first),
+                Some(second),
+                &extra,
+                name,
+            ),
+            Reason::EitherBranch {
+                subject,
+                tile,
+                other,
+            } => self.tutorial_tile_message(
+                "tutorial-reason-either-branch",
+                tile,
+                Some(subject),
+                Some(other),
+                &extra,
+                name,
+            ),
+            Reason::EitherOther {
+                tile,
+                first,
+                second,
+            } => self.tutorial_tile_message(
+                "tutorial-reason-either-other",
+                tile,
+                Some(first),
+                Some(second),
+                &extra,
+                name,
+            ),
+            Reason::Near { tile, other } => self.tutorial_tile_message(
+                "tutorial-reason-near",
+                tile,
+                Some(other),
+                None,
+                &extra,
+                name,
+            ),
+            Reason::BetweenMiddle { tile, a, b } => self.tutorial_tile_message(
+                "tutorial-reason-between-middle",
+                tile,
+                Some(a),
+                Some(b),
+                &extra,
+                name,
+            ),
+            Reason::BetweenOuter { tile, middle, far } => self.tutorial_tile_message(
+                "tutorial-reason-between-outer",
+                tile,
+                Some(middle),
+                Some(far),
+                &extra,
+                name,
+            ),
+        }
+    }
+
+    /// Formats a tutorial [`DeadEnd`] into a localized, capitalized sentence.
+    ///
+    /// # Errors
+    /// Returns a [`TextError`] if a tile has no name or a message fails to format.
+    pub fn tutorial_dead_end(
+        &self,
+        end: DeadEnd,
+        turned: bool,
+        name: &dyn Fn(Tile) -> Option<Name>,
+    ) -> Result<String, TextError> {
+        match end {
+            DeadEnd::Clue(Clue::Vertical(a, b)) => {
+                self.tutorial_tile_message("tutorial-dead-vertical", a, Some(b), None, &[], name)
+            }
+            DeadEnd::Clue(clue) => {
+                let sentence = self.clue_turned(&clue, turned, name)?;
+                self.format("tutorial-dead-clue", &[("clue", Arg::from(&sentence))])
+                    .map(capitalized)
+            }
+            DeadEnd::NoPlace(tile) => {
+                self.tutorial_tile_message("tutorial-dead-no-place", tile, None, None, &[], name)
+            }
+        }
+    }
+
+    /// Formats why `tile` still fits at `position`, either with witness
+    /// placements of the clue's other tiles or noting that the clue does not
+    /// rule it out.
+    ///
+    /// # Errors
+    /// Returns a [`TextError`] if a tile has no name or a message fails to format.
+    pub fn tutorial_still_fits(
+        &self,
+        tile: Tile,
+        position: u8,
+        witness: Option<&[(Tile, u8)]>,
+        name: &dyn Fn(Tile) -> Option<Name>,
+    ) -> Result<String, TextError> {
+        let Some(others) = witness.filter(|w| !w.is_empty()) else {
+            return self.tutorial_tile_message(
+                "tutorial-not-ruled-out-by-clue",
+                tile,
+                None,
+                None,
+                &[],
+                name,
+            );
+        };
+        let mut parts = Vec::with_capacity(others.len());
+        for &(other, pos) in others {
+            let other_name = name(other).ok_or(TextError::UnnamedTile(other))?;
+            let phrase = self.tile_phrase("tile-def", &other_name)?;
+            parts.push(self.format(
+                "tutorial-at-position",
+                &[("a", Arg::from(&phrase)), ("position", Arg::from(pos + 1))],
+            )?);
+        }
+        let joined = match parts.as_slice() {
+            [only] => only.clone(),
+            [first, second] => self.format(
+                "tutorial-list-and",
+                &[("first", Arg::from(first)), ("second", Arg::from(second))],
+            )?,
+            many => {
+                let (last, rest) = many
+                    .split_last()
+                    .map_or((String::new(), &[][..]), |(l, r)| (l.clone(), r));
+                let first = rest.join(", ");
+                self.format(
+                    "tutorial-list-and",
+                    &[("first", Arg::from(&first)), ("second", Arg::from(&last))],
+                )?
+            }
+        };
+        let extra = [
+            ("position", Arg::from(position + 1)),
+            ("others", Arg::from(&joined)),
+        ];
+        self.tutorial_tile_message("tutorial-still-fits", tile, None, None, &extra, name)
+    }
+
+    /// Formats a tutorial message naming 1, 2, or 3 tiles (`a`, optional `b`
+    /// and `c`) with full grammatical case forms and optional extra arguments,
+    /// capitalizing the resulting sentence.
+    ///
+    /// # Errors
+    /// Returns a [`TextError`] if a tile has no name or the message fails to format.
+    pub fn tutorial_tile_message(
+        &self,
+        id: &str,
+        a: Tile,
+        b: Option<Tile>,
+        c: Option<Tile>,
+        extra: &[(&str, Arg<'_>)],
+        name: &dyn Fn(Tile) -> Option<Name>,
+    ) -> Result<String, TextError> {
+        let mut args = FluentArgs::with_capacity(12 + extra.len());
+        let na = name(a).ok_or(TextError::UnnamedTile(a))?;
+        args.set("tile", na.text.clone());
+        self.add_all_tile_phrases(&mut args, A_KEYS, &na)?;
+        if let Some(tb) = b {
+            let nb = name(tb).ok_or(TextError::UnnamedTile(tb))?;
+            self.add_all_tile_phrases(&mut args, B_KEYS, &nb)?;
+        }
+        if let Some(tc) = c {
+            let nc = name(tc).ok_or(TextError::UnnamedTile(tc))?;
+            self.add_all_tile_phrases(&mut args, C_KEYS, &nc)?;
+        }
+        for (key, value) in extra {
+            match value {
+                Arg::Text(text) => args.set(*key, text.as_ref()),
+                Arg::Number(number) => args.set(*key, *number),
+            }
+        }
+        self.format_args(id, Some(&args)).map(capitalized)
+    }
+
+    /// Populates every grammatical case supported by the current locale for
+    /// `name` under `keys`.
+    fn add_all_tile_phrases(
+        &self,
+        args: &mut FluentArgs<'_>,
+        keys: [&'static str; 5],
+        name: &Name,
+    ) -> Result<(), TextError> {
+        let mut mask = CASE_DEF | CASE_OF | CASE_SO;
+        if self.has_message("tile-dat") {
+            mask |= CASE_DAT;
+        }
+        if self.has_message("tile-ins") {
+            mask |= CASE_INS;
+        }
+        self.add_object_phrases(args, keys, mask, name)
     }
 
     /// One tile in a sentence, by the message `kind` names. The message sees
@@ -1099,10 +1368,50 @@ mod tests {
     #[wasm_bindgen_test::wasm_bindgen_test]
     fn every_message_formats_in_every_language() {
         let text_names = [
-            "name", "nom", "gen", "dat", "ins", "g", "a", "b", "c", "b_of", "c_of", "b_dat",
-            "c_dat", "b_ins", "c_ins", "b_so", "c_so", "family", "tile", "tiles", "clues", "clue",
-            "kind", "cell", "detail", "section", "topic", "what", "time", "total", "first",
+            "name",
+            "nom",
+            "gen",
+            "dat",
+            "ins",
+            "g",
+            "a",
+            "a_of",
+            "a_dat",
+            "a_ins",
+            "a_so",
+            "b",
+            "c",
+            "b_of",
+            "c_of",
+            "b_dat",
+            "c_dat",
+            "b_ins",
+            "c_ins",
+            "b_so",
+            "c_so",
+            "family",
+            "tile",
+            "tiles",
+            "clues",
+            "clue",
+            "kind",
+            "cell",
+            "detail",
+            "section",
+            "topic",
+            "what",
+            "time",
+            "total",
+            "first",
             "second",
+            "last",
+            "label",
+            "positions",
+            "others",
+            "reason",
+            "finish",
+            "discard",
+            "keep",
         ];
         let number_names = [
             "position",
@@ -1122,6 +1431,7 @@ mod tests {
             "current",
             "remaining",
             "on",
+            "number",
         ];
         for l in Language::ALL {
             let text = Text::new(l).expect("text");
@@ -1392,5 +1702,170 @@ mod tests {
             Text::from_source("!!", ""),
             Err(TextError::BadSource(_))
         ));
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn tutorial_reasons_dead_ends_and_witnesses_format_in_every_language() {
+        use zebra_core::tutorial::{DeadEnd, Reason};
+        let reasons = [
+            Reason::DirectionalAfter {
+                tile: tile(0, 0),
+                other: tile(1, 0),
+            },
+            Reason::DirectionalBefore {
+                tile: tile(0, 0),
+                other: tile(1, 0),
+            },
+            Reason::Vertical {
+                tile: tile(0, 0),
+                other: tile(1, 0),
+            },
+            Reason::EitherSubject {
+                tile: tile(0, 0),
+                first: tile(1, 0),
+                second: tile(1, 1),
+            },
+            Reason::EitherBranch {
+                subject: tile(0, 0),
+                tile: tile(1, 0),
+                other: tile(1, 1),
+            },
+            Reason::EitherOther {
+                tile: tile(1, 2),
+                first: tile(1, 0),
+                second: tile(1, 1),
+            },
+            Reason::Near {
+                tile: tile(0, 0),
+                other: tile(1, 0),
+            },
+            Reason::BetweenMiddle {
+                tile: tile(0, 0),
+                a: tile(1, 0),
+                b: tile(2, 0),
+            },
+            Reason::BetweenOuter {
+                tile: tile(1, 0),
+                middle: tile(0, 0),
+                far: tile(2, 0),
+            },
+        ];
+        let dead_ends = [
+            DeadEnd::Clue(Clue::Vertical(tile(0, 0), tile(1, 0))),
+            DeadEnd::Clue(Clue::Directional {
+                left: tile(0, 0),
+                right: tile(1, 0),
+            }),
+            DeadEnd::NoPlace(tile(0, 0)),
+        ];
+        for l in Language::ALL {
+            let text = Text::new(l).expect("text");
+            let names = name_in(l);
+            for reason in reasons {
+                for positions in [&[0u8][..], &[0, 3][..], &[0, 1, 2][..]] {
+                    for turned in [false, true] {
+                        let out = text
+                            .tutorial_reason(reason, positions, turned, &names)
+                            .expect("reason");
+                        assert!(
+                            out.chars().next().is_some_and(char::is_uppercase),
+                            "{l:?} {reason:?}: {out}"
+                        );
+                        assert!(out.ends_with('.'), "{l:?} {reason:?}: {out}");
+                    }
+                }
+            }
+            for end in dead_ends {
+                for turned in [false, true] {
+                    let out = text
+                        .tutorial_dead_end(end, turned, &names)
+                        .expect("dead end");
+                    assert!(out.ends_with('.'), "{l:?} {end:?}: {out}");
+                }
+            }
+            for witness in [
+                None,
+                Some(&[(tile(1, 0), 0)][..]),
+                Some(&[(tile(1, 0), 0), (tile(1, 1), 2)][..]),
+            ] {
+                let out = text
+                    .tutorial_still_fits(tile(0, 0), 1, witness, &names)
+                    .expect("still fits");
+                assert!(out.ends_with('.'), "{l:?}: {out}");
+            }
+        }
+    }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn tutorial_reason_grammar_golden_checks() {
+        use zebra_core::tutorial::Reason;
+        // Golden checks for turned orientation and German/Russian grammar.
+        let en = Text::new(Language::English).expect("en");
+        let en_names = name_in(Language::English);
+        assert_eq!(
+            en.tutorial_reason(
+                Reason::DirectionalAfter {
+                    tile: tile(1, 0),
+                    other: tile(0, 0)
+                },
+                &[3],
+                false,
+                &en_names,
+            )
+            .expect("en"),
+            "If the apple were in position 4, the dog would have nowhere to go to its right."
+        );
+        assert_eq!(
+            en.tutorial_reason(
+                Reason::DirectionalAfter {
+                    tile: tile(1, 0),
+                    other: tile(0, 0)
+                },
+                &[3],
+                true,
+                &en_names,
+            )
+            .expect("en turned"),
+            "If the apple were in position 4, the dog would have nowhere to go below it."
+        );
+        let de = Text::new(Language::German).expect("de");
+        let de_names = name_in(Language::German);
+        // Bear (0, 5) takes weak dative "dem Bären".
+        let de_branch = de
+            .tutorial_reason(
+                Reason::EitherBranch {
+                    subject: tile(1, 0),
+                    tile: tile(0, 5),
+                    other: tile(0, 0),
+                },
+                &[1],
+                false,
+                &de_names,
+            )
+            .expect("de");
+        assert!(
+            de_branch.contains("dem Bären") && de_branch.contains("dem Hund"),
+            "expected German dative in: {de_branch}"
+        );
+        let ru = Text::new(Language::Russian).expect("ru");
+        let ru_names = name_in(Language::Russian);
+        // Bear (0, 5) takes genitive "медведя" after "для" and instrumental "медведем".
+        let ru_dir = ru
+            .tutorial_reason(
+                Reason::DirectionalAfter {
+                    tile: tile(1, 0),
+                    other: tile(0, 5),
+                },
+                &[3],
+                false,
+                &ru_names,
+            )
+            .expect("ru");
+        assert!(
+            ru_dir.contains("медведя"),
+            "expected Russian genitive in: {ru_dir}"
+        );
     }
 }

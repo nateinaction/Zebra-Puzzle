@@ -233,27 +233,34 @@ pub fn close_on_tab_focusout(
 /// never clips them, and shifts sideways within visible bounds.
 // Same reason as `shift_into_view`: the rectangle is measured in float pixels.
 #[allow(clippy::float_arithmetic, clippy::float_cmp)]
-pub fn keep_popover_in_view() {
-    keep_in_view(dom_ids::SEL_CELL_POPOVER);
+pub fn keep_popover_in_view(scope: dom_ids::IdScope) {
+    keep_in_view(scope.id(dom_ids::POP_PRIMARY), dom_ids::SEL_CELL_POPOVER);
 }
 
 /// The same for the popup of a clue card, which flips above its card near the
 /// bottom of the clue rail.
-pub fn keep_clue_popover_in_view() {
-    keep_in_view(dom_ids::SEL_CLUE_POPOVER);
+pub fn keep_clue_popover_in_view(scope: dom_ids::IdScope) {
+    keep_in_view(
+        scope.id(dom_ids::CLUE_POP_PRIMARY),
+        dom_ids::SEL_CLUE_POPOVER,
+    );
 }
 
 // Same reason as `shift_into_view`: the rectangle is measured in float pixels.
 #[allow(clippy::float_arithmetic, clippy::float_cmp)]
-fn keep_in_view(selector: &'static str) {
+fn keep_in_view(primary_id: String, fallback_selector: &'static str) {
     set_timeout(
         move || {
             let Some(window) = web_sys::window() else {
                 return;
             };
-            let Some(pop) = window
-                .document()
-                .and_then(|d| d.query_selector(selector).ok().flatten())
+            let Some(document) = window.document() else {
+                return;
+            };
+            let Some(pop) = document
+                .get_element_by_id(&primary_id)
+                .and_then(|el| el.closest(fallback_selector).ok().flatten())
+                .or_else(|| document.query_selector(fallback_selector).ok().flatten())
             else {
                 return;
             };

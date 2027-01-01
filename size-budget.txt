@@ -27,7 +27,11 @@
 # clues with a branch crossed out (measured 17,040 B gzip, plus about 10%).
 # style.css 19000 -> 21500: held upright, a clue's popup takes the dock's place and
 # shows the clue's picture (measured 19,130 B gzip, plus about 10%).
+# zebra-web_bg.wasm 550000 -> 685000: #179 interactive tutorial (pure core guided
+# puzzle, witness/refutation/drill engine, 5 clue chapters + Either compare rounds,
+# guided coach and drill UI, and ~103 Fluent messages across all 6 languages;
+# measured 621,544 B gzip, plus about 10% rounded up to the next 5 KB).
 
-zebra-web_bg.wasm 550000
+zebra-web_bg.wasm 685000
 zebra-web.js 10000
 style.css 21500

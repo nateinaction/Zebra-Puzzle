@@ -298,6 +298,35 @@ pub fn clear_progress(puzzle: &str) {
     }
 }
 
+/// Pure check for whether raw `zebra.moves`, `zebra.marks`, and `zebra.time`
+/// entries represent a puzzle with actual player progress (at least one saved
+/// move/warning, a non-zero clue mark, or positive elapsed time). Simply
+/// opening a fresh puzzle writes all-zero marks and does not count.
+#[must_use]
+pub fn progress_entry_active(moves: Option<&str>, marks: Option<&str>, time: Option<&str>) -> bool {
+    let has_moves = moves
+        .and_then(|s| s.split_once('|'))
+        .is_some_and(|(_, payload)| !payload.is_empty());
+    let has_marks = marks
+        .and_then(|s| s.split_once('|'))
+        .is_some_and(|(_, payload)| payload.chars().any(|c| c != '0'));
+    let has_time = time
+        .and_then(|s| s.split_once('|'))
+        .and_then(|(_, payload)| payload.parse::<u32>().ok())
+        .is_some_and(|secs| secs > 0);
+    has_moves || has_marks || has_time
+}
+
+/// True when `localStorage` holds an in-progress puzzle with saved moves,
+/// non-zero clue marks, or elapsed time.
+#[must_use]
+pub fn has_saved_progress() -> bool {
+    let moves = read(MOVES);
+    let marks = read(MARKS);
+    let time = read(TIME);
+    progress_entry_active(moves.as_deref(), marks.as_deref(), time.as_deref())
+}
+
 /// Removes the saved seconds, as when the timer is turned off. A refusal leaves
 /// one small number behind that the next timed puzzle replaces, so it is only
 /// logged.
@@ -498,5 +527,35 @@ mod tests {
         assert!(is_malformed_entry("no-separator", id, false));
         assert!(is_malformed_entry(&format!("{id}|nope"), id, false));
         assert!(is_malformed_entry(&format!("{id}|10x"), id, false));
+    }
+
+    #[test]
+    fn progress_entry_active_ignores_untouched_boards_and_detects_real_progress() {
+        use super::progress_entry_active;
+        let id = "4x5/2/warning/v3/00";
+
+        assert!(!progress_entry_active(None, None, None));
+        assert!(!progress_entry_active(
+            None,
+            Some(&format!("{id}|00000")),
+            None
+        ));
+        assert!(!progress_entry_active(
+            Some(&format!("{id}|")),
+            Some(&format!("{id}|000")),
+            Some(&format!("{id}|0"))
+        ));
+        assert!(progress_entry_active(
+            Some(&format!("{id}|H0.0.0;")),
+            None,
+            None
+        ));
+        assert!(progress_entry_active(Some(&format!("{id}|!")), None, None));
+        assert!(progress_entry_active(
+            None,
+            Some(&format!("{id}|01000")),
+            None
+        ));
+        assert!(progress_entry_active(None, None, Some(&format!("{id}|12"))));
     }
 }

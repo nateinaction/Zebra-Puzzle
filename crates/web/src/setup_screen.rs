@@ -10,7 +10,7 @@ use zebra_data::PlayerData;
 
 use crate::config::random_seed;
 use crate::dom::{after_paint, focus_soon};
-use crate::dom_ids::SETUP_SHORTAGE;
+use crate::dom_ids::{SETUP_SHORTAGE, SETUP_START};
 use crate::i18n::I18n;
 use crate::setup::{
     build, open_cap, presets, stepped, suggested_open, validate_inputs, Planned, SetupError,
@@ -386,8 +386,9 @@ pub fn SetupScreen(
     view! {
         <main class="page setup">
             <div class="page-head"><h2>{say_text(i18n, "setup-heading")}</h2></div>
+            <crate::tutorial::WelcomeOffer i18n data notice />
             <form novalidate on:submit=submit>
-                <p><button type="submit" class="primary" aria-disabled=boxed_fn(Box::new(move || bool_attr(starting.get())))>
+                <p><button type="submit" id=SETUP_START class="primary" aria-disabled=boxed_fn(Box::new(move || bool_attr(starting.get())))>
                     {boxed_fn(Box::new(move || say(if starting.get() { "setup-starting" } else { "setup-start" }, &[])))}
                 </button></p>
                 <p role="status" class="visually-hidden">

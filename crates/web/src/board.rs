@@ -22,13 +22,13 @@ use crate::dom::{
     close_on_tab_focusout, focus_id, focus_soon, is_portrait, keep_popover_in_view,
     schedule_tab_exit, target_within,
 };
-use crate::dom_ids;
+use crate::dom_ids::{self, IdScope};
 use crate::game::{
-    self, candidate_columns, candidate_id, candidate_mark, cell_id, first_playable_candidate,
-    parse_id, reach_attr, scroll_edges, step_candidate, step_cell, tile_status, Focused, Step,
-    TileStatus,
+    self, candidate_columns, candidate_mark, first_playable_candidate, parse_id, reach_attr,
+    scroll_edges, step_candidate, step_cell, tile_status, Focused, Step, TileStatus,
 };
 use crate::i18n::I18n;
+use crate::tutorial::Coach;
 use crate::ui::{bool_attr, boxed_ev, boxed_fn, say_text};
 
 /// An index as the core's `u8`; boards are far smaller than 256, so the
@@ -147,6 +147,10 @@ pub fn Board(
     /// Interface text and language.
     i18n: I18n,
 ) -> impl IntoView {
+    let scope = use_context::<IdScope>().unwrap_or(IdScope::MAIN);
+    let coach = use_context::<Coach>();
+    let cell_id = move |r: usize, c: usize| scope.cell_id(r, c);
+    let candidate_id = move |r: usize, c: usize, t: usize| scope.candidate_id(r, c, t);
     let cursor = RwSignal::new((0usize, 0usize));
     let popover = RwSignal::new(None::<Pop>);
     let pop_tabbing = StoredValue::new(false);
@@ -343,8 +347,8 @@ pub fn Board(
         clue_pop.set(None);
         popover_open.set(true);
         popover.set(Some(Pop { r, c, t }));
-        keep_popover_in_view();
-        focus_soon(dom_ids::POP_PRIMARY.to_string());
+        keep_popover_in_view(scope);
+        focus_soon(scope.id(dom_ids::POP_PRIMARY));
     };
 
     let origin_id = move |p: Pop| match p.t {
@@ -430,7 +434,8 @@ pub fn Board(
             .map(|e| e.id())
             .unwrap_or_default();
         let key = ev.key();
-        match parse_id(&id) {
+        let local_id = scope.strip(&id).unwrap_or(&id);
+        match parse_id(local_id) {
             Some(Focused::Cell(r, c)) => {
                 let (nr, nc) = match key.as_str() {
                     "i" => {
@@ -567,8 +572,20 @@ pub fn Board(
                 let is_locked_hidden = Memo::new(move |_| {
                     with_base_cell(r, c, &|cv| cv.hidden.contains(&small(t)))
                 });
+                let is_marked = Memo::new(move |_| {
+                    coach.is_some_and(|k| {
+                        k.marked.with(|f| {
+                            f.iter().any(|x| {
+                                usize::from(x.cell.category) == r
+                                    && usize::from(x.cell.position) == c
+                                    && usize::from(x.tile) == t
+                            })
+                        })
+                    })
+                });
                 let label = move || {
-                    let id = match status.get() {
+                    let st = status.get();
+                    let id = match st {
                         TileStatus::Candidate => {
                             mark.get().map_or("candidate-open", Mark::candidate_message)
                         }
@@ -580,7 +597,12 @@ pub fn Board(
                         }
                         TileStatus::RuledOut => "candidate-ruled-out",
                     };
-                    say(id, &[("tile", Arg::from(tile_name(r, t)))])
+                    let base = say(id, &[("tile", Arg::from(tile_name(r, t)))]);
+                    if st == TileStatus::Candidate && is_marked.get() {
+                        say("candidate-marked", &[("label", Arg::from(&base))])
+                    } else {
+                        base
+                    }
                 };
                 let art = tile_art(
                     families,
@@ -596,6 +618,7 @@ pub fn Board(
                         class="cand"
                         tabindex="-1"
                         data-status=boxed_fn(Box::new(move || status.get().attr()))
+                        data-cross=boxed_fn(Box::new(move || bool_attr(is_marked.get())))
                         data-lit=boxed_fn(Box::new(move || bool_attr(mark.get().is_some())))
                         data-mark=boxed_fn(Box::new(move || mark.get().map(Mark::attr)))
                         data-open=boxed_fn(Box::new(move || bool_attr(popover.get() == Some(Pop { r, c, t: Some(t) }))))
@@ -642,6 +665,7 @@ pub fn Board(
                         }))
                     >
                         {art}
+                        {coach.map(|_| view! { <span class="cand-cross" aria-hidden="true">"\u{2715}"</span> })}
                     </button>
                 }
             })
@@ -779,7 +803,7 @@ pub fn Board(
                                     <span class="pop-name">{boxed_fn(Box::new(pop_name))}</span>
                                 </div>
                                 <div class="pop-actions">
-                                <button type="button" id=dom_ids::POP_PRIMARY data-act=first.attr() on:click=boxed_ev(Box::new(move |_| do_pop(first)))>
+                                <button type="button" id=scope.id(dom_ids::POP_PRIMARY) data-act=first.attr() on:click=boxed_ev(Box::new(move |_| do_pop(first)))>
                                     {say_text(i18n, second)}
                                 </button>
                                 <Show when=boxed_fn(Box::new(move || hide))>

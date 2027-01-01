@@ -341,6 +341,22 @@ impl PlayerData {
         self.counts_results() || self.counts_wrong_moves() || self.is_timing()
     }
 
+    /// True if any finished-puzzle stat, time, or detail has been saved.
+    #[must_use]
+    pub fn has_saved_stats(&self) -> bool {
+        self.totals
+            .by_kind
+            .values()
+            .any(|t| t.wins > 0 || t.losses > 0)
+            || self.times.by_kind.values().any(|t| t.solved > 0)
+            || self.details.by_kind.values().any(|d| {
+                d.warnings > 0
+                    || d.unaided_wins > 0
+                    || d.best_seconds.is_some()
+                    || d.lost_seconds > 0
+            })
+    }
+
     /// The same data with every count gone, the ones not on show included. What
     /// is counted from now on, and every other setting, stays as chosen.
     #[must_use]

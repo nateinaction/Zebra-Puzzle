@@ -1,5 +1,65 @@
 //! Typed DOM element ids and CSS selectors shared across web modules.
 
+/// Prefix scoping board, clue-dock, and popover DOM IDs so a hidden in-progress
+/// puzzle and an active lesson screen never share duplicate element IDs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct IdScope(pub &'static str);
+
+impl IdScope {
+    /// Ordinary puzzle screen (unprefixed IDs).
+    pub const MAIN: Self = Self("");
+    /// Guided puzzle lesson screen.
+    pub const GUIDED: Self = Self("guided-");
+    /// Clue drills lesson screen.
+    pub const DRILL: Self = Self("drill-");
+
+    /// Returns `id` prefixed with this scope.
+    #[must_use]
+    pub fn id(self, id: &str) -> String {
+        if self.0.is_empty() {
+            id.to_string()
+        } else {
+            format!("{}{id}", self.0)
+        }
+    }
+
+    /// Strips this scope prefix from `id`, if present.
+    #[must_use]
+    pub fn strip(self, id: &str) -> Option<&str> {
+        id.strip_prefix(self.0)
+    }
+
+    /// Cell element id within this scope.
+    #[must_use]
+    pub fn cell_id(self, category: usize, position: usize) -> String {
+        format!("{}cell-{category}-{position}", self.0)
+    }
+
+    /// Candidate element id within this scope.
+    #[must_use]
+    pub fn candidate_id(self, category: usize, position: usize, tile: usize) -> String {
+        format!("{}cand-{category}-{position}-{tile}", self.0)
+    }
+
+    /// Clue list item id within this scope.
+    #[must_use]
+    pub fn clue_id(self, index: usize) -> String {
+        format!("{}clue-{index}", self.0)
+    }
+
+    /// Clue button id within this scope.
+    #[must_use]
+    pub fn clue_button_id(self, index: usize) -> String {
+        format!("{}clue-btn-{index}", self.0)
+    }
+
+    /// Clue filter count id within this scope.
+    #[must_use]
+    pub fn dock_filter_count_id(self, kind_attr: &str) -> String {
+        format!("{}dock-count-{kind_attr}", self.0)
+    }
+}
+
 /// Top-bar hamburger menu button.
 pub const MENU_BUTTON: &str = "menu-button";
 /// Top-bar navigation menu container.
@@ -42,6 +102,29 @@ pub const DOCK_HIDDEN_COUNT: &str = "dock-hidden-count";
 pub const EXPLAIN_CLOSE: &str = "explain-close";
 /// Heading element inside the topic explainer dialog.
 pub const EXPLAIN_TITLE: &str = "explain-title";
+/// "Practice this clue" button inside the topic explainer dialog.
+pub const EXPLAIN_PRACTICE: &str = "explain-practice";
+
+/// "New here?" tutorial offer card on the setup screen.
+pub const TUTORIAL_OFFER: &str = "tutorial-offer";
+/// Button starting the guided puzzle from the "New here?" offer.
+pub const TUTORIAL_OFFER_START: &str = "tutorial-offer-start";
+/// Button dismissing the "New here?" offer.
+pub const TUTORIAL_OFFER_DISMISS: &str = "tutorial-offer-dismiss";
+/// Primary setup start button, focused when the tutorial offer is dismissed.
+pub const SETUP_START: &str = "setup-start";
+/// Heading of the guided coach panel.
+pub const COACH_HEADING: &str = "coach-heading";
+/// Completion action at the end of the guided puzzle.
+pub const GUIDED_DONE_ACTION: &str = "guided-done-action";
+/// Heading of the current drill round.
+pub const DRILL_HEADING: &str = "drill-heading";
+/// "Next" button advancing to the next drill round.
+pub const DRILL_NEXT: &str = "drill-next";
+/// Action button on the drill completion card.
+pub const DRILL_DONE_ACTION: &str = "drill-done-action";
+/// Clue panel container id (scoped by `IdScope`).
+pub const DOCK_CLUE_PANEL: &str = "dock-clue-panel";
 
 /// Top-bar feedback trigger button.
 pub const FEEDBACK_BUTTON: &str = "feedback-button";
@@ -104,7 +187,7 @@ pub const SEL_CELL: &str = ".cell";
 /// with what is behind them, and the whole board, so that a tap landing between
 /// two tiles does not lose the clue.
 pub const SEL_KEEPS_HIGHLIGHT: &str = "button, a, .board-wrap, .toast, .note, .notice, \
-    .status-won, .status-lost, .dock-note, .branch-trial, .trial-caption, \
+    .status-won, .status-lost, .dock-note, .branch-trial, .trial-caption, .coach, \
     .menu-scrim, .scrim, [role=dialog]";
 /// Selector matching the board cell popover.
 pub const SEL_CELL_POPOVER: &str = ".cell .popover";

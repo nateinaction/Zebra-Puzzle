@@ -35,6 +35,7 @@ pub mod timer;
 pub mod timer_view;
 pub mod toast;
 pub mod toolbar;
+pub mod tutorial;
 pub mod ui;
 
 #[cfg(test)]

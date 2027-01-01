@@ -31,6 +31,7 @@ style, a marker or a mark, not a color), **Color** or tone (never the only one),
 | State | Channels |
 |---|---|
 | Candidate | Text (name "tile, candidate"), Shape (solid border, full strength) |
+| Marked to hide (guided puzzle and clue drills) | Text (accessible name adds "marked to hide"; the coach's text names the tile and position), Shape (✕ badge in corner; uninvolved tiles dimmed), Color (red badge) |
 | Hidden | Text (name "tile, hidden"), Shape (dashed border, struck through), Color (dimmed) |
 | Tried hidden (in Try a path) | Text (name "tile, hidden while trying"), Shape (dashed border, struck through), Color (violet tint) |
 | Locked hidden (pre-checkpoint in Try a path) | Text (name "tile, hidden before trying"), `aria-disabled="true"`, Shape (dashed border, struck through), Color (dimmed) |
@@ -63,6 +64,8 @@ style, a marker or a mark, not a color), **Color** or tone (never the only one),
 | Making a large puzzle | Text (the Start button label changes to "Making your puzzle…"), `aria-disabled="true"`, Shape (dimmed button), Announcement (a status live region reading the same text) |
 | First-sight tip | Text, Shape (bordered note with a "Got it" button) |
 | Play-by-play notification | Text (it drops in from the top for two seconds, and can be swiped away), Announcement (the same words go to the live region, which is the copy assistive technology reads), Shape (a ⚠ mark on a warning) |
+| Coach move feedback (guided puzzle and clue drills) | Text (explains why a right move follows or why a refused tile still fits), Announcement (`role="status"` live region), Shape (✓ for right, ✖ for refused, plus left accent bar), Color (green for right, red for refused) |
+| "New here?" tutorial offer | Text (title, description, start button, and dismiss button label), Shape (bordered card with ✕ close button above the new-puzzle form) |
 
 ## Controls
 

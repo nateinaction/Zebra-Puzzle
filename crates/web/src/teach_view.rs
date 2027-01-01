@@ -23,7 +23,7 @@ use crate::toolbar::Screen;
 use crate::ui::{bool_attr, boxed_ev, boxed_fn, say_text, ModalDialog, PageHeader};
 
 /// The animals, fruit and food families the examples draw from.
-fn example_families() -> Vec<Family> {
+pub(crate) fn example_families() -> Vec<Family> {
     let sets = builtin_sets();
     ["animals", "fruit", "food"]
         .iter()
@@ -175,6 +175,7 @@ fn body(topic: Topic, i18n: I18n, heading_id: Option<&'static str>) -> impl Into
                 <div class="scenes">{pictures}</div>
                 {arrangement}
             </div>
+            {crate::tutorial::topic_practice_button(topic, heading_id.is_some(), i18n)}
         </div>
     }
 }
@@ -221,7 +222,7 @@ pub fn Explainer(
     /// The language in force.
     i18n: I18n,
 ) -> impl IntoView {
-    const FOCUS_CYCLE: &[&str] = &[dom_ids::EXPLAIN_CLOSE];
+    const FOCUS_CYCLE: &[&str] = &[dom_ids::EXPLAIN_CLOSE, dom_ids::EXPLAIN_PRACTICE];
     let on_close = Callback::new(move |()| {
         if let Some(topic) = open.get_untracked() {
             open.set(None);
@@ -264,6 +265,7 @@ pub fn HelpPage(
     view! {
         <main class="page">
             <PageHeader i18n screen name="help-page-title" />
+            <crate::tutorial::HelpLearnCard i18n />
             {topics}
         </main>
     }

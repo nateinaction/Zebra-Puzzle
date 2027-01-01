@@ -660,7 +660,7 @@ pub fn attach_hooks(
             }
             _ => next,
         };
-        let next = match record_details(
+        let mut next = match record_details(
             &next,
             categories,
             positions,
@@ -680,6 +680,8 @@ pub fn attach_hooks(
                 next
             }
         };
+        // Finishing any puzzle retires the "New here?" offer, even with stats off.
+        crate::teach::dismiss_tip(&mut next.tips.dismissed, crate::teach::NOTE_TUTORIAL);
         commit(data, notice, next);
     });
     elapsed
