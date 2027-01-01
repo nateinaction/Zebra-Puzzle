@@ -112,13 +112,14 @@ phoneTest('on an upright phone the clue dock stays small and keeps one height on
       const cut = await page.locator('.clue-panel').evaluate((e) => e.scrollHeight > e.clientHeight || e.scrollWidth > e.clientWidth);
       assert.equal(cut, false, `${name}: a clue is cut off on page ${at}`);
     }
-    // The last page holds a "between" clue, whose popup must leave the dock where it is.
+    // The last page holds a "between" clue, whose popup must leave the dock where it is
+    // and cover it rather than the board.
     await page.locator('.clue[data-cur] .clue-btn').last().click();
     const popup = await box(page, '.clue .popover');
     const dock = await box(page, '.clue-dock');
     assert.equal(dock.y + dock.height, viewport.height, `${name}: the popup moved the dock`);
-    assert.ok(popup.x >= 0 && popup.x + popup.width <= viewport.width && popup.y >= 0 && popup.y + popup.height <= dock.y,
-      `${name}: popup is on the screen, above the dock`);
+    assert.ok(popup.x >= 0 && popup.x + popup.width <= viewport.width && popup.y >= dock.y - 1 && popup.y + popup.height <= viewport.height + 1,
+      `${name}: popup is on the screen, over the dock and clear of the board`);
     // Opening the clue highlighted it, and leaving the popup keeps that.
     await page.waitForFunction(() => document.activeElement?.id === 'clue-pop-primary');
     await page.keyboard.press('Shift+Tab');
@@ -126,6 +127,40 @@ phoneTest('on an upright phone the clue dock stays small and keeps one height on
     assert.equal(await page.locator('.clue[data-lit=true]').count(), 1);
     assert.equal((await box(page, '.clue-dock')).height, first.height, `${name}: highlighting changed the dock height`);
   }
+});
+
+phoneTest('held upright, Close puts a clue popup and its highlight away and gives the dock back', async ({ page }) => {
+  for (const viewport of [...uprightPhones, { width: 820, height: 1180 }]) {
+    const name = `${viewport.width}x${viewport.height}`;
+    await page.setViewportSize(viewport);
+    await page.goto('/?c=4&p=4&o=2&seed=7');
+    await page.locator('.clue[data-cur] .clue-btn').first().click();
+    const popup = await box(page, '.clue .popover');
+    const dock = await box(page, '.clue-dock');
+    assert.ok(popup.y >= dock.y - 1, `${name}: popup reaches ${dock.y - popup.y}px over the board`);
+    await page.locator('.clue .popover').getByRole('button', { name: 'Close' }).click();
+    await page.locator('.clue .popover').waitFor({ state: 'detached' });
+    assert.equal(await page.locator('.clue[data-lit=true]').count(), 0, `${name}: highlight is out`);
+    await page.waitForFunction(() => document.activeElement?.classList.contains('clue-btn'));
+  }
+});
+
+phoneTest('on a wide upright screen an open clue hides its trial badge rather than losing it to the dock corner', async ({ page }) => {
+  await page.setViewportSize({ width: 820, height: 1180 });
+  await page.goto('/?c=4&p=4&o=2&seed=7');
+  await page.locator('#trial-start').click();
+  const card = page.locator('.clue[data-cur]').first();
+  const badge = () => card.evaluate((e) => getComputedStyle(e, '::after').display);
+  await card.locator('.clue-btn').click();
+  await page.locator('#clue-pop-primary').click();
+  await page.locator('.clue[data-trial=true]').waitFor();
+  assert.notEqual(await badge(), 'none', 'a clue hidden on a path wears the badge');
+  await card.locator('.clue-btn').click();
+  await card.locator('.popover').waitFor();
+  assert.equal(await badge(), 'none');
+  await page.keyboard.press('Escape');
+  await card.locator('.popover').waitFor({ state: 'detached' });
+  assert.notEqual(await badge(), 'none', 'the badge comes back');
 });
 
 phoneTest('on an upright phone candidate pictures fill their tiles', async ({ page }) => {

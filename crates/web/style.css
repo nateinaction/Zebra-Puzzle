@@ -380,7 +380,7 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
   .clue-dock[data-trial="deciding"] .dock-bar button { grid-row: 1 / -1; }
 }
 
-/* A clue's popup opens above the card, over the dock. */
+/* A clue's popup opens above the card. Held upright it covers the dock instead; see below. */
 .clue-panel .popover { position: absolute; left: 0; right: auto; top: auto; bottom: calc(100% + 6px); z-index: 70; flex-direction: column; align-items: stretch; width: max-content; max-width: min(21rem, calc(100vw - 16px)); max-height: calc(100vh - 16px); padding: 0; overflow: hidden auto; overscroll-behavior: contain; touch-action: none; }
 .clue-panel .pop-head { flex-direction: column; align-items: flex-start; gap: 4px; padding: 10px 12px; background: var(--tint); }
 .pop-kind { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-weight: 700; }
@@ -418,6 +418,25 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
 .clue[data-branch-trial="true"] :is(.picture, .words) { outline: 2px dashed var(--undone); outline-offset: 1px; }
 .pop-branches { display: grid; gap: 6px; padding: 8px; border-top: 1px solid var(--edge); }
 .clue-panel .popover .branch-cross { flex: 1 0 auto; padding: 4px 8px; }
+/* Held upright, the board is right above the dock, so a clue's popup takes the dock's
+   place and leaves the board, with the clue's tiles lit, in view. It hangs from the
+   dock, not from its card: one that ran off the side would widen the page, and a
+   phone then pushes the dock off the screen. Only a popup taller than the dock, as an
+   Either clue's can be, reaches over the board. */
+.clue-panel .pop-close { display: none; }
+@media (orientation: portrait) {
+  .clue-panel .clue:has(.popover) { position: static; }
+  /* The corner marks are placed by the card, and would jump to the dock's corner. */
+  .clue-panel .clue:has(.popover)::before, .clue-panel .clue:has(.popover)::after { display: none; }
+  .clue-panel .popover { --side: max(12px, 50% - 17rem); left: 0; right: 0; bottom: 0; gap: 0; width: auto; max-width: none; border-width: 2px 0 0; border-radius: 0; box-shadow: none; transform: none; }
+  .clue-panel .pop-head { flex: 1 0 auto; justify-content: center; padding: 10px var(--side); }
+  .clue-panel .pop-actions, .pop-branches { padding: 8px var(--side); }
+  .clue-panel .popover .pop-close { display: inline-flex; }
+}
+/* A phone's dock is hardly taller than the popup, so no strip of it is left showing. */
+@media (orientation: portrait) and (max-width: 600px) {
+  .clue-panel .popover { min-height: 100%; }
+}
 /* A screen too short for a popup scrolls it, so a finger may drag it up and down. */
 @media (max-height: 24rem) { .clue-panel .popover, .clue-panel .popover button { touch-action: pan-y; } }
 .pop-branch { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -562,12 +581,6 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
   .clue-panel [data-kind="between"] .stretch-arrow::before, .clue-panel [data-kind="between"] .stretch-arrow::after { left: auto; right: calc(-0.35rem - 1.2px); width: 0.7rem; height: 0.45rem; margin: 0; }
   .clue-panel [data-kind="between"] .stretch-arrow[data-end="true"]::after { bottom: -0.35rem; }
   .clue-panel [data-kind="between"] .stretch-arrow[data-start="true"]::before { top: -0.35rem; }
-
-  /* A clue's popup hangs from the dock, not from its card: one that ran off the side
-     would widen the page, and a phone then pushes the dock off the screen. */
-  .clue-panel .clue:has(.popover) { position: static; }
-  .clue-panel .clue:has(.popover)::before { display: none; }
-  .clue-panel .popover { left: 8px; right: 8px; width: auto; max-width: none; }
 
   /* Sentences need room to be read, so they keep a taller page. */
   .clue-panel:has(.words:not([hidden])) { height: auto; min-height: var(--band); max-height: max(var(--band), 30vh); align-content: flex-start; }
