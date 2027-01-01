@@ -532,6 +532,18 @@ fn unlight(highlight: RwSignal<Option<usize>>, index: usize) {
     }
 }
 
+/// Closes the popup of the clue at `index` and gives its card the focus back.
+fn close_popup(popup: RwSignal<Option<usize>>, index: usize) {
+    popup.set(None);
+    focus_soon(dom_ids::clue_button_id(index));
+}
+
+/// Puts the clue away, light and all, as Escape and the popup's Close button do.
+fn dismiss(popup: RwSignal<Option<usize>>, highlight: RwSignal<Option<usize>>, index: usize) {
+    unlight(highlight, index);
+    close_popup(popup, index);
+}
+
 /// What the cards share with the rest of the page.
 #[derive(Clone, Copy)]
 struct Shared {
@@ -594,10 +606,6 @@ fn card(item: Item, mode: Signal<Mode>, shared: Shared, i18n: I18n) -> impl Into
     };
     let is_lit = move || highlight.get() == Some(index);
     let is_open = move || popup.get() == Some(index);
-    let close = move || {
-        popup.set(None);
-        focus_soon(dom_ids::clue_button_id(index));
-    };
     view! {
         <li
             class="clue"
@@ -613,8 +621,7 @@ fn card(item: Item, mode: Signal<Mode>, shared: Shared, i18n: I18n) -> impl Into
             on:keydown=boxed_ev(Box::new(move |ev: web_sys::KeyboardEvent| {
                 if ev.key() == "Escape" && is_open() {
                     ev.stop_propagation();
-                    unlight(highlight, index);
-                    close();
+                    dismiss(popup, highlight, index);
                 }
             }))
         >
@@ -780,15 +787,7 @@ fn card_popover(
     } = shared;
     let is_used = move || used.with(|u| u.get(index).copied().unwrap_or(false));
     let pop_tabbing = StoredValue::new(false);
-    let close = move || {
-        popup.set(None);
-        focus_soon(dom_ids::clue_button_id(index));
-    };
-    // As with Escape or a second tap on the card, which the popup can cover.
-    let put_away = move |_| {
-        unlight(highlight, index);
-        close();
-    };
+    let close = move || close_popup(popup, index);
     let explain = move |_| {
         popup.set(None);
         crate::dom::focus_back_to(dom_ids::clue_button_id(index));
@@ -835,7 +834,7 @@ fn card_popover(
                 >
                     {boxed_fn(Box::new(move || i18n.say(if is_used() { "clue-uncross" } else { "clue-cross-out" }, &[])))}
                 </button>
-                <button type="button" class="pop-close" data-act="close" on:click=boxed_ev(Box::new(put_away))>
+                <button type="button" class="pop-close" data-act="close" on:click=boxed_ev(Box::new(move |_| dismiss(popup, highlight, index)))>
                     {say_text(i18n, "action-close")}
                 </button>
                 <button type="button" class="explain" aria-label=say_text(i18n, "clue-explain") on:click=boxed_ev(Box::new(explain))>"?"</button>

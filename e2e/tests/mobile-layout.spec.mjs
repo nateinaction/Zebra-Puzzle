@@ -145,6 +145,24 @@ phoneTest('held upright, Close puts a clue popup and its highlight away and give
   }
 });
 
+phoneTest('on a wide upright screen an open clue hides its trial badge rather than losing it to the dock corner', async ({ page }) => {
+  await page.setViewportSize({ width: 820, height: 1180 });
+  await page.goto('/?c=4&p=4&o=2&seed=7');
+  await page.locator('#trial-start').click();
+  const card = page.locator('.clue[data-cur]').first();
+  const badge = () => card.evaluate((e) => getComputedStyle(e, '::after').display);
+  await card.locator('.clue-btn').click();
+  await page.locator('#clue-pop-primary').click();
+  await page.locator('.clue[data-trial=true]').waitFor();
+  assert.notEqual(await badge(), 'none', 'a clue hidden on a path wears the badge');
+  await card.locator('.clue-btn').click();
+  await card.locator('.popover').waitFor();
+  assert.equal(await badge(), 'none');
+  await page.keyboard.press('Escape');
+  await card.locator('.popover').waitFor({ state: 'detached' });
+  assert.notEqual(await badge(), 'none', 'the badge comes back');
+});
+
 phoneTest('on an upright phone candidate pictures fill their tiles', async ({ page }) => {
   for (const viewport of uprightPhones) {
     await page.setViewportSize(viewport);

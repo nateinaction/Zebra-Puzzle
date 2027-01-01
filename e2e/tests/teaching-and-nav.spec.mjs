@@ -80,6 +80,8 @@ test('a ? opens its explanation, takes focus, and gives it back on Escape or Clo
   await page.keyboard.press('Enter');
   const button = page.locator('.clue .popover .explain');
   assert.equal(await button.getAttribute('aria-label'), 'What kind of clue is this?');
+  // The popup takes focus just after it opens, which would undo an earlier move to the "?".
+  await page.waitForFunction(() => document.activeElement?.id === 'clue-pop-primary');
   await button.focus();
   await page.keyboard.press('Enter');
   const dialog = page.getByRole('dialog');

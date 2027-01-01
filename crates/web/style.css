@@ -426,7 +426,8 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
 .clue-panel .pop-close { display: none; }
 @media (orientation: portrait) {
   .clue-panel .clue:has(.popover) { position: static; }
-  .clue-panel .clue:has(.popover)::before { display: none; }
+  /* The corner marks are placed by the card, and would jump to the dock's corner. */
+  .clue-panel .clue:has(.popover)::before, .clue-panel .clue:has(.popover)::after { display: none; }
   .clue-panel .popover { --side: max(12px, 50% - 17rem); left: 0; right: 0; bottom: 0; gap: 0; width: auto; max-width: none; border-width: 2px 0 0; border-radius: 0; box-shadow: none; transform: none; }
   .clue-panel .pop-head { flex: 1 0 auto; justify-content: center; padding: 10px var(--side); }
   .clue-panel .pop-actions, .pop-branches { padding: 8px var(--side); }
