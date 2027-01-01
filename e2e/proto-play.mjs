@@ -39,14 +39,14 @@ try {
     const before = await board();
     await page.locator('.clue:visible .clue-btn').first().click();
     await page.locator('.explain:visible').click(); await wait(200); await shot('explain');
-    await page.locator('#practise-topic').click(); await wait(300); await shot('practice');
+    await page.locator('#practice-topic').click(); await wait(300); await shot('practice');
     console.log('focus:', await page.evaluate(() => document.activeElement?.id)); await say('practice');
     await hideAll(); await page.locator('#drill-next').click(); await wait();
     await page.locator('#practice-back').click(); await wait(200);
     console.log('puzzle unchanged:', before === await board(), 'visible:', await page.locator('.clue:visible').count() > 0);
     await page.locator('#menu-button').click(); await page.locator('.menu button', { hasText: 'How to play' }).click(); await wait(200);
-    await shot('help'); console.log('practise buttons:', await page.locator('.topic .practise').count());
-    await page.locator('.topic .practise').last().click(); await wait(200); await say('from help');
+    await shot('help'); console.log('practice buttons:', await page.locator('.topic .practice-go').count());
+    await page.locator('.topic .practice-go').last().click(); await wait(200); await say('from help');
     await page.locator('#practice-back').click(); await wait(200);
     console.log('back on help:', await page.locator('.topic').count() > 0);
   } else {

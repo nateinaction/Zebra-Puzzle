@@ -175,7 +175,7 @@ fn body(topic: Topic, i18n: I18n, heading_id: Option<&'static str>) -> impl Into
                 <div class="scenes">{pictures}</div>
                 {arrangement}
             </div>
-            {crate::tutorial_prototype::practise_button(topic, heading_id.is_some())}
+            {crate::tutorial_prototype::practice_button(topic, heading_id.is_some())}
         </div>
     }
 }
@@ -222,7 +222,7 @@ pub fn Explainer(
     /// The language in force.
     i18n: I18n,
 ) -> impl IntoView {
-    const FOCUS_CYCLE: &[&str] = &[dom_ids::EXPLAIN_CLOSE, crate::tutorial_prototype::PRACTISE];
+    const FOCUS_CYCLE: &[&str] = &[dom_ids::EXPLAIN_CLOSE, crate::tutorial_prototype::PRACTICE];
     let on_close = Callback::new(move |()| {
         if let Some(topic) = open.get_untracked() {
             open.set(None);

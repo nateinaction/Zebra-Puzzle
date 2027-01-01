@@ -144,16 +144,16 @@ impl Practice {
 }
 
 /// The id of the practice button in the explanation sheet.
-pub const PRACTISE: &str = "practise-topic";
+pub const PRACTICE: &str = "practice-topic";
 
-/// "Practise this clue", under the explanation of a topic that has drills.
-pub fn practise_button(topic: Topic, in_sheet: bool) -> Option<impl IntoView> {
+/// "Practice this clue", under the explanation of a topic that has drills.
+pub fn practice_button(topic: Topic, in_sheet: bool) -> Option<impl IntoView> {
     let practice = use_context::<Practice>()?;
     chapter_name(topic).map(|_| {
         view! {
-            <button type="button" class="practise" id=in_sheet.then_some(PRACTISE)
+            <button type="button" class="practice-go" id=in_sheet.then_some(PRACTICE)
                 on:click=move |_| practice.start(Some(topic))>
-                {if topic == Topic::TryPath { "Practise trying a path" } else { "Practise this clue" }}
+                {if topic == Topic::TryPath { "Practice trying a path" } else { "Practice this clue" }}
             </button>
         }
     })
@@ -165,10 +165,10 @@ pub fn help_card() -> Option<impl IntoView> {
     Some(view! {
         <section class="learn-card">
             <h3>"Learn by playing"</h3>
-            <p>"Solve one small puzzle with a coach beside you, or practise each kind of clue on its own."</p>
+            <p>"Solve one small puzzle with a coach beside you, or practice each kind of clue on its own."</p>
             <div class="coach-actions">
                 <a class="coach-link" href="?tutorial=A">"Play the guided puzzle"</a>
-                <button type="button" class="practise" on:click=move |_| practice.start(None)>"Practise every clue"</button>
+                <button type="button" class="practice-go" on:click=move |_| practice.start(None)>"Practice every clue"</button>
             </div>
         </section>
     })
@@ -197,7 +197,7 @@ pub fn PracticeScreen(practice: Practice, i18n: I18n) -> impl IntoView {
     };
     view! {
         <div class="practice">
-            <div class="page-head"><button type="button" id="practice-back" class="practise" on:click=back>{to}</button></div>
+            <div class="page-head"><button type="button" id="practice-back" class="practice-go" on:click=back>{to}</button></div>
             <Drills i18n only=practice.topic.get_untracked() />
         </div>
     }
@@ -719,8 +719,8 @@ fn GuidedCoach(game: InGame) -> impl IntoView {
     let stage = Memo::new(move |_| stage(game, seen));
     let current = RwSignal::new(None::<usize>);
     let help = RwSignal::new(Help::Show);
-    let practised = RwSignal::new(Vec::<Kind>::new());
-    let times = move |kind: Kind| practised.with(|p| p.iter().filter(|&&k| k == kind).count());
+    let practiced = RwSignal::new(Vec::<Kind>::new());
+    let times = move |kind: Kind| practiced.with(|p| p.iter().filter(|&&k| k == kind).count());
 
     // Stay on a clue until it has nothing more to give, then move on.
     Effect::new(move |_| {
@@ -735,7 +735,7 @@ fn GuidedCoach(game: InGame) -> impl IntoView {
             .filter(|_| !on_path)
             .and_then(|i| untrack(|| game.clue(i)))
         {
-            practised.update(|p| p.push(Kind::of(&clue)));
+            practiced.update(|p| p.push(Kind::of(&clue)));
         }
         match now {
             Stage::Clue => {
@@ -917,7 +917,7 @@ fn GuidedCoach(game: InGame) -> impl IntoView {
             fallback=|| view! {
                 <section class="coach"><h2>"You solved it."</h2>
                 <p>"Every step came from a clue. When none helped on its own, you tried a path."</p>
-                <p><a class="coach-link" href="?tutorial=B">"Practise each kind of clue"</a></p></section>
+                <p><a class="coach-link" href="?tutorial=B">"Practice each kind of clue"</a></p></section>
             }>
             <section class="coach" data-variant="A" data-stage=name aria-label="Coach">
                 <h2>{heading}</h2>
@@ -1044,7 +1044,7 @@ fn InPlayCoach(game: InGame) -> impl IntoView {
 #[derive(Clone)]
 struct Drill {
     topic: Topic,
-    /// The clue being practised comes first.
+    /// The clue being practiced comes first.
     clues: Vec<Clue>,
     /// A tile placed from the start.
     given: Option<(Tile, u8)>,
@@ -1148,11 +1148,11 @@ fn drills() -> Vec<Drill> {
             [1, 0, 2, 3],
             [1, 0, 2, 3],
         ),
-        // The tile is placed; its neighbours are all that is left.
+        // The tile is placed; its neighbors are all that is left.
         one(Near, near, Some((d, 1)), &[], [1, 0, 2, 3], [1, 2, 0, 3]),
-        // At an end, the only neighbour is gone.
+        // At an end, the only neighbor is gone.
         one(Near, near, None, &[(a, 1)], [1, 0, 2, 3], [1, 2, 0, 3]),
-        // Two places left, with neighbours that meet in the middle.
+        // Two places left, with neighbors that meet in the middle.
         one(
             Near,
             near,

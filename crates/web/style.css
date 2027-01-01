@@ -1020,10 +1020,10 @@ input[role="switch"]:checked::before { left: auto; right: 4px; background: var(-
 .learn-card { max-width: 44rem; margin: 0 auto 16px; padding: 14px 16px; background: var(--box); border: 1px solid var(--acc); border-radius: 12px; }
 .learn-card h3 { margin: 0 0 6px; }
 .learn-card p { margin: 0; }
-.practise { min-height: 2.75rem; margin-top: 10px; padding: 4px 16px; background: var(--cell); color: var(--fg); border: 1px solid var(--acc); border-radius: 8px; font: inherit; font-weight: 600; cursor: pointer; }
-.learn-card .practise { margin-top: 0; }
+.practice-go { min-height: 2.75rem; margin-top: 10px; padding: 4px 16px; background: var(--cell); color: var(--fg); border: 1px solid var(--acc); border-radius: 8px; font: inherit; font-weight: 600; cursor: pointer; }
+.learn-card .practice-go { margin-top: 0; }
 .learn-card .coach-actions { flex-wrap: wrap; }
-.practise:focus-visible, .coach-link:focus-visible, .path-clue:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
+.practice-go:focus-visible, .coach-link:focus-visible, .path-clue:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
 .drill-chapters { position: relative; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 0 0 4px; }
 .drill-chapters button { min-height: 2.75rem; padding: 2px 12px; background: none; color: var(--fg); border: 1px solid var(--line); border-radius: 999px; font: inherit; font-size: 0.85rem; cursor: pointer; }
 .drill-chapters button[aria-current="step"] { background: var(--acc); color: var(--on-solid); border-color: var(--acc); font-weight: 700; }
