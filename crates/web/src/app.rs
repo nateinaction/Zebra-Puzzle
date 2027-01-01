@@ -980,6 +980,22 @@ fn Game(
         });
     on_cleanup(move || on_clear_highlight_key.remove());
 
+    // A click on nothing clears it too, whether or not the clue's popup is open. One
+    // on the board or a control gets on with the game, and the clue stays lit for it.
+    // This listener is added before the board's own, so a click that only closes a
+    // tile's popover still finds it open here, and leaves the clue alone.
+    let on_clear_highlight_click = window_event_listener(leptos::ev::click, move |ev| {
+        if screen.get_untracked() == Screen::Play
+            && open.get_untracked().is_none()
+            && !feedback_open.get_untracked()
+            && !popover_open.get_untracked()
+            && !crate::dom::target_within(ev.target(), dom_ids::SEL_KEEPS_HIGHLIGHT)
+        {
+            highlight.set(None);
+        }
+    });
+    on_cleanup(move || on_clear_highlight_click.remove());
+
     // What a clue's card says: an Either clue with a branch crossed out reads as
     // the same-position clue it now is, and names the branch that is gone, or the
     // one a path brought back.

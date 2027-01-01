@@ -493,14 +493,10 @@ pub fn Panel(
     /// The open explanation, shared across the page.
     open: RwSignal<Option<Topic>>,
 ) -> impl IntoView {
-    let on_doc_click = window_event_listener(ev::click, move |ev| {
-        if let Some(index) = popup.try_get_untracked().flatten() {
+    // The page decides whether the same click puts the highlight out.
+    let on_doc_click = window_event_listener(ev::click, move |_| {
+        if popup.try_get_untracked().flatten().is_some() {
             let _ = popup.try_set(None);
-            // A click on nothing puts the clue away; one on the board or a
-            // control gets on with the game, and the clue stays lit for it.
-            if !crate::dom::target_within(ev.target(), "button, a, .cell") {
-                unlight(highlight, index);
-            }
         }
     });
     on_cleanup(move || on_doc_click.remove());

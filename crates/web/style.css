@@ -434,14 +434,21 @@ a:focus, input:focus, .page button:focus, button.help:focus, .dialog-close:focus
   .clue-panel .pop-head { flex: 1 0 auto; gap: 14px; padding: 8px var(--side); }
   /* The popup can cover the card, so it shows the clue again, unless that is set to words. */
   .clue:not(:has(.words:not([hidden]))) .pop-picture { flex: none; display: flex; flex-direction: column; align-self: stretch; }
-  /* Tiles one above the other need room between them for their arrows. */
-  .pop-head:is([data-kind="near"], [data-kind="directional"], [data-kind="between"]) .pop-picture { min-height: 6.5rem; }
+  /* Tiles one above the other need room between them for their arrows, and a branch
+     that is out needs to stay clear of the one that is left. */
+  .pop-head:not([data-kind="vertical"]) .pop-picture { min-height: 6.5rem; }
   .clue-panel .pop-actions, .pop-branches { padding: 8px var(--side); }
   .clue-panel .popover .pop-close { display: inline-flex; }
 }
 /* A phone's dock is hardly taller than the popup, so no strip of it is left showing. */
 @media (orientation: portrait) and (max-width: 600px) {
   .clue-panel .popover { min-height: 100%; }
+}
+/* On a narrow one the sentence needs the width more than the picture does. */
+@media (orientation: portrait) and (max-width: 384px) {
+  .clue-panel .pop-head { gap: 10px; }
+  .pop-picture { --clue-tile: 2rem; }
+  .pop-kind .order { padding: 1px 7px; font-size: 0.72rem; }
 }
 /* A screen too short for a popup scrolls it, so a finger may drag it up and down. */
 @media (max-height: 24rem) { .clue-panel .popover, .clue-panel .popover button { touch-action: pan-y; } }

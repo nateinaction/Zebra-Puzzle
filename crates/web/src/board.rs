@@ -180,16 +180,10 @@ pub fn Board(
         // with it, so clear the hovered cell here rather than waiting for motion.
         let _ = hover.try_set(None);
     };
-    // Dismiss an open board popover when clicking or tapping outside it. With no
-    // popup open, a click on nothing puts the highlighted clue away instead.
-    let on_doc_click = window_event_listener(ev::click, move |ev| {
+    // Dismiss an open board popover when clicking or tapping outside it.
+    let on_doc_click = window_event_listener(ev::click, move |_| {
         if popover.try_get_untracked().flatten().is_some() {
             close_popover();
-        } else if clue_pop.try_get_untracked() == Some(None)
-            && target_within(ev.target(), dom_ids::SEL_PLAY)
-            && !target_within(ev.target(), dom_ids::SEL_KEEPS_HIGHLIGHT)
-        {
-            let _ = highlight.try_set(None);
         }
     });
     on_cleanup(move || on_doc_click.remove());

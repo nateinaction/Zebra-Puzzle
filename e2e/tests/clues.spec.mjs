@@ -146,6 +146,67 @@ test('a click on nothing puts a clue away, and one on the board keeps it highlig
   assert.equal(await first.getAttribute('data-lit'), 'true');
 });
 
+test('with its popup open or closed, only a click on nothing puts a highlighted clue out', async ({ page }) => {
+  // `blank` is how far down the left edge the page is empty: below the board in
+  // landscape, and beside it on a tablet held upright.
+  for (const { blank, ...viewport } of [{ width: 1280, height: 800, blank: 797 }, { width: 820, height: 1180, blank: 700 }]) {
+    const name = `${viewport.width}x${viewport.height}`;
+    await page.setViewportSize(viewport);
+    await page.goto('/?c=3&p=4&o=1&seed=11');
+    const clue = page.locator('.clue[data-cur]').first();
+    const lit = () => page.locator('.clue[data-lit=true]').count();
+    for (const popup of ['open', 'closed']) {
+      const light = async () => {
+        await clue.locator('.clue-btn').click();
+        await page.waitForFunction(() => document.activeElement?.id === 'clue-pop-primary');
+        if (popup === 'closed') {
+          await page.keyboard.press('Shift+Tab');
+          await clue.locator('.popover').waitFor({ state: 'detached' });
+        }
+      };
+      // The space between two tiles is part of the board, and a tip is a message.
+      for (const keeps of ['.board-wrap', '.note']) {
+        await light();
+        await page.locator(keeps).first().dispatchEvent('click');
+        await clue.locator('.popover').waitFor({ state: 'detached' });
+        assert.equal(await lit(), 1, `${name}, popup ${popup}: a click on ${keeps} keeps the clue`);
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('.clue[data-lit=true]'));
+      }
+      await light();
+      const under = await page.evaluate((y) => document.elementFromPoint(3, y).tagName, blank);
+      assert.ok(['HTML', 'BODY'].includes(under), `${name}: nothing is there, not ${under}`);
+      await page.mouse.click(3, blank);
+      await page.waitForFunction(() => !document.querySelector('.clue[data-lit=true]'));
+    }
+    // Closing the menu by its backdrop is not a click on nothing.
+    await clue.locator('.clue-btn').click();
+    await page.locator('#menu-button').click();
+    await page.locator('.menu-scrim').click({ position: { x: 3, y: blank } });
+    await page.locator('.menu-scrim').waitFor({ state: 'detached' });
+    assert.equal(await lit(), 1, `${name}: closing the menu keeps the clue`);
+  }
+});
+
+test('a clue popup draws the clue only where it can cover the card, and not for clues in words', async ({ page }) => {
+  await page.goto('/?c=3&p=4&o=1&seed=11');
+  const art = page.locator('.clue .pop-picture');
+  const open = async () => {
+    await page.locator('.clue[data-cur] .clue-btn').first().click();
+    await page.locator('.clue .popover').waitFor();
+  };
+  await open();
+  assert.equal(await art.isVisible(), false, 'landscape');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.keyboard.press('Escape');
+  await open();
+  assert.equal(await art.isVisible(), true, 'portrait');
+  await page.keyboard.press('Escape');
+  await chooseClueView(page, 'words');
+  await open();
+  assert.equal(await art.isVisible(), false, 'portrait, in words');
+});
+
 test('a placed tile wears its mark, and a focused or open tile shows its ring outside the mark', async ({ page }) => {
   await page.goto(`/?${settings}&failure=quiet`);
   await page.waitForSelector('.clue');
