@@ -145,6 +145,13 @@ impl Session {
         &self.moves
     }
 
+    /// The player's own moves currently on the trial undo stack, in order
+    /// (empty when not in Try mode).
+    #[must_use]
+    pub fn trial_moves(&self) -> &[Action] {
+        self.trial.as_ref().map_or(&[], |t| &t.moves)
+    }
+
     /// The final outcome of the most recent recorded turn, if any.
     #[must_use]
     pub fn last_outcome(&self) -> Option<Outcome> {

@@ -10,6 +10,7 @@ use zebra_core::play::{Action, Failure, Outcome, Play, Status, View};
 use zebra_core::session::{Session, StepOutcome, MAX_HISTORY};
 use zebra_data::{record, record_details, record_time, GameResult, PlayerData};
 
+use crate::branch_trial::BranchOf;
 use crate::config::{seed_hex, Config};
 use crate::game::{self, Step};
 use crate::sound::{self, Cue};
@@ -233,24 +234,17 @@ impl WebSession {
     /// `zebra.moves` wire format.
     #[must_use]
     pub fn encode(&self) -> String {
-        let mut moves = self.core.player_moves().iter().copied();
-        let mut steps = String::with_capacity(self.timeline.len() * 4);
-        for &item in &self.timeline {
-            match item {
-                TimelineItem::BoardMove => {
-                    if let Some(action) = moves.next() {
-                        steps.push_str(&game::encode_step(Step::Move(action)));
-                    }
-                }
-                TimelineItem::Clue { index, hidden } => {
-                    steps.push_str(&game::encode_step(Step::Clue { index, hidden }));
-                }
-                TimelineItem::Branch { index, from, to } => {
-                    steps.push_str(&game::encode_step(Step::Branch { index, from, to }));
-                }
-            }
-        }
+        let steps = encode_timeline(&self.timeline, self.core.player_moves());
         storage::encode_moves_payload(self.warnings, &steps)
+    }
+
+    /// Encodes the active Try-a-path scratchpad timeline using the step wire
+    /// format, or returns `None` when not in Try mode.
+    #[must_use]
+    pub fn encode_trial(&self) -> Option<String> {
+        self.core
+            .is_trying()
+            .then(|| encode_timeline(&self.trial_timeline, self.core.trial_moves()))
     }
 
     /// The underlying [`Play`] state.
@@ -404,8 +398,18 @@ impl WebSession {
     /// touching committed history or warning counts.
     pub fn apply(&mut self, action: Action) -> StepOutcome {
         if self.core.is_trying() {
+            let at_limit = self.core.trial_moves().len() == MAX_HISTORY;
             let step = self.core.apply(action);
             if step.applied() {
+                if at_limit {
+                    if let Some(pos) = self
+                        .trial_timeline
+                        .iter()
+                        .position(|item| matches!(item, TimelineItem::BoardMove))
+                    {
+                        let _ = self.trial_timeline.remove(pos);
+                    }
+                }
                 push_bounded_timeline(&mut self.trial_timeline, TimelineItem::BoardMove);
             }
             return step;
@@ -459,6 +463,27 @@ impl WebSession {
     }
 }
 
+fn encode_timeline(timeline: &VecDeque<TimelineItem>, player_moves: &[Action]) -> String {
+    let mut moves = player_moves.iter().copied();
+    let mut steps = String::with_capacity(timeline.len() * 4);
+    for &item in timeline {
+        match item {
+            TimelineItem::BoardMove => {
+                if let Some(action) = moves.next() {
+                    steps.push_str(&game::encode_step(Step::Move(action)));
+                }
+            }
+            TimelineItem::Clue { index, hidden } => {
+                steps.push_str(&game::encode_step(Step::Clue { index, hidden }));
+            }
+            TimelineItem::Branch { index, from, to } => {
+                steps.push_str(&game::encode_step(Step::Branch { index, from, to }));
+            }
+        }
+    }
+    steps
+}
+
 fn push_bounded_timeline(timeline: &mut VecDeque<TimelineItem>, item: TimelineItem) {
     if timeline.len() == MAX_TIMELINE {
         // Drop the oldest clue mark if any; otherwise drop the front item.
@@ -474,33 +499,128 @@ fn push_bounded_timeline(timeline: &mut VecDeque<TimelineItem>, item: TimelineIt
     timeline.push_back(item);
 }
 
-/// Restored puzzle progress built from saved `zebra.moves`, `zebra.marks`, and
-/// `zebra.time` entries.
+/// Restored Try-a-path state layered on top of committed puzzle progress.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RestoredTrial {
+    /// Committed clue marks from when the path started.
+    pub base_marks: Vec<ClueMark>,
+    /// The branch of an Either clue being tried, if any.
+    pub tried_branch: Option<BranchOf>,
+}
+
+/// Restored puzzle progress built from saved `zebra.moves`, `zebra.marks`,
+/// `zebra.time`, and `zebra.trial` entries.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Restored {
-    /// The hydrated (or fresh) session.
+    /// The hydrated (or fresh) session, already in Try mode when `trial` is
+    /// `Some`.
     pub session: WebSession,
-    /// Clue marks consistent with `session`.
+    /// Current clue marks consistent with `session` (including any tentative
+    /// clue/branch marks when `trial` is `Some`).
     pub marks: Vec<ClueMark>,
+    /// Restored Try-a-path checkpoint state, if a valid saved path replayed.
+    pub trial: Option<RestoredTrial>,
     /// Elapsed timer seconds consistent with `session`, if any.
     pub time: Option<u32>,
     /// True when saved moves were present for this puzzle but failed to replay,
     /// meaning stale progress entries must be cleared from storage.
     pub reset_storage: bool,
+    /// True when a saved trial was present for this puzzle but failed to
+    /// replay, meaning stale `zebra.trial` must be cleared while keeping
+    /// committed progress.
+    pub reset_trial: bool,
 }
 
-/// Rebuilds puzzle progress from saved `zebra.moves`, `zebra.marks`, and
-/// `zebra.time` entries for the same puzzle id.
+/// Replays saved `zebra.trial` text on top of an in-progress committed
+/// `session` and its committed `base_marks`. On any invalid step or mismatch,
+/// discards the partial trial so `session` stays at its committed checkpoint
+/// and returns `None`.
+fn replay_trial(
+    session: &mut WebSession,
+    base_marks: &[ClueMark],
+    encoded: &str,
+) -> Option<(Vec<ClueMark>, Option<BranchOf>)> {
+    if session.status() != Status::InProgress {
+        return None;
+    }
+    let (branch_opt, step_text) = storage::decode_trial_payload(encoded)?;
+    let steps = game::decode_steps(step_text)?;
+    let clues = session.view().clues;
+    let tried_branch = match branch_opt {
+        None => None,
+        Some((clue_idx, branch)) => {
+            let clue = usize::from(clue_idx);
+            clues.get(clue)?.clue.branch(branch)?;
+            Some(BranchOf { clue, branch })
+        }
+    };
+    if !session.start_trial() {
+        return None;
+    }
+    let mut marks = base_marks.to_vec();
+    for step in steps {
+        match step {
+            Step::Clue { index, hidden } => {
+                let Some(slot) = marks.get_mut(usize::from(index)) else {
+                    let _ = session.discard_trial();
+                    return None;
+                };
+                slot.hidden = hidden;
+                session.record_clue(index, hidden);
+            }
+            Step::Branch { index, from, to } => {
+                let idx = usize::from(index);
+                if clues
+                    .get(idx)
+                    .and_then(|cv| cv.clue.branch(Branch::First))
+                    .is_none()
+                {
+                    let _ = session.discard_trial();
+                    return None;
+                }
+                let Some(slot) = marks.get_mut(idx) else {
+                    let _ = session.discard_trial();
+                    return None;
+                };
+                slot.out = to;
+                session.record_branch(index, from, to);
+            }
+            Step::Move(action) => {
+                let outcome = session.apply(action);
+                if !outcome.applied() {
+                    let _ = session.discard_trial();
+                    return None;
+                }
+            }
+        }
+    }
+    if let Some(of) = tried_branch {
+        if marks
+            .get(of.clue)
+            .is_some_and(|mark| mark.out == Some(of.branch))
+        {
+            let _ = session.discard_trial();
+            return None;
+        }
+    }
+    Some((marks, tried_branch))
+}
+
+/// Rebuilds puzzle progress from saved `zebra.moves`, `zebra.marks`,
+/// `zebra.time`, and `zebra.trial` entries for the same puzzle id.
 ///
-/// When saved moves are present and fail to replay cleanly, resets marks and
-/// elapsed time too and sets `reset_storage` so storage stays consistent with
-/// the fresh session.
+/// When saved moves are present and fail to replay cleanly, resets marks,
+/// trial, and elapsed time too and sets `reset_storage` so storage stays
+/// consistent with the fresh session. When committed progress is valid but a
+/// saved trial fails to replay, keeps the committed progress and sets
+/// `reset_trial` so stale trial storage is cleared.
 #[must_use]
 pub fn restore_progress(
     play: Play,
     saved_moves: Option<&str>,
     saved_marks: Option<Vec<ClueMark>>,
     saved_time: Option<u32>,
+    saved_trial: Option<&str>,
 ) -> Restored {
     let clues = play.view().clues;
     let clue_count = clues.len();
@@ -515,40 +635,65 @@ pub fn restore_progress(
     };
     let marks_or_fresh =
         |m: Option<Vec<ClueMark>>| m.filter(|v| fits(v)).unwrap_or_else(fresh_marks);
-    match saved_moves {
-        None => Restored {
-            session: WebSession::new(play),
-            marks: marks_or_fresh(saved_marks),
-            time: saved_time,
-            reset_storage: false,
-        },
+    let (mut session, base_marks) = match saved_moves {
+        None => (WebSession::new(play), marks_or_fresh(saved_marks)),
         Some(text) => match WebSession::hydrate(play.clone(), text) {
-            Some(session) => Restored {
-                session,
-                marks: marks_or_fresh(saved_marks),
-                time: saved_time,
-                reset_storage: false,
-            },
-            None => Restored {
-                session: WebSession::new(play),
-                marks: fresh_marks(),
-                time: None,
-                reset_storage: true,
-            },
+            Some(session) => (session, marks_or_fresh(saved_marks)),
+            None => {
+                return Restored {
+                    session: WebSession::new(play),
+                    marks: fresh_marks(),
+                    trial: None,
+                    time: None,
+                    reset_storage: true,
+                    reset_trial: false,
+                };
+            }
         },
+    };
+    let (marks, trial, reset_trial) = match saved_trial {
+        None => (base_marks, None, false),
+        Some(text) => match replay_trial(&mut session, &base_marks, text) {
+            Some((trial_marks, tried_branch)) => (
+                trial_marks,
+                Some(RestoredTrial {
+                    base_marks,
+                    tried_branch,
+                }),
+                false,
+            ),
+            None => (base_marks, None, true),
+        },
+    };
+    Restored {
+        session,
+        marks,
+        trial,
+        time: saved_time,
+        reset_storage: false,
+        reset_trial,
     }
 }
 
-/// Hydrates a [`WebSession`] and its matching clue marks from `localStorage`
-/// for `id`. If saved moves exist for `id` but cannot be replayed cleanly,
-/// clears stale `zebra.moves`, `zebra.marks`, and `zebra.time` for `id`.
+/// Hydrates a [`WebSession`] and its matching clue marks (and any active
+/// Try-a-path state) from `localStorage` for `id`. If saved moves exist for
+/// `id` but cannot be replayed cleanly, clears stale `zebra.moves`,
+/// `zebra.marks`, `zebra.trial`, and `zebra.time` for `id`. If only saved trial
+/// progress fails to replay, clears `zebra.trial` and keeps committed progress.
 #[must_use]
 pub fn load_or_fresh(play: Play, id: &str) -> Restored {
     let clue_count = play.view().clues.len();
     let saved_moves = storage::load_moves(id);
     let saved_marks = storage::load_saved_marks(id, clue_count);
     let saved_time = storage::load_time(id);
-    let restored = restore_progress(play, saved_moves.as_deref(), saved_marks, saved_time);
+    let saved_trial = storage::load_trial(id);
+    let restored = restore_progress(
+        play,
+        saved_moves.as_deref(),
+        saved_marks,
+        saved_time,
+        saved_trial.as_deref(),
+    );
     if restored.reset_storage {
         tracing::warn!(
             key = storage::MOVES,
@@ -556,6 +701,13 @@ pub fn load_or_fresh(play: Play, id: &str) -> Restored {
             "saved progress could not be replayed and was cleared"
         );
         storage::clear_progress(id);
+    } else if restored.reset_trial {
+        tracing::warn!(
+            key = storage::TRIAL,
+            reason = "unreplayable",
+            "saved trial progress could not be replayed and was cleared"
+        );
+        storage::clear_trial(id);
     }
     restored
 }
@@ -952,22 +1104,33 @@ mod tests {
         }
 
         // Corrupted moves drop stale marks and elapsed time and signal storage reset.
-        let reset = restore_progress(start.clone(), Some("Q999"), Some(marks.clone()), Some(95));
+        let reset = restore_progress(
+            start.clone(),
+            Some("Q999"),
+            Some(marks.clone()),
+            Some(95),
+            Some(""),
+        );
         assert!(reset.reset_storage);
+        assert!(!reset.reset_trial);
+        assert!(reset.trial.is_none());
         assert!(!reset.session.has_steps());
         assert!(!reset.session.warned());
         assert_eq!(reset.marks, vec![ClueMark::default(); clue_count]);
         assert_eq!(reset.time, None);
 
         // No saved moves keeps valid marks and timer (e.g. timer ticking before first move).
-        let untimed_moves = restore_progress(start.clone(), None, Some(marks.clone()), Some(65));
+        let untimed_moves =
+            restore_progress(start.clone(), None, Some(marks.clone()), Some(65), None);
         assert!(!untimed_moves.reset_storage);
+        assert!(!untimed_moves.reset_trial);
         assert_eq!(untimed_moves.marks, marks);
         assert_eq!(untimed_moves.time, Some(65));
 
         // Valid saved moves keep marks and time.
-        let valid = restore_progress(start, Some("K000"), Some(marks.clone()), Some(42));
+        let valid = restore_progress(start, Some("K000"), Some(marks.clone()), Some(42), None);
         assert!(!valid.reset_storage);
+        assert!(!valid.reset_trial);
         assert!(valid.session.has_steps());
         assert_eq!(valid.marks, marks);
         assert_eq!(valid.time, Some(42));
@@ -1016,7 +1179,7 @@ mod tests {
         let mut marks = vec![ClueMark::default(); count];
         marks[usize::from(either)].out = second;
         let restore = |m: &Vec<ClueMark>| {
-            super::restore_progress(start.clone(), None, Some(m.clone()), None).marks
+            super::restore_progress(start.clone(), None, Some(m.clone()), None, None).marks
         };
         assert_eq!(restore(&marks), marks);
         marks[usize::from(other)].out = first;
@@ -1125,9 +1288,195 @@ mod tests {
 
         // Re-apply and discard restores the checkpoint cleanly.
         assert!(session.apply(Action::Hide { cell, tile: first }).applied());
+        assert!(session.encode_trial().is_some());
         assert!(session.discard_trial());
         assert!(!session.is_trying());
+        assert_eq!(session.encode_trial(), None);
         assert_eq!(session.encode(), "");
         assert!(!session.has_steps());
+    }
+
+    #[test]
+    fn trial_progress_round_trips_across_reload_with_moves_marks_and_either_branch() {
+        use super::{restore_progress, RestoredTrial};
+        use crate::branch_trial::BranchOf;
+        use crate::storage::encode_trial_payload;
+
+        let (start, either, other) = play_with_either();
+        let (cell, candidates) = first_open_cell(&start);
+        let clue_count = start.view().clues.len();
+        let mut session = WebSession::new(start.clone());
+        let mut base_marks = vec![ClueMark::default(); clue_count];
+
+        // Commit one move and one clue hide before starting the trial.
+        assert!(session
+            .apply(Action::Hide {
+                cell,
+                tile: candidates[0],
+            })
+            .applied());
+        session.record_clue(other, true);
+        base_marks[usize::from(other)].hidden = true;
+        let committed_moves = session.encode();
+
+        // Start a trial, try an Either branch, make a trial move, hide a clue, and cross out a branch on another step.
+        assert!(session.start_trial());
+        assert_eq!(session.encode_trial().as_deref(), Some(""));
+        assert!(session
+            .apply(Action::Choose {
+                cell,
+                tile: candidates[1],
+            })
+            .applied());
+        session.record_clue(0, true);
+        session.record_branch(either, None, Some(Branch::Second));
+        // Committed moves stay untouched by trial edits.
+        assert_eq!(session.encode(), committed_moves);
+
+        let trial_steps = session.encode_trial().expect("trial encoded");
+        let trial_payload = encode_trial_payload(Some((either, Branch::First)), &trial_steps);
+
+        let mut restored = restore_progress(
+            start.clone(),
+            Some(&committed_moves),
+            Some(base_marks.clone()),
+            Some(77),
+            Some(&trial_payload),
+        );
+        assert!(!restored.reset_storage);
+        assert!(!restored.reset_trial);
+        assert!(restored.session.is_trying());
+        assert_eq!(restored.session.view(), session.view());
+        assert_eq!(
+            restored.session.trial_change_count(),
+            session.trial_change_count()
+        );
+        assert_eq!(restored.time, Some(77));
+        assert_eq!(
+            restored.trial,
+            Some(RestoredTrial {
+                base_marks: base_marks.clone(),
+                tried_branch: Some(BranchOf {
+                    clue: usize::from(either),
+                    branch: Branch::First,
+                }),
+            })
+        );
+        assert!(restored.marks[0].hidden);
+        assert_eq!(
+            restored.marks[usize::from(either)].out,
+            Some(Branch::Second)
+        );
+        assert!(restored.marks[usize::from(other)].hidden);
+
+        // Trial undo works in exact reverse order and stops at the checkpoint.
+        assert_eq!(
+            restored.session.undo(),
+            Some(UndoneStep::Branch {
+                index: either,
+                from: None,
+                to: Some(Branch::Second),
+            })
+        );
+        assert_eq!(
+            restored.session.undo(),
+            Some(UndoneStep::Clue {
+                index: 0,
+                hidden: true,
+            })
+        );
+        assert!(matches!(restored.session.undo(), Some(UndoneStep::Move(_))));
+        assert!(!restored.session.can_undo());
+        assert_eq!(restored.session.undo(), None);
+
+        // An empty saved trial still restores Try mode.
+        let empty = restore_progress(
+            start,
+            Some(&committed_moves),
+            Some(base_marks),
+            None,
+            Some(""),
+        );
+        assert!(!empty.reset_trial);
+        assert!(empty.session.is_trying());
+        assert_eq!(empty.session.trial_change_count(), 0);
+        assert!(!empty.session.can_undo());
+    }
+
+    #[test]
+    fn corrupt_or_incompatible_trial_drops_only_the_trial_and_keeps_committed_progress() {
+        use super::restore_progress;
+
+        let (start, either, other) = play_with_either();
+        let (cell, candidates) = first_open_cell(&start);
+        let clue_count = start.view().clues.len();
+        let mut committed = WebSession::new(start.clone());
+        assert!(committed
+            .apply(Action::Choose {
+                cell,
+                tile: candidates[0],
+            })
+            .applied());
+        let saved_moves = committed.encode();
+        let mut base_marks = vec![ClueMark::default(); clue_count];
+        base_marks[0].hidden = true;
+
+        // Touching the already-answered (locked) cell in a trial must be refused.
+        let locked_move = encode_step(Step::Move(Action::Clear { cell }));
+        // Crossing out the exact branch named as tried violates the invariant.
+        let crossed_tried = format!("@{either}.1;B{either}.01;");
+        let cases = [
+            "@bad",
+            "Q999",
+            "K999;",
+            &format!("B{other}.01;"),
+            &format!("@{other}.1;"),
+            &crossed_tried,
+            &locked_move,
+        ];
+        for bad_trial in cases {
+            let restored = restore_progress(
+                start.clone(),
+                Some(&saved_moves),
+                Some(base_marks.clone()),
+                Some(55),
+                Some(bad_trial),
+            );
+            assert!(!restored.reset_storage, "bad_trial={bad_trial}");
+            assert!(restored.reset_trial, "bad_trial={bad_trial}");
+            assert!(!restored.session.is_trying(), "bad_trial={bad_trial}");
+            assert!(restored.trial.is_none(), "bad_trial={bad_trial}");
+            assert_eq!(
+                restored.session.view(),
+                committed.view(),
+                "bad_trial={bad_trial}"
+            );
+            assert_eq!(restored.marks, base_marks, "bad_trial={bad_trial}");
+            assert_eq!(restored.time, Some(55), "bad_trial={bad_trial}");
+        }
+
+        // A saved trial on a finished (lost) puzzle is also dropped cleanly.
+        let loss_start = start_play(Failure::LossOnFail);
+        let (lcell, lcands) = first_open_cell(&loss_start);
+        let mut lost = WebSession::new(loss_start.clone());
+        for tile in lcands {
+            let step = lost.apply(Action::Choose { cell: lcell, tile });
+            if matches!(step.outcome, Outcome::Lost { .. }) {
+                break;
+            }
+            if step.applied() {
+                let _ = lost.undo();
+            }
+        }
+        assert_eq!(lost.status(), zebra_core::play::Status::Lost);
+        let lost_moves = lost.encode();
+        let restored_lost = restore_progress(loss_start, Some(&lost_moves), None, None, Some(""));
+        assert!(!restored_lost.reset_storage);
+        assert!(restored_lost.reset_trial);
+        assert!(!restored_lost.session.is_trying());
+        assert_eq!(
+            restored_lost.session.status(),
+            zebra_core::play::Status::Lost
+        );
     }
 }

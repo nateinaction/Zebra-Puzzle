@@ -758,7 +758,7 @@ async function finishPath(page, how) {
   await page.locator('.clue-dock[data-trial=idle]').waitFor();
 }
 
-test('Try a path lets players test unchecked moves, undo, discard, keep, and never saves drafts', async ({ page }) => {
+test('Try a path lets players test unchecked moves, survive reload, undo, discard, and keep', async ({ page }) => {
   const rows = await loseAndRead(page);
   await page.evaluate(() => localStorage.clear());
   await page.goto(`/?${settings}&failure=loss`);
@@ -806,31 +806,40 @@ test('Try a path lets players test unchecked moves, undo, discard, keep, and nev
   await page.locator('.board-indices').click();
   assert.equal(await dock.getAttribute('data-trial'), 'trying');
 
-  // Reloading mid-trial never persists unconfirmed moves.
+  // Reloading mid-trial restores the active path and tentative moves without
+  // writing them into committed progress.
+  assert.equal(await page.evaluate(() => localStorage.getItem('zebra.moves')), null);
+  assert.ok(await page.evaluate(() => localStorage.getItem('zebra.trial')));
   await page.reload();
   await page.waitForSelector('[role=grid]');
-  assert.equal(await page.locator(`#${cellId}`).getAttribute('data-state'), 'open');
-  assert.equal(await dock.getAttribute('data-trial'), 'idle');
-
-  // Enter Try a path, make a wrong move, undo inside Try, re-apply + cross out a clue, then Discard.
-  await page.locator('#trial-start').click();
-  await cell.locator(`button[aria-label^="${wrong},"]`).click();
-  await page.locator('#pop-primary').click();
+  assert.equal(await dock.getAttribute('data-trial'), 'trying');
+  assert.equal(await page.locator('.board-stage').getAttribute('data-trying'), 'true');
+  assert.equal(await page.locator(`#${cellId}`).getAttribute('data-state'), 'answered');
   assert.equal(await page.locator(`#${cellId}`).getAttribute('data-trial'), 'true');
+  assert.match(await page.locator('#trial-count').textContent(), /1 change/);
+
+  // Undo works across the reload inside Try mode.
   await page.locator('.dock-undo').click();
   assert.equal(await page.locator(`#${cellId}`).getAttribute('data-state'), 'open');
   assert.equal(await dock.getAttribute('data-trial'), 'trying');
 
+  // Re-apply, cross out a clue, reload again, then Discard: restores checkpoint and clears zebra.trial.
   await cell.locator(`button[aria-label^="${wrong},"]`).click();
   await page.locator('#pop-primary').click();
   await page.locator('.clue[data-cur] .clue-btn').first().click();
   await page.locator('#clue-pop-primary').click();
   assert.equal(await page.locator('.clue[data-used=true]').count(), 1);
+  await page.reload();
+  await page.waitForSelector('[role=grid]');
+  assert.equal(await dock.getAttribute('data-trial'), 'trying');
+  assert.equal(await page.locator(`#${cellId}`).getAttribute('data-trial'), 'true');
+  assert.equal(await page.locator('.clue[data-used=true][data-trial=true]').count(), 1);
   await finishPath(page, 'discard');
   assert.equal(await page.locator(`#${cellId}`).getAttribute('data-state'), 'open');
   assert.equal(await page.locator('.clue[data-used=true]').count(), 0);
+  assert.equal(await page.evaluate(() => localStorage.getItem('zebra.trial')), null);
 
-  // Try a valid move and Keep it: commits to the real board and survives reload.
+  // Try a valid move and Keep it: commits to the real board, clears zebra.trial, and survives reload.
   await page.locator('#trial-start').click();
   // Hiding all but one candidate in an open cell auto-selects the last candidate in Try mode.
   const cands = await page
@@ -854,10 +863,43 @@ test('Try a path lets players test unchecked moves, undo, discard, keep, and nev
   await finishPath(page, 'keep');
   assert.equal(await page.locator(`#${cellId}`).getAttribute('data-state'), 'answered');
   assert.equal(await page.locator(`#${cellId}`).getAttribute('data-trial'), 'false');
+  assert.equal(await page.evaluate(() => localStorage.getItem('zebra.trial')), null);
 
   await page.reload();
   await page.waitForSelector('[role=grid]');
+  assert.equal(await dock.getAttribute('data-trial'), 'idle');
   assert.equal(await page.locator(`#${cellId}`).getAttribute('data-state'), 'answered');
+});
+
+// Corrupting zebra.trial intentionally emits a tracing::warn! message.
+test.describe(() => {
+  test.use({ allowConsoleWarnings: true });
+
+  test('a corrupt saved trial is dropped on reload while keeping committed progress', async ({ page }) => {
+    const rows = await loseAndRead(page);
+    await page.evaluate(() => localStorage.clear());
+    await page.goto(`/?${settings}&failure=warning`);
+    await page.waitForSelector('[role=grid]');
+
+    // Commit one right answer before starting a trial.
+    const cell = page.locator('[data-state=open]').first();
+    const cellId = await cell.getAttribute('id');
+    const [, r, c] = cellId.split('-').map(Number);
+    await cell.locator(`button[aria-label^="${rows[r][c]},"]`).click();
+    await page.locator('#pop-primary').click();
+    await page.locator(`#${cellId}[data-state=answered]`).waitFor();
+
+    // Inject corrupt zebra.trial for this puzzle id.
+    await page.evaluate(() => {
+      const [id] = localStorage.getItem('zebra.moves').split('|');
+      localStorage.setItem('zebra.trial', id + '|@bad');
+    });
+    await page.reload();
+    await page.waitForSelector('[role=grid]');
+    assert.equal(await page.locator('.clue-dock').getAttribute('data-trial'), 'idle');
+    assert.equal(await page.locator(`#${cellId}`).getAttribute('data-state'), 'answered');
+    assert.equal(await page.evaluate(() => localStorage.getItem('zebra.trial')), null);
+  });
 });
 
 test('a clue crossed out on a path stays in the list until the path is kept', async ({ page }) => {

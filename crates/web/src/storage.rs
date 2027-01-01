@@ -9,12 +9,15 @@ use zebra_core::clue::Branch;
 use zebra_data::{from_json, to_json, DataError, PlayerData};
 
 const KEY: &str = "zebra.player";
-/// Progress in the puzzle being played, kept under three keys as
-/// `<puzzle>|<text>`: which clues are marked as used, the moves made (with an
-/// optional leading `!` when a warning has been shown), and elapsed
-/// seconds while the timer is on. Only the latest puzzle is kept, so none grows.
+/// Progress in the puzzle being played, kept under four keys as
+/// `<puzzle>|<text>`: which clues are marked as used, the committed moves made
+/// (with an optional leading `!` when a warning has been shown), any active
+/// Try-a-path scratchpad steps (with an optional leading `@<clue>.<1|2>;` when
+/// trying a branch of an Either clue), and elapsed seconds while the timer is
+/// on. Only the latest puzzle is kept, so none grows.
 const MARKS: &str = "zebra.marks";
 pub(crate) const MOVES: &str = "zebra.moves";
+pub(crate) const TRIAL: &str = "zebra.trial";
 const TIME: &str = "zebra.time";
 /// Prefix inside `zebra.moves` marking that a warning was shown during this
 /// puzzle, followed by how many when there was more than one. Kept inside
@@ -90,6 +93,21 @@ pub fn parse_moves<'a>(entry: &'a str, puzzle: &str) -> Option<(u32, &'a str)> {
 #[must_use]
 pub fn format_moves(puzzle: &str, warnings: u32, steps: &str) -> String {
     format!("{puzzle}|{}", encode_moves_payload(warnings, steps))
+}
+
+pub use zebra_data::browser::{decode_trial_payload, encode_trial_payload};
+
+/// Parses a `zebra.trial` storage entry for `puzzle` into
+/// `(tried_branch, steps)`.
+#[must_use]
+pub fn parse_trial<'a>(entry: &'a str, puzzle: &str) -> Option<(Option<(u16, Branch)>, &'a str)> {
+    decode_trial_payload(parse_entry(entry, puzzle)?)
+}
+
+/// Formats a `zebra.trial` storage entry for `puzzle`.
+#[must_use]
+pub fn format_trial(puzzle: &str, branch: Option<(u16, Branch)>, steps: &str) -> String {
+    format!("{puzzle}|{}", encode_trial_payload(branch, steps))
 }
 
 /// What the player has marked on one clue.
@@ -258,6 +276,32 @@ pub fn save_moves(puzzle: &str, text: &str) {
     keep(MOVES, puzzle, text);
 }
 
+/// The active Try-a-path payload saved for `puzzle` (optional `@<clue>.<1|2>;`
+/// branch header plus trial steps written by `game::encode_step`).
+#[must_use]
+pub fn load_trial(puzzle: &str) -> Option<String> {
+    let text = read(TRIAL)?;
+    let parsed = parse_entry(&text, puzzle).map(str::to_string);
+    if is_malformed_entry(&text, puzzle, parsed.is_some()) {
+        tracing::warn!(
+            key = TRIAL,
+            reason = "malformed",
+            "stored trial progress is unreadable"
+        );
+    }
+    parsed
+}
+
+/// Saves the active Try-a-path payload for `puzzle`.
+pub fn save_trial(puzzle: &str, text: &str) {
+    keep(TRIAL, puzzle, text);
+}
+
+/// Removes the saved Try-a-path payload if it belongs to `puzzle`.
+pub fn clear_trial(puzzle: &str) {
+    forget_if(TRIAL, puzzle);
+}
+
 /// The seconds saved for `puzzle`, if it was being timed.
 #[must_use]
 pub fn load_time(puzzle: &str) -> Option<u32> {
@@ -289,11 +333,11 @@ fn forget_if(key: &str, puzzle: &str) {
     }
 }
 
-/// Removes saved moves, clue marks, and elapsed time belonging to `puzzle`,
-/// keeping all three progress entries consistent when saved moves cannot be
-/// replayed cleanly.
+/// Removes saved moves, clue marks, active trial progress, and elapsed time
+/// belonging to `puzzle`, keeping all progress entries consistent when saved
+/// moves cannot be replayed cleanly.
 pub fn clear_progress(puzzle: &str) {
-    for key in [MOVES, MARKS, TIME] {
+    for key in [MOVES, MARKS, TRIAL, TIME] {
         forget_if(key, puzzle);
     }
 }
@@ -400,7 +444,7 @@ pub fn save(data: &PlayerData) -> Result<(), Notice> {
 /// Returns the [`Notice`] to show when storage refused.
 pub fn erase() -> Result<(), Notice> {
     let store = storage().ok_or(Notice::Unavailable)?;
-    for key in [MARKS, MOVES, TIME, FEEDBACK, SETUP, KEY] {
+    for key in [MARKS, MOVES, TRIAL, TIME, FEEDBACK, SETUP, KEY] {
         store
             .remove_item(key)
             .map_err(|e| refused("remove", &e, Notice::SaveFailed))?;
@@ -426,8 +470,8 @@ pub fn commit(data: RwSignal<PlayerData>, notice: RwSignal<Option<Notice>>, next
 #[cfg(test)]
 mod tests {
     use super::{
-        decode_moves_payload, encode_moves_payload, format_moves, is_malformed_entry, parse_marks,
-        parse_moves, parse_time, Branch, ClueMark,
+        decode_moves_payload, encode_moves_payload, format_moves, format_trial, is_malformed_entry,
+        parse_marks, parse_moves, parse_time, parse_trial, Branch, ClueMark,
     };
 
     #[test]
@@ -498,5 +542,25 @@ mod tests {
         assert!(is_malformed_entry("no-separator", id, false));
         assert!(is_malformed_entry(&format!("{id}|nope"), id, false));
         assert!(is_malformed_entry(&format!("{id}|10x"), id, false));
+    }
+
+    #[test]
+    fn trial_entries_scope_by_puzzle_id_and_round_trip() {
+        let id = "3x4/1/warning/v1/00";
+        let other = "3x4/1/loss/v1/00";
+
+        let empty = format_trial(id, None, "");
+        assert_eq!(empty, format!("{id}|"));
+        assert_eq!(parse_trial(&empty, id), Some((None, "")));
+        assert_eq!(parse_trial(&empty, other), None);
+
+        let with_branch = format_trial(id, Some((4, Branch::Second)), "H0.0.1;K2;");
+        assert_eq!(with_branch, format!("{id}|@4.2;H0.0.1;K2;"));
+        assert_eq!(
+            parse_trial(&with_branch, id),
+            Some((Some((4, Branch::Second)), "H0.0.1;K2;"))
+        );
+        assert_eq!(parse_trial(&with_branch, other), None);
+        assert_eq!(parse_trial(&format!("{id}|@4.3;"), id), None);
     }
 }

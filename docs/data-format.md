@@ -67,9 +67,9 @@ it, and nothing in it ever goes into a puzzle's parameters.
 
 ## Progress and other browser storage (not part of the format above)
 
-Alongside `zebra.player`, the page keeps up to five more `localStorage` entries.
+Alongside `zebra.player`, the page keeps up to six more `localStorage` entries.
 They are not player data: they are not exported or imported, and "erase my data"
-removes them all. The three progress entries hold only the latest puzzle (each
+removes them all. The four progress entries hold only the latest puzzle (each
 write replaces the last) so that a reload does not lose the puzzle in front of
 the player:
 
@@ -86,6 +86,10 @@ the player:
   `B<index>.<from><to>;`, each 0 for none, 1 for the first or 2 for the second.
   Undo needs these in order with the moves. Legacy
   4-character saves without `;` are still accepted on read.
+- `zebra.trial`: `<puzzle id>|[@<clue>.<1|2>;]<steps>`, the active Try-a-path
+  scratchpad steps (using the same step tokens as `zebra.moves`), with an
+  optional leading `@<clue>.<1|2>;` when trying a branch of an Either clue.
+  Cleared when the path is kept or discarded.
 - `zebra.time`: `<puzzle id>|<seconds>`, the time spent so far. It exists only
   while the timer is on.
 
@@ -100,7 +104,10 @@ The puzzle id is `<categories>x<positions>/<open>/<failure>/v<version>/<seed>`:
 the board size, open clues, failure setting, generator version and seed, so
 progress saved under one failure setting never replays under another. On load
 the moves are replayed through the core. If it refuses any move, a step names a
-clue that does not exist, or the record is damaged, all three progress entries
-(`zebra.moves`, `zebra.marks` and `zebra.time`) for that puzzle are cleared and
-the puzzle starts fresh. A puzzle that was won or lost comes back won or lost,
-and is not recorded a second time.
+clue that does not exist, or the record is damaged, all four progress entries
+(`zebra.moves`, `zebra.marks`, `zebra.trial` and `zebra.time`) for that puzzle
+are cleared and the puzzle starts fresh. If committed progress is valid and
+`zebra.trial` is present, its steps are replayed on top of a Try-a-path
+checkpoint; if `zebra.trial` is damaged or cannot be replayed, only
+`zebra.trial` is cleared and committed progress stays intact. A puzzle that was
+won or lost comes back won or lost, and is not recorded a second time.
