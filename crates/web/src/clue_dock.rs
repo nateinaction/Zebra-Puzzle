@@ -1004,6 +1004,7 @@ pub fn ClueDock(
                     </Show>
                 </div>
             </Show>
+            {crate::tutorial_prototype::hint_line()}
             <p class="dock-note" role="status">{boxed_fn(Box::new(note))}</p>
             <div class="dock-bar" on:keydown=boxed_ev(Box::new(on_bar_key))>
                 {filters(kinds, clues_meta, used, pager, trial, i18n)}
@@ -1018,6 +1019,7 @@ pub fn ClueDock(
                         on:click=boxed_ev(Box::new(move |_| on_undo.run(())))>
                         {say_text(i18n, "dock-undo")}
                     </button>
+                    {crate::tutorial_prototype::hint_button()}
                 </Show>
                 <Show when=boxed_fn(Box::new(move || face.get() == TrialFace::Deciding))>
                     {trial_choice(trial, i18n)}

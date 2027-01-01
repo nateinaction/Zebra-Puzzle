@@ -25,6 +25,8 @@ tracing = { version = "0.1", default-features = false, features = [
 ] }
 web-sys = { version = "0.3", features = [
   "console",
+  "ScrollIntoViewOptions",
+  "ScrollLogicalPosition",
   "Window",
   "Document",
   "Element",

@@ -4,7 +4,7 @@
 //! - `A` Guided first puzzle: one real small board that needs a path once.
 //! - `B` Clue drills for every kind of clue, and for comparing clues. Also opened
 //!   for one kind from its explanation, over the puzzle in play.
-//! - `C` Coach in normal play: help only when the player asks.
+//! - `C` Normal play with a Hint button in the clue drawer: help only when asked.
 //! - no `tutorial`: the ordinary game, with the ways in to A and B.
 //!
 //! English only. Every judgement comes from the clues and the board as shown,
@@ -114,7 +114,7 @@ pub fn Switcher(now: Option<Variant>) -> impl IntoView {
             <span class="proto-tag">"PROTOTYPE 2"</span>
             {link(Some(Variant::Guided), "?tutorial=A", "A", "Guided puzzle")}
             {link(Some(Variant::Drills), "?tutorial=B", "B", "Clue drills")}
-            {link(Some(Variant::InPlay), "?tutorial=C", "C", "Coach in play")}
+            {link(Some(Variant::InPlay), "?tutorial=C", "C", "Hint in play")}
             {link(None, "/", "D", "Whole game")}
         </nav>
     }
@@ -596,7 +596,10 @@ impl InGame {
 pub fn panel(which: Variant, game: InGame) -> AnyView {
     match which {
         Variant::Guided => view! { <GuidedCoach game /> }.into_any(),
-        Variant::InPlay => view! { <InPlayCoach game /> }.into_any(),
+        Variant::InPlay => {
+            Hints::provide(game);
+            ().into_any()
+        }
         Variant::Drills => ().into_any(),
     }
 }
@@ -942,109 +945,174 @@ fn GuidedCoach(game: InGame) -> impl IntoView {
     }
 }
 
-/// Variant C: an ordinary puzzle, with a one-line strip that opens only for a
-/// clue the player taps or when they say they are stuck.
-#[component]
-fn InPlayCoach(game: InGame) -> impl IntoView {
-    let words = game.words();
-    let known = RwSignal::new(Vec::<Kind>::new());
-    // The clue being talked about, and whether its tiles are shown.
-    let topic = RwSignal::new(None::<usize>);
-    let shown = RwSignal::new(false);
-    // Whether the topic had something to give when it was opened.
-    let useful = RwSignal::new(false);
-    let nothing = RwSignal::new(false);
+/// Variant C: an ordinary puzzle whose clue drawer has a Hint button. Nothing
+/// is said until it is pressed: once for the clue, again for the tiles.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Hint {
+    Off,
+    Clue(usize),
+    Tiles(usize),
+    /// No clue rules anything out on its own, but this Either clue can be
+    /// settled; `true` once asked how.
+    Fork(usize, bool),
+    /// Nothing more follows on the path; `true` if it filled the board.
+    Loose(bool),
+    Nothing,
+    /// The path being tried cannot go on.
+    Dead(DeadEnd),
+}
 
-    let open = move |i: usize, show: bool| {
-        topic.set(Some(i));
-        shown.set(show);
-        useful.set(untrack(|| !game.found(i).is_empty()));
-        nothing.set(false);
-    };
-    let close = move || {
-        if let Some(clue) = topic.get_untracked().and_then(|i| untrack(|| game.clue(i))) {
-            known.update(|k| k.push(Kind::of(&clue)));
-        }
-        topic.set(None);
-        shown.set(false);
-    };
-    // Tapping a clue of a kind not met before opens the strip for it.
-    Effect::new(move |_| {
-        let Some(i) = game.highlight.get() else {
-            return;
-        };
-        if topic.get_untracked() == Some(i) {
-            return;
-        }
-        let Some(kind) = untrack(|| game.clue(i)).map(|c| Kind::of(&c)) else {
-            return;
-        };
-        if known.with_untracked(|k| k.contains(&kind)) {
-            topic.set(None);
-        } else {
-            open(i, false);
-        }
-    });
-    Effect::new(move |_| {
-        let lit = topic.get().filter(|_| shown.get());
-        game.coach
-            .marked
-            .set(lit.map(|i| game.found(i)).unwrap_or_default());
-    });
-    let done = move || useful.get() && topic.get().is_some_and(|i| game.found(i).is_empty());
-    let stuck = move |_| match untrack(|| game.next()) {
-        Some(i) => {
-            open(i, false);
-            game.light(i);
-        }
-        None => nothing.set(true),
-    };
-    let body = move || {
-        let Some(i) = topic.get() else {
-            let line = if nothing.get() {
-                "No single clue helps now. Pick an Either clue, choose Try, and see where that option leads."
-            } else {
-                "New to a clue? Tap it to see how to use it."
+#[derive(Clone, Copy)]
+struct Hints {
+    game: InGame,
+    now: RwSignal<Hint>,
+}
+
+const HINT: &str = "dock-hint";
+
+impl Hints {
+    fn provide(game: InGame) {
+        let now = RwSignal::new(Hint::Off);
+        // A hint ends when it is used up, or when the player turns to another clue.
+        Effect::new(move |_| {
+            let over = match now.get() {
+                // Setting it again here would run this effect forever.
+                Hint::Off => return,
+                Hint::Clue(i) | Hint::Tiles(i) => {
+                    game.found(i).is_empty() || game.highlight.get().is_some_and(|lit| lit != i)
+                }
+                Hint::Fork(..) | Hint::Nothing => game.next().is_some() || game.trying.get(),
+                Hint::Dead(_) => !game.trying.get(),
+                Hint::Loose(_) => !game.trying.get() || game.next().is_some(),
             };
-            return view! {
-                <div class="coach-row"><p>{line}</p>
-                <button type="button" class="coach-more" on:click=stuck>"I'm stuck"</button></div>
+            if over || game.view.with(|v| v.status != Status::InProgress) {
+                now.set(Hint::Off);
             }
-            .into_any();
-        };
-        let Some(clue) = game.clue(i) else {
-            return ().into_any();
-        };
-        let kind = Kind::of(&clue);
-        let found = game.found(i);
-        let text = if done() {
-            view! { <p><b>"That's all this clue gives for now."</b></p><p>{habit(kind)}</p> }
-                .into_any()
-        } else if found.is_empty() {
-            view! { <p>"This clue can't rule anything out yet. Come back when you know more about its tiles."</p> }.into_any()
-        } else if shown.get() {
-            view! { {lines(words.reasons(&clue, &found))}<p class="coach-do">{HOW_TO_HIDE}</p> }
-                .into_any()
-        } else {
-            view! { <p>{habit(kind)}</p><p>"This one rules something out right now."</p> }
-                .into_any()
-        };
-        let can_show = !found.is_empty() && !shown.get();
-        view! {
-            <h2>{kind_name(kind)}</h2>
-            <div class="coach-body">{clue_card(clue, words)}<div class="coach-text">{text}</div></div>
-            <div class="coach-actions">
-                {can_show.then(|| view! { <button type="button" class="coach-more" on:click=move |_| { game.light(i); shown.set(true); }>"Show me"</button> })}
-                <button type="button" on:click=move |_| close()>"Got it"</button>
-            </div>
-        }
-        .into_any()
-    };
-    view! {
-        <Show when=move || game.view.with(|v| v.status == Status::InProgress)>
-            <section class="coach" data-variant="C" data-open=move || bool_attr(topic.get().is_some()) aria-label="Coach">{body}</section>
-        </Show>
+        });
+        Effect::new(move |_| {
+            game.coach.marked.set(match now.get() {
+                Hint::Tiles(i) => game.found(i),
+                _ => Vec::new(),
+            });
+        });
+        provide_context(Self { game, now });
     }
+    /// What to say first. It never says which option of an Either clue fails.
+    fn fresh(self) -> Hint {
+        let game = self.game;
+        let clues = game.clues();
+        let trying = game.trying.get();
+        if let Some(end) = game.view.with(|v| dead_end(v, &clues)).filter(|_| trying) {
+            return Hint::Dead(end);
+        }
+        if let Some(i) = game.next() {
+            return Hint::Clue(i);
+        }
+        if trying {
+            return Hint::Loose(game.view.with(full));
+        }
+        refutable(&game.play.get(), &clues).map_or(Hint::Nothing, |(i, ..)| Hint::Fork(i, false))
+    }
+    fn press(self) {
+        let next = untrack(|| match self.now.get() {
+            Hint::Clue(i) | Hint::Tiles(i) => Hint::Tiles(i),
+            Hint::Fork(i, _) => Hint::Fork(i, true),
+            _ => self.fresh(),
+        });
+        if let Hint::Clue(i) | Hint::Tiles(i) | Hint::Fork(i, _) = next {
+            self.game.light(i);
+        }
+        if let (Hint::Dead(_), Some(of)) = (next, self.game.tried.get_untracked()) {
+            self.game.light(of.clue);
+        }
+        self.now.set(next);
+        if matches!(next, Hint::Tiles(_)) {
+            crate::dom::after_paint(show_marked);
+        }
+    }
+}
+
+/// Scrolls the first marked tile into view, unless all of it can be seen.
+fn show_marked() {
+    let Some(document) = web_sys::window().and_then(|w| w.document()) else {
+        return;
+    };
+    let marked = document.query_selector(".cand[data-cross=true][data-status=candidate]");
+    let Some(tile) = marked.ok().flatten() else {
+        return;
+    };
+    let rect = tile.get_bounding_client_rect();
+    let seen = |x: f64, y: f64| {
+        document
+            .element_from_point(x as f32, y as f32)
+            .is_some_and(|e| tile.contains(Some(&e)))
+    };
+    let (left, right) = (rect.left() + 3.0, rect.right() - 3.0);
+    if seen(left, rect.top() + 3.0) && seen(right, rect.bottom() - 3.0) {
+        return;
+    }
+    let options = web_sys::ScrollIntoViewOptions::new();
+    options.set_block(web_sys::ScrollLogicalPosition::Center);
+    options.set_inline(web_sys::ScrollLogicalPosition::Center);
+    tile.scroll_into_view_with_scroll_into_view_options(&options);
+}
+
+/// The button, beside Undo and Try a path.
+pub fn hint_button() -> Option<impl IntoView> {
+    let hints = use_context::<Hints>()?;
+    let over = move || hints.game.view.with(|v| v.status != Status::InProgress);
+    Some(view! {
+        <button type="button" id=HINT class="dock-hint" disabled=over on:click=move |_| hints.press()>
+            <svg class="hint-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 11C5.5 9 3.5 8.5 3.5 5.5A4.5 4.5 0 0 1 12.5 5.5C12.5 8.5 10.5 9 10.5 11ZM6 13.5H10" /></svg>
+            "Hint"
+        </button>
+    })
+}
+
+/// What the hint says, just above the buttons.
+pub fn hint_line() -> Option<impl IntoView> {
+    let hints = use_context::<Hints>()?;
+    let game = hints.game;
+    let words = game.words();
+    let text = move || {
+        match hints.now.get() {
+        Hint::Off => Vec::new(),
+        Hint::Clue(_) => {
+            vec!["The lit clue rules something out. Press Hint again to see what.".to_string()]
+        }
+        Hint::Tiles(i) => game
+            .clue(i)
+            .map(|clue| words.reasons(&clue, &game.found(i)))
+            .unwrap_or_default(),
+        Hint::Fork(_, false) => vec![
+            "No clue helps on its own, but the lit Either clue can be settled. Press Hint again to see how."
+                .to_string(),
+        ],
+        Hint::Fork(_, true) => vec![
+            "Check both options against the other clues. Can't tell? Tap the clue and Try either one. If it hits a dead end, cross that option out."
+                .to_string(),
+        ],
+        Hint::Loose(true) => vec!["Everything fits. Finish the path and keep it.".to_string()],
+        Hint::Loose(false) => vec![
+            "Nothing more follows here, and nothing broke, so this path proves nothing. Discard it and try the other option."
+                .to_string(),
+        ],
+        Hint::Nothing => vec!["No hint for this one.".to_string()],
+        Hint::Dead(end) => vec![format!("{} That's a dead end: discard the path, then cross out the option you tried.", words.dead(end))],
+    }
+    };
+    let close = move |_| {
+        hints.now.set(Hint::Off);
+        focus_soon(HINT.to_string());
+    };
+    Some(view! {
+        <div class="hint-line" data-open=move || bool_attr(hints.now.get() != Hint::Off)>
+            <div role="status">{move || lines(text())}</div>
+            <Show when=move || hints.now.get() != Hint::Off>
+                <button type="button" class="hint-close" aria-label="Close hint" on:click=close>"\u{2715}"</button>
+            </Show>
+        </div>
+    })
 }
 
 // ------------------------------------------------------------------ B, drills

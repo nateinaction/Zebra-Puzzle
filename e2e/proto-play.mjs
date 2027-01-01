@@ -2,7 +2,7 @@
 // node proto-play.mjs <A|B|C|D> <phone|desktop> <outdir>
 import { chromium } from '@playwright/test';
 const [which, device, out, tag = ''] = process.argv.slice(2); // tag "detour": try the other option first
-const viewport = device === 'phone' ? { width: 390, height: 844 } : { width: 1280, height: 800 };
+const viewport = { phone: { width: 390, height: 844 }, small: { width: 320, height: 640 }, side: { width: 844, height: 390 }, tablet: { width: 768, height: 1024 } }[device] ?? { width: 1280, height: 800 };
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport });
 page.setDefaultTimeout(5000);
@@ -23,13 +23,38 @@ const pick = async (sel, test) => {
 };
 try {
   await page.goto(which === 'D' ? 'http://127.0.0.1:8082/' : `http://127.0.0.1:8082/?tutorial=${which}`);
-  await page.locator(which === 'D' ? '.learn-card' : '.coach').first().waitFor({ timeout: 20000 });
+  await page.locator(({ C: '#dock-hint', D: '.learn-card' })[which] ?? '.coach').first().waitFor({ timeout: 8000 });
   await wait(300);
   await shot('start');
   if (which === 'C') {
-    await page.getByRole('button', { name: "I'm stuck" }).click(); await say('stuck');
-    await page.getByRole('button', { name: 'Show me' }).click(); await wait(200); await say('shown'); await shot('shown');
-    await hideAll(); await say('done');
+    const hint = page.locator('#dock-hint'); const line = page.locator('.hint-line');
+    const box = () => page.locator('.board').first().boundingBox();
+    const before = await box();
+    console.log('quiet at start:', !await line.isVisible());
+    let end = false; const seen = {}; let tries = tag ? 1 : 0;
+    for (let i = 0; i < 90 && !end; i += 1) {
+      if (await page.locator('.status-text').count()) { console.log('status:', await page.locator('.status-text').innerText()); end = true; break; }
+      await hint.click(); await wait(120);
+      const first = strip(await line.innerText());
+      if (!seen[first]) { seen[first] = 1; console.log('hint:', await line.innerText()); await shot(`hint${Object.keys(seen).length}`); }
+      const finishPath = async (how) => { await page.locator('#trial-start:visible').click(); await wait(); await page.locator(`${how}:visible`).click(); await wait(200); };
+      if (/deadend/.test(first)) { await finishPath('#trial-discard'); await openLit(); await page.locator('.branch-cross:visible').nth(tries % 2).click(); await wait(200); tries = 0; continue; }
+      if (/Everythingfits/.test(first)) { await finishPath('#trial-keep'); continue; }
+      if (/provesnothing/.test(first)) { await finishPath('#trial-discard'); tries += 1; continue; }
+      if (/No(clue|hint)/.test(first)) {
+        await hint.click(); await wait(120); console.log('how:', (await line.innerText()).split('\n')[0]); await shot('fork');
+        if (/Nohint/.test(first)) break;
+        await openLit(); await page.locator('.branch-try:visible').nth(tries % 2).click(); await wait(200); continue;
+      }
+      if (await marked.count()) console.log('SPOILED: tiles shown on first press');
+      await hint.click(); await wait(120);
+      if (i < 3) { console.log('tiles:', (await line.innerText()).replace(/\n+/g, ' | '), 'focus', await page.evaluate(() => document.activeElement?.id)); await shot(`tiles${i}`); console.log('first mark in view:', await marked.first().evaluate((e) => { const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.right - 4, r.bottom - 4)); })); const now = await box(); console.log('board moved:', now.y !== before.y || now.height !== before.height); }
+      if (i === 0) { await page.locator('.hint-close').click(); await wait(); console.log('closed:', !await line.isVisible(), 'marks left:', await marked.count()); continue; }
+      const n = await marked.count(); if (!n) { console.log('NO TILES'); break; }
+      await hideAll(); await wait(60);
+      if (i === 1) console.log('closes itself:', !await line.isVisible());
+    }
+    await shot('end'); console.log(end ? 'FINISHED' : 'NOT FINISHED');
   } else if (which === 'D') {
     console.log('welcome:', strip(await page.locator('.learn-card').innerText()));
     await page.goto('http://127.0.0.1:8082/?tutorial=C');
@@ -88,6 +113,6 @@ try {
     }
     console.log(end ? 'FINISHED' : 'NOT FINISHED');
   }
-} catch (e) { console.log('FAILED', e.message.slice(0, 500)); await shot('failed'); }
+} catch (e) { console.log('FAILED', e.message.slice(0, 500)); await shot("failed").catch(() => console.log("page frozen")); }
 console.log('problems', [...new Set(problems)]);
 await browser.close();

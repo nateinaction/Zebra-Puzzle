@@ -1008,10 +1008,6 @@ input[role="switch"]:checked::before { left: auto; right: 4px; background: var(-
 .coach-link { display: inline-flex; align-items: center; text-decoration: none; }
 .coach > .coach-more { margin-top: 10px; }
 .coach-actions { display: flex; gap: 8px; margin-top: 10px; }
-.coach-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.coach-row p { margin: 0; }
-.coach-row button { flex: none; }
-.coach[data-variant="C"][data-open="false"] { padding: 4px 4px 4px 14px; border-color: var(--edge); background: var(--answer); }
 /* Tiles to hide keep their full strength and carry a cross; tiles the clue
    says nothing about step back. */
 .cand-cross { display: none; }
@@ -1043,6 +1039,34 @@ input[role="switch"]:checked::before { left: auto; right: 4px; background: var(-
   .coach-body { gap: 10px; }
   .coach-clue { max-width: 8.5rem; padding: 6px; }
   .coach-clue .tile { width: 2.2rem; height: 2.2rem; font-size: 1.4rem; }
+}
+/* Hint: a third tool between Undo and Try, and its message right above them. */
+.dock-bar .dock-hint { display: flex; align-items: center; justify-content: center; gap: 6px; color: var(--acc); border-color: var(--acc); font-weight: 700; }
+.hint-icon { flex: none; width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.hint-line { display: flex; align-items: center; gap: 8px; margin: 6px 8px 0; padding-left: 12px; background: var(--box); border: 1px solid var(--acc); border-radius: 8px; font-size: 0.9rem; line-height: 1.35; }
+.hint-line[data-open="false"] { display: none; }
+.hint-line > [role="status"] { flex: 1; padding: 8px 0; max-height: 9rem; overflow-y: auto; }
+.hint-line p { margin: 0; }
+.hint-line p + p { margin-top: 4px; }
+.hint-close { flex: none; align-self: start; width: 2.75rem; height: 2.75rem; background: none; color: var(--fg); border: 0; font: inherit; cursor: pointer; }
+.hint-close:focus-visible, .dock-hint:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
+.clue-dock:has(.dock-hint) .dock-bar { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.clue-dock:has(.dock-hint) .dock-filters button { grid-column: span 2; }
+.clue-dock:has(.dock-hint) .dock-bar .dock-undo { grid-column: 1 / 3; }
+.clue-dock:has(.dock-hint) .dock-bar .dock-hint { grid-column: 3 / 5; }
+.clue-dock:has(.dock-hint) .dock-bar .dock-trial { grid-column: 5 / 7; }
+@media (orientation: portrait) and (max-width: 600px) {
+  .hint-line { grid-column: 1 / -1; grid-row: 3; margin: 0 4px 6px; }
+  .clue-dock:has(.dock-hint) .dock-bar button { min-width: 0; }
+  .dock-bar .dock-hint { flex: 1.15 1 0; flex-direction: column; gap: 2px; padding: 2px; font-size: 0.72rem; line-height: 1; }
+}
+@media (orientation: landscape) and (min-width: 40rem) {
+  .hint-line { grid-column: 1 / -1; grid-row: 4; margin: 0 10px 8px; }
+  .clue-dock:has(.dock-hint) .trial-label-full { display: none; }
+  .clue-dock:has(.dock-hint) .trial-label-short { display: block; }
+}
+@media (orientation: landscape) and (min-width: 40rem) and (min-height: 30.01rem) {
+  .clue-dock:has(.dock-hint) .dock-filters button { grid-column: span 3; }
 }
 /* The board shrinks so that it and the coach fit on one screen. */
 @media (orientation: landscape) {
