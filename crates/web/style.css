@@ -1006,3 +1006,80 @@ input[role="switch"]:checked::before { left: auto; right: 4px; background: var(-
 .feedback-diag-actions a.button { text-decoration: underline; }
 .feedback-diag-status { margin: 8px 0 0; font-size: 0.9rem; font-weight: 600; color: var(--fg); }
 .feedback-diag-status:empty { margin: 0; }
+
+/* Tutorial: guided puzzle coach, clue drills, welcome offer, and tile marks. */
+.learn-card { max-width: 44rem; margin: 0 auto 16px; padding: 14px 16px; background: var(--box); border: 1px solid var(--acc); border-radius: 12px; box-sizing: border-box; }
+.learn-card h3 { margin: 0 0 6px; }
+.learn-card p { margin: 0; }
+.welcome-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.welcome-dismiss { flex: none; width: 2.75rem; height: 2.75rem; margin: -6px -8px 0 0; padding: 0; background: none; color: var(--fg); border: 0; border-radius: 8px; font: inherit; font-size: 1.1rem; cursor: pointer; }
+.welcome-dismiss:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
+.practice-go, .topic-action { min-height: 2.75rem; margin-top: 10px; padding: 4px 16px; border-radius: 8px; font: inherit; font-weight: 600; cursor: pointer; }
+.practice-go { background: var(--cell); color: var(--fg); border: 1px solid var(--acc); }
+.learn-card .practice-go { margin-top: 0; }
+.learn-card .coach-actions { flex-wrap: wrap; }
+.practice-go:focus-visible, .coach-link:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
+.guided-head { max-width: 44rem; margin: 0 auto 8px; }
+.practice .page-head { max-width: 44rem; margin: 0 auto 8px; }
+.coach { max-width: 44rem; margin: 0 auto 12px; padding: 12px 14px; background: var(--box); border: 1px solid var(--acc); border-radius: 12px; box-sizing: border-box; }
+.coach h2 { margin: 0 0 8px; font-size: 1.05rem; }
+.coach p { margin: 0 0 6px; }
+.coach p:last-child { margin-bottom: 0; }
+.coach-body { display: flex; align-items: center; gap: 14px; }
+.coach-clue { flex: none; display: flex; flex-direction: column; align-items: center; gap: 6px; max-width: 13rem; margin: 0; padding: 8px 10px; background: var(--tint, var(--panel)); border: 0; border-radius: 8px; box-sizing: border-box; }
+.coach-sentence { font-size: 0.8rem; line-height: 1.3; text-align: center; }
+.coach-text { flex: 1; min-width: 0; }
+.coach-do { font-weight: 700; }
+.coach-said:empty { display: none; }
+.coach-said { padding: 6px 10px; border-radius: 8px; border-left: 4px solid var(--bad); background: var(--panel); }
+.coach .coach-said { margin-top: 10px; }
+.coach-said[data-good="true"] { border-left-color: var(--good); }
+.coach-said::before { content: "\2716\00a0" / ""; color: var(--bad); font-weight: 700; }
+.coach-said[data-good="true"]::before { content: "\2713\00a0" / ""; color: var(--good); }
+.coach button, .drill-foot button, .coach-link { min-height: 2.75rem; padding: 4px 16px; background: var(--cell); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; font: inherit; font-weight: 600; cursor: pointer; }
+.coach .coach-more, .drill-foot .coach-more, .coach-link { background: var(--acc); color: var(--on-solid); border-color: var(--acc); }
+.coach > .coach-more { margin-top: 10px; }
+.coach-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+/* Marked tiles keep full strength with a cross badge; uninvolved tiles dim. */
+.cand-cross { display: none; }
+.cand[data-cross="true"][data-status="candidate"] .cand-cross { display: grid; place-items: center; position: absolute; z-index: 3; top: 2px; right: 2px; width: clamp(0.95rem, 40cqi, 1.6rem); aspect-ratio: 1; border-radius: 50%; background: var(--bad); color: var(--on-solid); box-shadow: 0 0 0 2px var(--box); font-size: clamp(0.6rem, 26cqi, 1rem); font-weight: 900; line-height: 1; opacity: 1; translate: none; }
+.board:has(.cand[data-cross="true"][data-status="candidate"]) .cand[data-status="candidate"]:not([data-cross="true"], [data-lit="true"]) > * { opacity: 0.4; }
+.drill-chapters { position: relative; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 0 0 4px; max-width: 100%; }
+.drill-chapters button { min-height: 2.75rem; padding: 2px 12px; background: none; color: var(--fg); border: 1px solid var(--line); border-radius: 999px; font: inherit; font-size: 0.85rem; cursor: pointer; }
+.drill-chapters button[aria-current="step"] { background: var(--acc); color: var(--on-solid); border-color: var(--acc); font-weight: 700; }
+.path-clues { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-bottom: 8px; }
+.compare-picks { flex-wrap: wrap; }
+.drill-dots { display: flex; justify-content: center; margin: 0 0 8px; }
+.drill-dot { width: 2.75rem; height: 2.75rem; padding: 0; background: none; border: 0; cursor: pointer; }
+.drill-dot::before { content: ""; display: block; width: 0.75rem; height: 0.75rem; margin: auto; border: 2px solid var(--acc); border-radius: 50%; }
+.drill-dot[data-state="done"]::before { background: var(--acc); }
+.drill-dot[data-state="now"]::before { width: 1rem; height: 1rem; border-width: 4px; }
+.drill-foot { max-width: 44rem; margin: 12px auto 0; }
+.coach button:focus-visible, .drill-foot button:focus-visible, .drill-dot:focus-visible, .drill-chapters button:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
+@media (max-width: 600px) {
+  .coach { margin-bottom: 8px; padding: 8px 10px; font-size: 0.9rem; }
+  .coach-body { gap: 10px; }
+  .coach-clue { max-width: 8.5rem; padding: 6px; }
+  .coach-clue .tile { width: 2.2rem; height: 2.2rem; font-size: 1.4rem; }
+}
+@media (max-width: 380px) {
+  .coach-body { flex-direction: column; align-items: stretch; }
+  .coach-clue { max-width: 100%; }
+}
+@media (orientation: landscape) {
+  main:has(.coach) :is(.row .cell, .pos-index) { max-width: 7.5rem; }
+}
+@media (orientation: portrait) and (max-width: 600px) {
+  main:has(.coach) .board-stage[data-cats="2"] { max-width: 13.5rem; }
+  main:has(.coach) .board-stage[data-cats="3"] { max-width: 18rem; }
+  main:has(.clue-dock) .coach-clue { display: none; }
+  .guided-head { margin-bottom: 4px; }
+  .coach h2 { margin-bottom: 4px; font-size: 1rem; }
+  .coach p { margin-bottom: 4px; line-height: 1.3; }
+  .drill-chapters { flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; }
+  .drill-chapters button { flex: none; }
+  .drill-dots { margin-bottom: 4px; }
+  .drill-foot { position: sticky; z-index: 5; bottom: 0; margin-top: 6px; padding: 6px 0; background: var(--bg); }
+  .drill-foot p { margin: 0; }
+  .drill-foot .coach-actions { margin-top: 6px; }
+}

@@ -58,6 +58,10 @@ pub enum Screen {
     Settings,
     /// The "How to play" page.
     Help,
+    /// The guided first puzzle.
+    Guided,
+    /// The clue drills.
+    Drills,
 }
 
 /// Reloads the page at its own path, which drops the puzzle code and shows the form.

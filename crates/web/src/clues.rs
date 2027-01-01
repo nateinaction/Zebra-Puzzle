@@ -20,7 +20,7 @@ use zebra_core::tiles::Family;
 use crate::art::tile_art;
 use crate::branch_trial::{equation, BranchOf};
 use crate::dom::{close_on_tab_focusout, focus_soon, schedule_tab_exit};
-use crate::dom_ids;
+use crate::dom_ids::{self, IdScope};
 use crate::i18n::I18n;
 use crate::teach::Topic;
 use crate::teach_view::order_note;
@@ -500,7 +500,9 @@ pub fn Panel(
         }
     });
     on_cleanup(move || on_doc_click.remove());
+    let scope = use_context::<IdScope>().unwrap_or(IdScope::MAIN);
     let shared = Shared {
+        scope,
         families,
         branches,
         name,
@@ -538,14 +540,16 @@ fn unlight(highlight: RwSignal<Option<usize>>, index: usize) {
 }
 
 /// Closes the popup of the clue at `index` and gives its card the focus back.
-fn close_popup(popup: RwSignal<Option<usize>>, index: usize) {
+fn close_popup(scope: IdScope, popup: RwSignal<Option<usize>>, index: usize) {
     popup.set(None);
-    focus_soon(dom_ids::clue_button_id(index));
+    focus_soon(scope.clue_button_id(index));
 }
 
 /// What the cards share with the rest of the page.
 #[derive(Clone, Copy)]
 struct Shared {
+    /// DOM id prefix scoping clue ids to the active screen.
+    scope: IdScope,
     /// Tile families drawn for each category.
     families: StoredValue<Vec<Family>>,
     /// The branches of Either clues, and crossing them out.
@@ -570,6 +574,7 @@ struct Shared {
 
 fn card(item: Item, mode: Signal<Mode>, shared: Shared, i18n: I18n) -> impl IntoView {
     let Shared {
+        scope,
         used,
         marks_before,
         highlight,
@@ -604,7 +609,7 @@ fn card(item: Item, mode: Signal<Mode>, shared: Shared, i18n: I18n) -> impl Into
     view! {
         <li
             class="clue"
-            id=dom_ids::clue_id(index)
+            id=scope.clue_id(index)
             data-kind=kind.attr()
             data-used=boxed_fn(Box::new(move || bool_attr(is_used())))
             data-trial=boxed_fn(Box::new(move || bool_attr(is_tried())))
@@ -617,14 +622,14 @@ fn card(item: Item, mode: Signal<Mode>, shared: Shared, i18n: I18n) -> impl Into
                 if ev.key() == "Escape" && is_open() {
                     ev.stop_propagation();
                     unlight(highlight, index);
-                    close_popup(popup, index);
+                    close_popup(scope, popup, index);
                 }
             }))
         >
             <button
                 type="button"
                 class="clue-btn"
-                id=dom_ids::clue_button_id(index)
+                id=scope.clue_button_id(index)
                 aria-haspopup="dialog"
                 aria-expanded=boxed_fn(Box::new(move || bool_attr(is_open())))
                 on:click=boxed_ev(Box::new(move |ev: web_sys::MouseEvent| {
@@ -637,8 +642,8 @@ fn card(item: Item, mode: Signal<Mode>, shared: Shared, i18n: I18n) -> impl Into
                         if !untrack(is_used) {
                             highlight.set(Some(index));
                         }
-                        crate::dom::keep_clue_popover_in_view();
-                        focus_soon(dom_ids::CLUE_POP_PRIMARY.to_string());
+                        crate::dom::keep_clue_popover_in_view(scope);
+                        focus_soon(scope.id(dom_ids::CLUE_POP_PRIMARY));
                     }
                 }))
             >
@@ -774,6 +779,7 @@ fn card_popover(
 ) -> impl IntoView {
     let kind = Kind::of(&clue);
     let Shared {
+        scope,
         used,
         popup,
         on_toggle,
@@ -782,10 +788,10 @@ fn card_popover(
     } = shared;
     let is_used = move || used.with(|u| u.get(index).copied().unwrap_or(false));
     let pop_tabbing = StoredValue::new(false);
-    let close = move || close_popup(popup, index);
+    let close = move || close_popup(scope, popup, index);
     let explain = move |_| {
         popup.set(None);
-        crate::dom::focus_back_to(dom_ids::clue_button_id(index));
+        crate::dom::focus_back_to(scope.clue_button_id(index));
         open.set(Some(kind.topic()));
         focus_soon(dom_ids::EXPLAIN_CLOSE.to_string());
     };
@@ -827,7 +833,7 @@ fn card_popover(
             <div class="pop-actions">
                 <button
                     type="button"
-                    id=dom_ids::CLUE_POP_PRIMARY
+                    id=scope.id(dom_ids::CLUE_POP_PRIMARY)
                     data-act=boxed_fn(Box::new(move || if is_used() { "show" } else { "hide" }))
                     on:click=boxed_ev(Box::new(cross_out))
                 >

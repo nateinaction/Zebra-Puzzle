@@ -3,7 +3,7 @@
 //! puzzle from [`crate::session`], [`crate::board::Board`],
 //! [`crate::announcer::LiveRegion`], and [`crate::clue_dock::ClueDock`].
 
-use leptos::either::{Either, EitherOf3};
+use leptos::either::{Either, EitherOf3, EitherOf4};
 use leptos::prelude::*;
 use leptos::wasm_bindgen::closure::Closure;
 use leptos::wasm_bindgen::{JsCast, JsValue};
@@ -11,7 +11,7 @@ use zebra_core::clue::{Branch, Clue};
 use zebra_core::generate::{generate, GenerateError};
 use zebra_core::grid::Tile;
 use zebra_core::params::Params;
-use zebra_core::play::{Action, Outcome, Play, Status};
+use zebra_core::play::{Action, Failure, Outcome, Play, Status};
 use zebra_core::tiles::{builtin_sets, draw_families_for_board, Family, Name};
 use zebra_data::{time_key, ClueView, PlayerData};
 use zebra_text::Arg;
@@ -24,7 +24,7 @@ use crate::clue_dock::ClueDock;
 use crate::clues::{self, BranchesOut, Mode};
 use crate::config::{parse_query, random_seed, seed_hex, Config};
 use crate::dom::focus_soon;
-use crate::dom_ids;
+use crate::dom_ids::{self, IdScope};
 use crate::feedback::FeedbackDialog;
 use crate::game::{self, Step};
 use crate::i18n::{initial_language, I18n, Texts};
@@ -37,13 +37,14 @@ use crate::sound::{self, Cue};
 use crate::stats_view::StatsScreen;
 use crate::storage::{self, ClueMark, Notice};
 use crate::teach::{Topic, NOTE_BOARD, NOTE_WARNING};
-use crate::teach_view::{Explainer, HelpPage, Note};
+use crate::teach_view::{example_families, Explainer, HelpPage, Note};
 use crate::theme::apply_to_document;
 use crate::tile_shortage::{parse_categories, TileAvailability};
 use crate::timer::Reading;
 use crate::timer_view::TimerView;
 use crate::toast::{Toaster, Toasts};
 use crate::toolbar::{Screen, TopBar};
+use crate::tutorial::{self, GuidedCoach, GuidedSignals, Lessons};
 use crate::ui::{boxed_ev, boxed_fn, say_text};
 
 /// Everything chosen before the first frame.
@@ -97,6 +98,23 @@ fn setup(i18n: I18n, enabled: &[String]) -> Result<Setup, String> {
         play: Play::new(puzzle, config.failure),
         config,
         families,
+    })
+}
+
+fn guided_setup() -> Option<Setup> {
+    let puzzle = zebra_core::tutorial::guided_puzzle()?;
+    let config = Config {
+        version: zebra_core::params::GENERATOR_VERSION,
+        categories: 3,
+        positions: 4,
+        open: 0,
+        failure: Failure::WarningOnly,
+        seed: [0; 32],
+    };
+    Some(Setup {
+        play: Play::new(puzzle, config.failure),
+        config,
+        families: example_families(),
     })
 }
 
@@ -200,6 +218,19 @@ pub fn App() -> impl IntoView {
     };
     let tile_availability = TileAvailability::new(data, initial_categories);
     provide_context(tile_availability);
+    let lessons = Lessons {
+        screen,
+        data,
+        notice,
+        explained: open,
+        drill_topic: RwSignal::new(None),
+        drill_from: RwSignal::new(Screen::Play),
+        guided_from: RwSignal::new(Screen::Play),
+        guided_gen: RwSignal::new(0),
+        drill_gen: RwSignal::new(0),
+        on_setup: Signal::derive(move || matches!(page.get(), Page::Setup(_))),
+    };
+    provide_context(lessons);
     let on_settings = Callback::new(move |()| {
         screen.set(Screen::Settings);
         crate::dom::focus_soon(dom_ids::TILE_SETS_ALL.to_string());
@@ -303,9 +334,15 @@ pub fn App() -> impl IntoView {
         // The listener lives as long as the page.
         on_popstate.forget();
     }
-    // The puzzle (or the form that starts one) stays mounted behind the settings
-    // and help pages, so coming back finds it as it was. Keying by `Page` mounts
-    // a fresh screen on each transition and drops the previous one cleanly.
+    let guided_key = Memo::new(move |_| {
+        let active = screen.get() == Screen::Guided
+            || (screen.get() == Screen::Drills && lessons.drill_from.get() == Screen::Guided);
+        active.then(|| lessons.guided_gen.get())
+    });
+    // The puzzle (or the form that starts one) stays mounted behind the settings,
+    // help, and lesson screens, so coming back finds it as it was. Keying by
+    // `Page` mounts a fresh screen on each transition and drops the previous one
+    // cleanly.
     Either::Right(view! {
         <ShapePatterns />
         <TopBar i18n data screen feedback_open />
@@ -319,7 +356,7 @@ pub fn App() -> impl IntoView {
                     }
                     Page::Game(_) => match pending.try_update_value(Option::take).flatten() {
                         Some(Ok(setup)) => EitherOf3::B(view! {
-                            <Game setup i18n data notice open screen feedback_open on_new_puzzle on_restart />
+                            <Game setup guided=false i18n data notice open screen feedback_open on_new_puzzle on_restart />
                         }),
                         Some(Err(e)) => EitherOf3::C(view! { <p role="alert">{e}</p> }),
                         None => {
@@ -337,16 +374,25 @@ pub fn App() -> impl IntoView {
                 }
             />
         </div>
+        <div hidden=boxed_fn(Box::new(move || screen.get() != Screen::Guided))>
+            {move || {
+                guided_key.get().map(|_| view! {
+                    <GuidedHost i18n data notice open screen feedback_open on_new_puzzle on_restart />
+                })
+            }}
+        </div>
         <For
             each=move || match screen.get() {
-                Screen::Play => None,
-                overlay => Some(overlay),
+                Screen::Play | Screen::Guided => None,
+                Screen::Drills => Some((Screen::Drills, lessons.drill_gen.get())),
+                overlay => Some((overlay, 0)),
             }
             key=|s| *s
-            children=move |overlay| match overlay {
-                Screen::Settings => EitherOf3::A(view! { <SettingsScreen i18n data notice screen on_erase /> }),
-                Screen::Stats => EitherOf3::B(view! { <StatsScreen i18n data screen /> }),
-                Screen::Help | Screen::Play => EitherOf3::C(view! { <HelpPage i18n screen /> }),
+            children=move |(overlay, _)| match overlay {
+                Screen::Settings => EitherOf4::A(view! { <SettingsScreen i18n data notice screen on_erase /> }),
+                Screen::Stats => EitherOf4::B(view! { <StatsScreen i18n data screen /> }),
+                Screen::Drills => EitherOf4::C(view! { <tutorial::DrillsScreen lessons i18n /> }),
+                Screen::Help | Screen::Play | Screen::Guided => EitherOf4::D(view! { <HelpPage i18n screen /> }),
             }
         />
         <Explainer open i18n />
@@ -354,13 +400,10 @@ pub fn App() -> impl IntoView {
     })
 }
 
+/// Mounts the guided puzzle inside its own [`IdScope`] and [`tutorial::Coach`]
+/// context so it never collides with an in-progress puzzle behind it.
 #[component]
-#[allow(
-    clippy::too_many_lines,
-    reason = "composes the session, board, clue dock, announcer, and status chrome"
-)]
-fn Game(
-    setup: Setup,
+fn GuidedHost(
     i18n: I18n,
     data: RwSignal<PlayerData>,
     notice: RwSignal<Option<Notice>>,
@@ -370,6 +413,37 @@ fn Game(
     on_new_puzzle: Callback<()>,
     on_restart: Callback<Setup>,
 ) -> impl IntoView {
+    provide_context(IdScope::GUIDED);
+    provide_context(tutorial::Coach::new());
+    match guided_setup() {
+        Some(setup) => Either::Left(view! {
+            <Game setup guided=true i18n data notice open screen feedback_open on_new_puzzle on_restart />
+        }),
+        None => Either::Right(view! { <p role="alert">{say_text(i18n, "tutorial-broken")}</p> }),
+    }
+}
+
+#[component]
+#[allow(
+    clippy::too_many_lines,
+    reason = "composes the session, board, clue dock, announcer, and status chrome"
+)]
+fn Game(
+    setup: Setup,
+    guided: bool,
+    i18n: I18n,
+    data: RwSignal<PlayerData>,
+    notice: RwSignal<Option<Notice>>,
+    open: RwSignal<Option<Topic>>,
+    screen: RwSignal<Screen>,
+    feedback_open: RwSignal<bool>,
+    on_new_puzzle: Callback<()>,
+    on_restart: Callback<Setup>,
+) -> impl IntoView {
+    let scope = use_context::<IdScope>().unwrap_or(IdScope::MAIN);
+    let coach = guided.then(use_context::<tutorial::Coach>).flatten();
+    let lessons = use_context::<Lessons>();
+    let my_screen = if guided { Screen::Guided } else { Screen::Play };
     let fresh_setup = StoredValue::new(setup.clone());
     let Setup {
         config,
@@ -377,9 +451,19 @@ fn Game(
         families,
     } = setup;
     let puzzle_id = StoredValue::new(session::puzzle_id(&config));
-    let restored = puzzle_id.with_value(|id| {
-        crate::perf::measure_scope("zebra:hydrate", || session::load_or_fresh(play, id))
-    });
+    let restored = if guided {
+        let clue_count = play.view().clues.len();
+        session::Restored {
+            session: session::WebSession::new(play),
+            marks: vec![ClueMark::default(); clue_count],
+            time: None,
+            reset_storage: false,
+        }
+    } else {
+        puzzle_id.with_value(|id| {
+            crate::perf::measure_scope("zebra:hydrate", || session::load_or_fresh(play, id))
+        })
+    };
     let web_session = restored.session;
     let finished_on_load = web_session.status() != Status::InProgress;
     let initial_play = web_session.play().clone();
@@ -389,6 +473,9 @@ fn Game(
     let initial_marks = restored.marks;
     let session = StoredValue::new(web_session);
     let save_steps = move || {
+        if guided {
+            return;
+        }
         let encoded = session.with_value(session::WebSession::encode);
         puzzle_id.with_value(|id| storage::save_moves(id, &encoded));
     };
@@ -406,26 +493,30 @@ fn Game(
     let toaster = Toaster::new();
     let announcer = Announcer::new();
     let warnings = RwSignal::new(initial_warnings);
-    let on_screen = Memo::new(move |_| screen.get() == Screen::Play);
+    let on_screen = Memo::new(move |_| screen.get() == my_screen);
     let timer_active = Memo::new(move |_| {
         screen.get() == Screen::Play && open.get().is_none() && !feedback_open.get()
     });
-    let elapsed = session::attach_hooks(
-        session::SessionHooks {
-            id: puzzle_id.get_value(),
-            categories: config.categories,
-            positions: config.positions,
-            open: config.open,
-            failure: config.failure,
-            finished_on_load,
-            timer_active,
-            view,
-            warnings,
-            data,
-            notice,
-        },
-        move || session.with_value(session::WebSession::has_steps),
-    );
+    let elapsed = if guided {
+        RwSignal::new(None)
+    } else {
+        session::attach_hooks(
+            session::SessionHooks {
+                id: puzzle_id.get_value(),
+                categories: config.categories,
+                positions: config.positions,
+                open: config.open,
+                failure: config.failure,
+                finished_on_load,
+                timer_active,
+                view,
+                warnings,
+                data,
+                notice,
+            },
+            move || session.with_value(session::WebSession::has_steps),
+        )
+    };
 
     let trying = RwSignal::new(false);
     let trial_base = RwSignal::new(None::<zebra_core::play::View>);
@@ -439,20 +530,22 @@ fn Game(
 
     let clues_used = RwSignal::new(initial_marks.iter().map(|m| m.hidden).collect::<Vec<_>>());
     let branches_out = RwSignal::new(initial_marks.iter().map(|m| m.out).collect::<BranchesOut>());
-    Effect::new(move |_| {
-        if trying.get() {
-            return;
-        }
-        let marks: Vec<ClueMark> = clues_used.with(|used| {
-            branches_out.with(|branches| {
-                used.iter()
-                    .zip(branches)
-                    .map(|(&hidden, &out)| ClueMark { hidden, out })
-                    .collect()
-            })
+    if !guided {
+        Effect::new(move |_| {
+            if trying.get() {
+                return;
+            }
+            let marks: Vec<ClueMark> = clues_used.with(|used| {
+                branches_out.with(|branches| {
+                    used.iter()
+                        .zip(branches)
+                        .map(|(&hidden, &out)| ClueMark { hidden, out })
+                        .collect()
+                })
+            });
+            puzzle_id.with_value(|id| storage::save_marks(id, &marks));
         });
-        puzzle_id.with_value(|id| storage::save_marks(id, &marks));
-    });
+    }
     let failed = RwSignal::new(initial_failed);
     let highlight = RwSignal::new(None::<usize>);
     let clue_pop = RwSignal::new(None::<usize>);
@@ -654,12 +747,19 @@ fn Game(
             }
         }
         Outcome::Warning { .. } => {
-            // Generic on purpose (ADR 0009): neither name nor mark the broken clue.
-            show(say("warning-unknown", &[]), true);
+            // In the guided puzzle, the coach already explains why the tile still fits.
+            if !guided {
+                // Generic on purpose (ADR 0009): neither name nor mark the broken clue.
+                show(say("warning-unknown", &[]), true);
+            }
         }
         Outcome::Refused(_) => show(say("announce-refused", &[]), false),
         Outcome::Won => {
-            show(say("won", &[]), false);
+            if guided {
+                announcer.announce(say("won", &[]));
+            } else {
+                show(say("won", &[]), false);
+            }
         }
         Outcome::Lost { .. } => {
             failed.set(lost_at(action));
@@ -672,9 +772,18 @@ fn Game(
 
     let apply = move |action: Action| {
         undone.set(Vec::new());
+        let before = coach.map(|_| view.get_untracked());
         let Some(step) = session.try_update_value(|s| s.apply(action)) else {
             return;
         };
+        if let Some((coach, before)) = coach.zip(before) {
+            let applied = step.applied();
+            coach.saw.set(Some(tutorial::Saw {
+                before,
+                action,
+                applied,
+            }));
+        }
         if trying.get_untracked() {
             if step.applied() {
                 play.set(session.with_value(|s| s.play().clone()));
@@ -818,7 +927,7 @@ fn Game(
             // Leaving an empty path loses nothing, so it is not worth a toast.
             announcer.announce(discarded);
         }
-        focus_soon(dom_ids::TRIAL_START.to_string());
+        focus_soon(scope.id(dom_ids::TRIAL_START));
     };
 
     let keep_trial = move || {
@@ -882,8 +991,9 @@ fn Game(
             cue(which);
         }
         match session.with_value(session::WebSession::status) {
-            Status::InProgress => focus_soon(dom_ids::TRIAL_START.to_string()),
+            Status::InProgress => focus_soon(scope.id(dom_ids::TRIAL_START)),
             Status::Lost => focus_soon(dom_ids::STATUS_TRY_AGAIN.to_string()),
+            Status::Won if guided => focus_soon(dom_ids::GUIDED_DONE_ACTION.to_string()),
             Status::Won => focus_soon(dom_ids::STATUS_NEW_PUZZLE.to_string()),
         }
     };
@@ -908,9 +1018,10 @@ fn Game(
             UndoneStep::Move(_) => {
                 play.set(session.with_value(|s| s.play().clone()));
                 failed.set(None);
-                // The clue being tried stays lit while the path goes on.
+                // The clue being tried stays lit while the path goes on; in
+                // the guided puzzle the coach owns clue highlighting.
                 let tried = tried_branch.get_untracked().map(|of| of.clue);
-                if tried.is_none() || highlight.get_untracked() != tried {
+                if !guided && (tried.is_none() || highlight.get_untracked() != tried) {
                     highlight.set(None);
                 }
             }
@@ -944,7 +1055,7 @@ fn Game(
             ) {
                 return;
             }
-            if screen.get_untracked() != Screen::Play
+            if screen.get_untracked() != my_screen
                 || open.get_untracked().is_some()
                 || feedback_open.get_untracked()
                 || crate::dom::is_editable_target(ev.target())
@@ -964,7 +1075,7 @@ fn Game(
                 return;
             }
             if highlight.get_untracked().is_none()
-                || screen.get_untracked() != Screen::Play
+                || screen.get_untracked() != my_screen
                 || open.get_untracked().is_some()
                 || feedback_open.get_untracked()
                 || clue_pop.get_untracked().is_some()
@@ -985,7 +1096,7 @@ fn Game(
     // This listener is added before the board's own, so a click that only closes a
     // tile's popover still finds it open here, and leaves the clue alone.
     let on_clear_highlight_click = window_event_listener(leptos::ev::click, move |ev| {
-        if screen.get_untracked() == Screen::Play
+        if screen.get_untracked() == my_screen
             && open.get_untracked().is_none()
             && !feedback_open.get_untracked()
             && !popover_open.get_untracked()
@@ -1080,13 +1191,41 @@ fn Game(
         seed_hex(&config.seed)
     );
 
+    let guided_back_label = move || {
+        let Some(lessons) = lessons else {
+            return i18n.say("back-to-puzzle", &[]);
+        };
+        match lessons.guided_from.get() {
+            Screen::Help => i18n.say("tutorial-back-help", &[]),
+            Screen::Play if lessons.on_setup.get() => i18n.say("tutorial-back-setup", &[]),
+            _ => i18n.say("back-to-puzzle", &[]),
+        }
+    };
+    let guided_sound = coach.map(|_| tutorial::sound_branches(play, trying.into(), branches_out));
+
     view! {
-        <main>
+        <main class=guided.then_some("guided-main")>
             <Toasts toaster i18n />
+            {guided.then(|| view! {
+                <div class="page-head guided-head">
+                    <button
+                        type="button"
+                        id=scope.id(dom_ids::SCREEN_BACK)
+                        on:click=boxed_ev(Box::new(move |_| {
+                            if let Some(lessons) = lessons {
+                                lessons.leave_guided();
+                            }
+                        }))
+                    >
+                        {boxed_fn(Box::new(guided_back_label))}
+                    </button>
+                    <h2>{say_text(i18n, "tutorial-guided-title")}</h2>
+                </div>
+            })}
             <p role="status" class="notice">
                 {boxed_fn(Box::new(move || notice.get().map(|n| say(n.message(), &[]))))}
             </p>
-            <Show when=boxed_fn(Box::new(move || view.with(|v| v.status != Status::InProgress)))>
+            <Show when=boxed_fn(Box::new(move || !guided && view.with(|v| v.status != Status::InProgress)))>
                 <div class=boxed_fn(Box::new(status_class))>
                     <p class="status-text">{boxed_fn(Box::new(status_text))}</p>
                     <div class="status-actions">
@@ -1114,11 +1253,27 @@ fn Game(
                     </div>
                 </div>
             </Show>
-            <Show when=boxed_fn(Box::new(move || elapsed.with(Option::is_some)))>
+            <Show when=boxed_fn(Box::new(move || !guided && elapsed.with(Option::is_some)))>
                 <TimerView i18n reading status=Signal::derive(move || view.with(|v| v.status)) average />
             </Show>
-            <Note id=NOTE_BOARD message="note-first-board" show=Signal::derive(|| true) data notice i18n />
-            <Note id=NOTE_WARNING message="note-first-warning" show=Signal::derive(move || warnings.get() > 0) data notice i18n />
+            <Note id=NOTE_BOARD message="note-first-board" show=Signal::derive(move || !guided) data notice i18n />
+            <Note id=NOTE_WARNING message="note-first-warning" show=Signal::derive(move || !guided && warnings.get() > 0) data notice i18n />
+            {coach.zip(guided_sound).map(|(coach, sound)| view! {
+                <GuidedCoach game=GuidedSignals {
+                    coach,
+                    view,
+                    highlight,
+                    reveal,
+                    families,
+                    i18n,
+                    play,
+                    trying: trying.into(),
+                    tried: tried_branch.into(),
+                    out: branches_out,
+                    sound,
+                    announcer,
+                } />
+            })}
             <Board
                 categories=usize::from(config.categories)
                 positions=usize::from(config.positions)
@@ -1137,7 +1292,7 @@ fn Game(
                 on_show=Callback::new(move |(msg, warn)| show(msg, warn))
                 i18n
             />
-            <p class="code">{say_text(i18n, "puzzle-code")}": " {code}</p>
+            {(!guided).then(|| view! { <p class="code">{say_text(i18n, "puzzle-code")}": " {code}</p> })}
             <LiveRegion announcer />
             <ClueDock
                 clues=dock_clues
@@ -1177,7 +1332,7 @@ fn Game(
                     on_discard: Callback::new(move |()| discard_trial()),
                     on_keep: Callback::new(move |()| keep_trial()),
                     on_explain: Callback::new(move |()| {
-                        crate::dom::focus_back_to(dom_ids::TRIAL_START.to_string());
+                        crate::dom::focus_back_to(scope.id(dom_ids::TRIAL_START));
                         open.set(Some(Topic::TryPath));
                         focus_soon(dom_ids::EXPLAIN_CLOSE.to_string());
                     }),

@@ -50,6 +50,8 @@ pub const ALL: [Topic; 10] = [
 pub const NOTE_BOARD: &str = "first-board";
 /// The tip shown after the first warning.
 pub const NOTE_WARNING: &str = "first-warning";
+/// The "New here?" tutorial offer on the new-puzzle form.
+pub const NOTE_TUTORIAL: &str = "tutorial-offer";
 
 /// Rows used by the worked examples: animals, fruit, food. Each example takes
 /// its tiles from different rows, because a clue may join any categories.
@@ -315,6 +317,20 @@ pub fn tip_visible(dismissed: &[String], id: &str) -> bool {
     !dismissed.iter().any(|d| d == id)
 }
 
+/// Records `id` in `dismissed` if it is not already present.
+pub fn dismiss_tip(dismissed: &mut Vec<String>, id: &str) {
+    if !dismissed.iter().any(|d| d == id) {
+        dismissed.push(id.to_string());
+    }
+}
+
+/// True when the "New here?" offer should be shown on the new-puzzle form:
+/// not yet dismissed, no saved stats, and no puzzle currently in progress.
+#[must_use]
+pub fn show_tutorial_offer(data: &zebra_data::PlayerData, has_progress: bool) -> bool {
+    tip_visible(&data.tips.dismissed, NOTE_TUTORIAL) && !data.has_saved_stats() && !has_progress
+}
+
 #[cfg(test)]
 mod tests {
     use super::{tip_visible, Caption, Order, Topic, ALL, SOLVED, STRIP_POSITIONS, STRIP_ROWS};
@@ -426,6 +442,39 @@ mod tests {
         let dismissed = vec!["first-board".to_string()];
         assert!(!tip_visible(&dismissed, "first-board"));
         assert!(tip_visible(&dismissed, "first-warning"));
+    }
+
+    #[test]
+    fn tutorial_offer_visibility_follows_all_rules() {
+        use super::{dismiss_tip, show_tutorial_offer, NOTE_TUTORIAL};
+        use zebra_core::play::Failure;
+        use zebra_data::{record, GameResult, PlayerData};
+
+        // Fresh player sees the offer.
+        let mut fresh = PlayerData::default();
+        assert!(show_tutorial_offer(&fresh, false));
+
+        // Stats off with nothing in progress still sees it once.
+        fresh.stats.enabled = false;
+        assert!(show_tutorial_offer(&fresh, false));
+
+        // A puzzle in progress hides it.
+        assert!(!show_tutorial_offer(&fresh, true));
+
+        // Dismissing it (closing with X, opening guided puzzle, or finishing a puzzle) hides it.
+        dismiss_tip(&mut fresh.tips.dismissed, NOTE_TUTORIAL);
+        assert!(!show_tutorial_offer(&fresh, false));
+
+        // Existing player with saved stats never sees it, even without NOTE_TUTORIAL dismissed.
+        let with_stats = record(
+            &PlayerData::default(),
+            3,
+            4,
+            Failure::WarningOnly,
+            GameResult::Win { unaided: true },
+        )
+        .expect("record");
+        assert!(!show_tutorial_offer(&with_stats, false));
     }
 
     #[test]

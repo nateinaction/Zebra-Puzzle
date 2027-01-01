@@ -11,6 +11,7 @@ use zebra_core::clue::Clue;
 use zebra_core::grid::Tile;
 use zebra_core::language::Language;
 use zebra_core::tiles::Name;
+use zebra_core::tutorial::{DeadEnd, Reason};
 use zebra_data::{Lang, PlayerData};
 use zebra_text::{Arg, Text};
 
@@ -116,6 +117,11 @@ impl I18n {
     /// The sentence for a clue, worded for the board's current orientation.
     #[must_use]
     pub fn clue(&self, clue: &Clue, name: impl Fn(Tile) -> Option<Name>) -> String {
+        self.clue_dyn(*clue, &name)
+    }
+
+    #[inline(never)]
+    fn clue_dyn(&self, clue: Clue, name: &dyn Fn(Tile) -> Option<Name>) -> String {
         let (language, turned) = (self.lang.get(), self.turned.get());
         self.texts.with_value(|t| {
             let text = match t.get_or_load(language) {
@@ -125,7 +131,7 @@ impl I18n {
                     return format!("[{e}]");
                 }
             };
-            text.clue_turned(clue, turned, name).unwrap_or_else(|e| {
+            text.clue_turned(&clue, turned, name).unwrap_or_else(|e| {
                 tracing::error!(error = ?e, "a clue could not be worded");
                 format!("[{e:?}]")
             })
@@ -135,6 +141,81 @@ impl I18n {
     #[must_use]
     pub fn language(&self) -> Language {
         self.lang.get()
+    }
+
+    /// True when the board is currently turned (portrait orientation).
+    #[must_use]
+    pub fn is_turned(&self) -> bool {
+        self.turned.get()
+    }
+
+    /// Formats a structured tutorial [`Reason`] for the current language and
+    /// board orientation.
+    #[must_use]
+    pub fn tutorial_reason(
+        &self,
+        reason: Reason,
+        positions: &[u8],
+        name: &dyn Fn(Tile) -> Option<Name>,
+    ) -> String {
+        let turned = self.turned.get();
+        self.text(|t| {
+            t.tutorial_reason(reason, positions, turned, name)
+                .unwrap_or_else(|e| {
+                    tracing::error!(error = ?e, "a tutorial reason could not be worded");
+                    format!("[{e:?}]")
+                })
+        })
+    }
+
+    /// Formats a tutorial [`DeadEnd`] for the current language and orientation.
+    #[must_use]
+    pub fn tutorial_dead_end(&self, end: DeadEnd, name: &dyn Fn(Tile) -> Option<Name>) -> String {
+        let turned = self.turned.get();
+        self.text(|t| {
+            t.tutorial_dead_end(end, turned, name).unwrap_or_else(|e| {
+                tracing::error!(error = ?e, "a dead end could not be worded");
+                format!("[{e:?}]")
+            })
+        })
+    }
+
+    /// Formats why `tile` still fits at `position` under the current clue.
+    #[must_use]
+    pub fn tutorial_still_fits(
+        &self,
+        tile: Tile,
+        position: u8,
+        witness: Option<&[(Tile, u8)]>,
+        name: &dyn Fn(Tile) -> Option<Name>,
+    ) -> String {
+        self.text(|t| {
+            t.tutorial_still_fits(tile, position, witness, name)
+                .unwrap_or_else(|e| {
+                    tracing::error!(error = ?e, "a tutorial witness could not be worded");
+                    format!("[{e:?}]")
+                })
+        })
+    }
+
+    /// Formats a tutorial message naming 1-3 tiles with grammatical agreement.
+    #[must_use]
+    pub fn tutorial_tile_message(
+        &self,
+        id: &str,
+        a: Tile,
+        b: Option<Tile>,
+        c: Option<Tile>,
+        extra: &[(&str, Arg<'_>)],
+        name: &dyn Fn(Tile) -> Option<Name>,
+    ) -> String {
+        self.text(|t| {
+            t.tutorial_tile_message(id, a, b, c, extra, name)
+                .unwrap_or_else(|e| {
+                    tracing::error!(id, error = ?e, "a tutorial message could not be worded");
+                    format!("[{e:?}]")
+                })
+        })
     }
 
     /// A message, or its error shown in brackets so it is never silent.

@@ -418,3 +418,132 @@ candidate-trial-ruled-out = { $tile }, исключено в пробе
 teach-trial-title = Проверить путь
 teach-trial-text = Испытайте догадку на поле без сверки с решением. Сброс вернёт поле к началу пробы; применить выполнит изменения как обычные ходы.
 teach-trial-example = Удобно, когда подсказка «Одно из двух» оставляет две ветки: проверьте одну ветку, пройдите по подсказкам и сбросьте, если зайдёте в тупик.
+
+candidate-marked = { $label }, отмечено для скрытия
+tutorial-list-or = { $first } или { $last }
+tutorial-list-and = { $first } и { $second }
+tutorial-at-position = { $a } в позиции { $position }
+tutorial-reason-directional-after = Если { $a } окажется в позиции { $positions }, для { $b_of } не останется места правее.
+tutorial-reason-directional-after-turned = Если { $a } окажется в позиции { $positions }, для { $b_of } не останется места ниже.
+tutorial-reason-directional-before = Если { $a } окажется в позиции { $positions }, для { $b_of } не останется места левее.
+tutorial-reason-directional-before-turned = Если { $a } окажется в позиции { $positions }, для { $b_of } не останется места выше.
+tutorial-reason-vertical = { $b } не может быть в позиции { $positions }, а они стоят вместе, поэтому { $a } там тоже быть не может.
+tutorial-reason-either-subject = Ни { $b }, ни { $c } не могут быть в позиции { $positions }, поэтому { $a } там быть не может.
+tutorial-reason-either-branch =
+    { $b } не может быть в одной позиции { $c_so ->
+        [yes] со
+       *[no] с
+    } { $c_ins }, значит, остаётся пара { $a_so ->
+        [yes] со
+       *[no] с
+    } { $a_ins }. В позиции { $positions } это невозможно.
+tutorial-reason-either-other = В позиции { $positions } может быть только { $b } или { $c }, поэтому для { $a_of } там нет места.
+tutorial-reason-near = Если { $a } окажется в позиции { $positions }, у { $b_of } не останется места рядом.
+tutorial-reason-between-middle = Если { $a } окажется в позиции { $positions }, { $b } и { $c } не смогут стоять по обе стороны.
+tutorial-reason-between-outer = Если { $a } окажется в позиции { $positions }, не хватит места для { $b_of } рядом и для { $c_of } следом.
+tutorial-dead-vertical = Не осталось ни одной позиции, где { $a } и { $b } могут оказаться вместе.
+tutorial-dead-clue = Это больше не может выполняться: { $clue }
+tutorial-dead-no-place = Для { $a_of } больше не осталось места.
+tutorial-still-fits = Не исключено: { $a } ещё подходит для позиции { $position }, например: { $others }.
+tutorial-not-ruled-out-by-clue = Эта подсказка не исключает вариант, где { $a } стоит здесь, так что пока оставьте.
+tutorial-no-clue-rules-out = Ни одна подсказка не исключает вариант, где { $a } стоит здесь. Скрывайте фишку, только когда подсказка доказывает, что она не подходит.
+tutorial-suppose-why =
+    { $a } в одной позиции { $b_so ->
+        [yes] со
+       *[no] с
+    } { $b_ins } или { $c_so ->
+        [yes] со
+       *[no] с
+    } { $c_ins }, но пока не понять, какая ветка верна. Выберите любую и посмотрите, к чему она приведёт. На пробном пути ничего не окончательно.
+tutorial-dead-branch =
+    { $reason } Значит, { $a } не может быть в одной позиции { $b_so ->
+        [yes] со
+       *[no] с
+    } { $b_ins }.
+tutorial-cross-why =
+    { $a } не может быть в одной позиции { $b_so ->
+        [yes] со
+       *[no] с
+    } { $b_ins }, значит, верна другая ветка подсказки.
+tutorial-cross-do = Нажмите на выделенную подсказку, затем «Вычеркнуть: { $tile }».
+tutorial-unproved-why = Вариант «{ $tile }» ещё возможен. Вычёркивайте ветку, только когда она невозможна.
+tutorial-unproved-do = Нажмите на выделенную подсказку, затем «Вернуть: { $tile }».
+tutorial-forced-filled = Для { $a_of } осталась одна позиция, поэтому фишка встала автоматически.
+tutorial-compare-ask = Может ли { $a } совпасть с любой из веток? Сверьте каждую ветку с остальными подсказками.
+tutorial-compare-solved =
+    { $clues } Значит, { $a } не может быть в одной позиции { $b_so ->
+        [yes] со
+       *[no] с
+    } { $b_ins }.
+tutorial-compare-cant-tell-wrong = На этот раз определить можно. Представьте, что { $a } совпадает с каждой веткой по очереди, и перечитайте остальные подсказки.
+tutorial-compare-wrong-branch = Вариант «{ $tile }» ещё возможен. Вычёркивайте ветку, только когда ей противоречит другая подсказка.
+
+tutorial-welcome-title = Впервые здесь?
+tutorial-welcome-text = Изучите подсказки, решив небольшую головоломку вместе с наставником.
+tutorial-welcome-start = Начать с обучающей головоломки
+tutorial-welcome-dismiss = Закрыть предложение
+tutorial-help-title = Учитесь в игре
+tutorial-help-text = Решите небольшую головоломку с наставником или потренируйте каждый вид подсказок отдельно.
+tutorial-help-guided = Пройти обучающую головоломку
+tutorial-help-drills = Потренировать все подсказки
+tutorial-practice-clue = Потренировать эту подсказку
+tutorial-try-in-guided = Попробовать в обучающей головоломке
+tutorial-back-help = Вернуться к правилам
+tutorial-back-setup = Вернуться к новой головоломке
+tutorial-guided-title = Обучающая головоломка
+tutorial-drills-title = Тренировка подсказок
+tutorial-coach-label = Наставник
+tutorial-lesson-label = Урок
+tutorial-chapters-label = Виды подсказок
+tutorial-round-label = Раунд { $number }
+tutorial-how-to-hide = Скройте каждую фишку со знаком ✕: нажмите на неё, затем «Скрыть».
+tutorial-habit-near = Спросите себя: если эта фишка здесь, есть ли свободное место прямо рядом?
+tutorial-habit-directional = Сначала проверьте края. Первая фишка не бывает в самом конце, а вторая — в самом начале.
+tutorial-habit-vertical = Сравните две фишки. Где исключена одна, там исключена и другая.
+tutorial-habit-either = Ищите позицию, где не может быть ни одной из двух. Как только одна исключена, подсказка превращается в «ту же позицию».
+tutorial-habit-between = Средняя фишка не бывает с краю, а две крайние всегда стоят ровно через одну позицию.
+tutorial-verdict-choose = Верно. Это следует из подсказки: { $clue }
+tutorial-verdict-unproved = Верно, но ни одна подсказка сама по себе ещё не доказывает это. Если это была догадка, отмените ход и найдите доказывающую подсказку.
+tutorial-verdict-wrong-choose = Подсказки не ставят эту фишку сюда. Сначала скройте неподходящее, и ответ останется сам.
+tutorial-stage-suppose = Ни одна подсказка сама по себе не помогает. Пора проверить путь
+tutorial-stage-dead = Тупик
+tutorial-stage-fits = Всё сходится
+tutorial-stage-loose = Этот путь ничего не доказывает
+tutorial-stage-cross = Теперь вы знаете больше
+tutorial-stage-unproved = Эта ветка ещё не исключена
+tutorial-stage-on-path = На пробном пути: что следует дальше?
+tutorial-stage-one-branch = Осталась одна ветка, теперь это «та же позиция»
+tutorial-stage-new-kind = Новый вид подсказки: { $kind }
+tutorial-stage-how = Вот как это работает: { $kind }
+tutorial-stage-again = Снова «{ $kind }». Что она исключает?
+tutorial-stage-alone = Ваш ход. Какая подсказка сейчас что-то исключает?
+tutorial-alone-tip = Нажмите на подсказку, чтобы выделить её фишки на поле.
+tutorial-suppose-do = Нажмите на выделенную подсказку и выберите «Проверить» для любой ветки.
+tutorial-dead-do = Нажмите «{ $finish }», затем «{ $discard }». Вы вернётесь туда, откуда начали.
+tutorial-fits-why = Все клетки заполнены и все подсказки верны — это решение.
+tutorial-fits-do = Нажмите «{ $finish }», затем «{ $keep }».
+tutorial-loose-why = Противоречий нет, но это ещё не доказывает, что ветка верна. Доказывает только тупик.
+tutorial-loose-do = Нажмите «{ $finish }», затем «{ $discard }». Затем проверьте другую ветку.
+tutorial-more-which = Какая подсказка?
+tutorial-more-show = Показать
+tutorial-guided-done-text = Каждый шаг вытекал из подсказки. Когда ни одна не помогала сама по себе, вы проверили путь.
+tutorial-guided-done-drills = Потренировать каждый вид подсказок
+tutorial-drill-title-watch = Посмотрите, как это работает
+tutorial-drill-title-turn = Ваш ход
+tutorial-drill-title-alone = Теперь без помощи
+tutorial-drill-task = Скройте все фишки, которые исключает эта подсказка.
+tutorial-drill-done = Это всё, что исключает эта подсказка.
+tutorial-drill-wrong-choose = Пока рано: эта подсказка ещё оставляет другие места для этой фишки. Сначала скройте неподходящее.
+tutorial-drill-next = Далее
+tutorial-drill-again = Ещё раз
+tutorial-drill-done-one-title = Это была подсказка «{ $kind }».
+tutorial-drill-done-one-text = Вернитесь назад и найдите похожую или пройдите эти раунды снова.
+tutorial-drill-done-all-title = Вы знаете все виды подсказок.
+tutorial-drill-done-all-text = В обычной головоломке они работают вместе: то, что исключает одна, помогает следующей. Когда ни одна не помогает, можно проверить путь. Обучающая головоломка показывает как.
+tutorial-drill-done-all-guided = Применить в небольшой головоломке
+tutorial-compare-title = Сравните подсказки
+tutorial-compare-cant-tell = Пока не понять
+tutorial-compare-one-left = Осталась одна ветка, так что теперь это «та же позиция». Проверять путь не нужно.
+tutorial-compare-both-fit-1 = Верно: обе ветки ещё возможны. Пока оставьте подсказку и вернитесь позже.
+tutorial-compare-both-fit-2 = Если и другие подсказки не помогут, тогда пора проверить путь.
+tutorial-broken = Не удалось загрузить этот урок.

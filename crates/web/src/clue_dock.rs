@@ -17,7 +17,7 @@ use zebra_text::Arg;
 use crate::branch_trial::{reminder, BranchTrial, Place};
 use crate::clues::{group_listed, hidden_on_path, BranchesOut, Kind, Mode};
 use crate::dom::focus_soon;
-use crate::dom_ids;
+use crate::dom_ids::{self, IdScope};
 use crate::i18n::I18n;
 use crate::pager::{swipe, Pager, Turn};
 use crate::ui::{bool_attr, boxed_ev, boxed_fn, say_text};
@@ -177,21 +177,18 @@ fn overflows(panel: &web_sys::Element) -> bool {
 /// Marks the clues for a page: those in `passing` from `start` on, as many as
 /// fit, get `data-cur`; those that do not pass the filters get `data-hide`.
 /// Returns how many are on the page. The styles show only the clues marked.
-fn fit_page(all: &[usize], passing: &[usize], start: usize) -> usize {
+fn fit_page(scope: IdScope, all: &[usize], passing: &[usize], start: usize) -> usize {
     let Some(document) = web_sys::window().and_then(|w| w.document()) else {
         return 0;
     };
-    let card = |index: usize| document.get_element_by_id(&dom_ids::clue_id(index));
+    let card = |index: usize| document.get_element_by_id(&scope.clue_id(index));
     for &index in all {
         if let Some(element) = card(index) {
             set_flag(&element, "data-cur", false);
             set_flag(&element, "data-hide", !passing.contains(&index));
         }
     }
-    let panel = document
-        .query_selector(dom_ids::SEL_CLUE_PANEL)
-        .ok()
-        .flatten();
+    let panel = document.get_element_by_id(&scope.id(dom_ids::DOCK_CLUE_PANEL));
     let mut shown = 0;
     for &index in passing.iter().skip(start) {
         let Some(element) = card(index) else {
@@ -226,12 +223,12 @@ struct Page {
 
 /// Lays out the current page and counts how many pages follow it, leaving the
 /// DOM marked with `data-cur` for the current page.
-fn measure_pages(all: &[usize], passing: &[usize], current: &Pager) -> Page {
+fn measure_pages(scope: IdScope, all: &[usize], passing: &[usize], current: &Pager) -> Page {
     if passing.is_empty() {
-        let _ = fit_page(all, passing, 0);
+        let _ = fit_page(scope, all, passing, 0);
         return Page::default();
     }
-    let shown = fit_page(all, passing, current.start());
+    let shown = fit_page(scope, all, passing, current.start());
     let before = current.can_go_back();
     let after = current.can_go_forward(shown, passing.len());
     let number = current.page_number();
@@ -250,11 +247,11 @@ fn measure_pages(all: &[usize], passing: &[usize], current: &Pager) -> Page {
         if offset >= passing.len() {
             break;
         }
-        let count = fit_page(all, passing, offset);
+        let count = fit_page(scope, all, passing, offset);
         after_pages += 1;
         offset += count.max(1);
     }
-    let _ = fit_page(all, passing, current.start());
+    let _ = fit_page(scope, all, passing, current.start());
     Page {
         shown,
         number,
@@ -267,10 +264,16 @@ fn measure_pages(all: &[usize], passing: &[usize], current: &Pager) -> Page {
 /// The page that holds the clue at `target` among those passing, found by
 /// laying the pages out from the first. Each page holds at least one clue, so
 /// the number of clues bounds the loop.
-fn page_with(all: &[usize], passing: &[usize], target: usize, from: &Pager) -> Pager {
+fn page_with(
+    scope: IdScope,
+    all: &[usize],
+    passing: &[usize],
+    target: usize,
+    from: &Pager,
+) -> Pager {
     let mut pager = from.at_first_page();
     for _ in passing {
-        let shown = fit_page(all, passing, pager.start());
+        let shown = fit_page(scope, all, passing, pager.start());
         if target < pager.start() + shown {
             break;
         }
@@ -321,6 +324,7 @@ fn track_page(
     on_screen: Memo<bool>,
     trial: TrialDock,
 ) -> (Memo<Vec<usize>>, RwSignal<Page>) {
+    let scope = use_context::<IdScope>().unwrap_or(IdScope::MAIN);
     let all: Vec<usize> = clues.iter().map(|(index, _)| *index).collect();
     let clues_for_pass = clues.to_vec();
     let clues_for_reveal = clues.to_vec();
@@ -393,26 +397,26 @@ fn track_page(
                     return;
                 }
                 let _ = measure_timer.try_update_value(|slot| *slot = None);
-                let next = measure_pages(&all, &list, &current);
+                let next = measure_pages(scope, &all, &list, &current);
                 // Asked before the arrow goes, since it takes focus with it.
-                let arrow = arrow_to_focus(next);
+                let arrow = arrow_to_focus(scope, next);
                 // A clue asked for keeps the focus it has, even if it changes page.
                 let refocus =
-                    wanted.filter(|&clue| crate::dom::has_focus(&dom_ids::clue_button_id(clue)));
+                    wanted.filter(|&clue| crate::dom::has_focus(&scope.clue_button_id(clue)));
                 let _ = page.try_set(next);
                 if let Some(id) = arrow {
-                    focus_soon(id.to_string());
+                    focus_soon(id);
                 }
                 let moved = refocusing.try_update_value(Option::take).flatten();
                 if let Some(clue) = moved {
-                    focus_soon(dom_ids::clue_button_id(clue));
+                    focus_soon(scope.clue_button_id(clue));
                 }
                 let Some(clue) = wanted else { return };
                 let _ = reveal.try_set(None);
                 let on_page = current.start()..current.start() + next.shown;
                 if let Some(at) = list.iter().position(|&index| index == clue) {
                     if !on_page.contains(&at) {
-                        let _ = pager.try_set(page_with(&all, &list, at, &current));
+                        let _ = pager.try_set(page_with(scope, &all, &list, at, &current));
                         let _ = refocusing.try_set_value(refocus);
                     }
                 }
@@ -436,11 +440,13 @@ fn has_focus(id: &str) -> bool {
 /// An arrow goes away at the end of the pages. If it has focus now, this is the
 /// other arrow, where focus should go once `next` is on show, so a keyboard
 /// player is not sent back to the top.
-fn arrow_to_focus(next: Page) -> Option<&'static str> {
-    if !next.after && next.before && has_focus(dom_ids::DOCK_NEXT) {
-        Some(dom_ids::DOCK_PREVIOUS)
-    } else if !next.before && next.after && has_focus(dom_ids::DOCK_PREVIOUS) {
-        Some(dom_ids::DOCK_NEXT)
+fn arrow_to_focus(scope: IdScope, next: Page) -> Option<String> {
+    let next_id = scope.id(dom_ids::DOCK_NEXT);
+    let prev_id = scope.id(dom_ids::DOCK_PREVIOUS);
+    if !next.after && next.before && has_focus(&next_id) {
+        Some(prev_id)
+    } else if !next.before && next.after && has_focus(&prev_id) {
+        Some(next_id)
     } else {
         None
     }
@@ -496,6 +502,7 @@ fn chip_icon(icon: FilterIcon) -> impl IntoView {
 /// The filters: a label, a toggle per kind of clue with remaining/total count,
 /// and one for hidden clues with its count.
 fn filters(
+    scope: IdScope,
     kinds: Vec<Kind>,
     clues: StoredValue<Vec<(usize, Kind)>>,
     used: RwSignal<Vec<bool>>,
@@ -506,7 +513,7 @@ fn filters(
     let chips = kinds
         .into_iter()
         .map(|kind| {
-            let desc_id = dom_ids::dock_filter_count_id(kind.attr());
+            let desc_id = scope.dock_filter_count_id(kind.attr());
             let counts = move || {
                 let away =
                     used.with(|marks| trial.marks_before.with(|b| put_away(marks, b.as_deref())));
@@ -549,22 +556,26 @@ fn filters(
         let count = count_hidden();
         i18n.say("dock-hidden-count", &[("count", Arg::from(count))])
     };
+    let filters_label_id = scope.id(dom_ids::DOCK_FILTERS_LABEL);
+    let filters_label_attr = filters_label_id.clone();
+    let hidden_count_id = scope.id(dom_ids::DOCK_HIDDEN_COUNT);
+    let hidden_count_attr = hidden_count_id.clone();
     view! {
-        <div class="dock-filters" role="group" aria-labelledby=dom_ids::DOCK_FILTERS_LABEL>
-            <span class="dock-filters-label" id=dom_ids::DOCK_FILTERS_LABEL>
+        <div class="dock-filters" role="group" aria-labelledby=filters_label_attr>
+            <span class="dock-filters-label" id=filters_label_id>
                 <svg viewBox="0 0 16 16" aria-hidden="true"><polygon points="1,2 15,2 10,8 10,14 6,12 6,8" /></svg>
                 {say_text(i18n, "dock-filters")}
             </span>
             {chips}
             <button type="button"
                 aria-pressed=boxed_fn(Box::new(move || bool_attr(pager.with(Pager::shows_hidden))))
-                aria-describedby=dom_ids::DOCK_HIDDEN_COUNT
+                aria-describedby=hidden_count_attr
                 on:click=boxed_ev(Box::new(move |_| pager.update(|p| *p = p.toggled_hidden())))>
                 {chip_icon(FilterIcon::Hidden)}
                 <span class="dock-chip-label">{say_text(i18n, "dock-hidden-clues")}</span>
                 <span class="dock-count" aria-hidden="true">{boxed_fn(Box::new(hidden_badge))}</span>
             </button>
-            <span id=dom_ids::DOCK_HIDDEN_COUNT class="visually-hidden">{boxed_fn(Box::new(hidden_desc))}</span>
+            <span id=hidden_count_id class="visually-hidden">{boxed_fn(Box::new(hidden_desc))}</span>
         </div>
     }
 }
@@ -681,13 +692,13 @@ fn changes_text(trial: TrialDock, i18n: I18n) -> String {
 }
 
 /// The ways to finish a path, taking the place of Undo.
-fn trial_choice(trial: TrialDock, i18n: I18n) -> impl IntoView {
+fn trial_choice(scope: IdScope, trial: TrialDock, i18n: I18n) -> impl IntoView {
     view! {
         <div class="trial-choice" role="group" aria-label=say_text(i18n, "trial-active")>
             {trial_help(trial, i18n)}
             <button
                 type="button"
-                id=dom_ids::TRIAL_DISCARD
+                id=scope.id(dom_ids::TRIAL_DISCARD)
                 class="trial-discard"
                 on:click=boxed_ev(Box::new(move |_| trial.on_discard.run(())))
             >
@@ -695,7 +706,7 @@ fn trial_choice(trial: TrialDock, i18n: I18n) -> impl IntoView {
             </button>
             <button
                 type="button"
-                id=dom_ids::TRIAL_KEEP
+                id=scope.id(dom_ids::TRIAL_KEEP)
                 class="trial-keep"
                 on:click=boxed_ev(Box::new(move |_| trial.on_keep.run(())))
             >
@@ -707,6 +718,7 @@ fn trial_choice(trial: TrialDock, i18n: I18n) -> impl IntoView {
 
 /// The Try-a-path button. `asked` is whether the player is choosing how to finish.
 fn trial_button(
+    scope: IdScope,
     trial: TrialDock,
     face: Memo<TrialFace>,
     asked: RwSignal<bool>,
@@ -724,13 +736,15 @@ fn trial_button(
         (TrialFace::Deciding, _) => asked.set(false),
     };
     let has_choice = move || trial.trying.get() && trial.dirty.get();
+    let count_id = scope.id(dom_ids::TRIAL_COUNT);
+    let count_id_for_desc = count_id.clone();
     view! {
         <button type="button"
-            id=dom_ids::TRIAL_START
+            id=scope.id(dom_ids::TRIAL_START)
             class="dock-trial"
             aria-label=boxed_fn(Box::new(move || i18n.say(face.get().words().0, &[])))
             aria-expanded=boxed_fn(Box::new(move || has_choice().then(|| bool_attr(face.get() == TrialFace::Deciding))))
-            aria-describedby=boxed_fn(Box::new(move || trial.trying.get().then_some(dom_ids::TRIAL_COUNT)))
+            aria-describedby=boxed_fn(Box::new(move || trial.trying.get().then(|| count_id_for_desc.clone())))
             on:click=boxed_ev(Box::new(press))>
             {trial_icon()}
             <span class="trial-label-full" aria-hidden="true">{boxed_fn(Box::new(move || i18n.say(face.get().words().0, &[])))}</span>
@@ -740,7 +754,7 @@ fn trial_button(
             </Show>
         </button>
         <Show when=boxed_fn(Box::new(move || trial.trying.get()))>
-            <span id=dom_ids::TRIAL_COUNT class="visually-hidden">{boxed_fn(Box::new(move || changes_text(trial, i18n)))}</span>
+            <span id=count_id.clone() class="visually-hidden">{boxed_fn(Box::new(move || changes_text(trial, i18n)))}</span>
         </Show>
     }
 }
@@ -829,6 +843,7 @@ pub fn ClueDock(
 ) -> impl IntoView {
     // The pages follow the clues as they are shown: only the listed kinds, grouped
     // by kind via the single ordering source of truth in `clues`.
+    let scope = use_context::<IdScope>().unwrap_or(IdScope::MAIN);
     let grouped = group_listed(clues, |&(_, kind)| kind);
     let kinds: Vec<Kind> = grouped.iter().map(|&(kind, _)| kind).collect();
     let clues: Vec<(usize, Kind)> = grouped.into_iter().flat_map(|(_, group)| group).collect();
@@ -922,7 +937,7 @@ pub fn ClueDock(
         if ev.key() == "Escape" && asked.get_untracked() {
             ev.stop_propagation();
             asked.set(false);
-            focus_soon(dom_ids::TRIAL_START.to_string());
+            focus_soon(scope.id(dom_ids::TRIAL_START));
         }
     };
 
@@ -930,13 +945,14 @@ pub fn ClueDock(
         <div class="clue-dock" data-trial=boxed_fn(Box::new(move || face.get().attr()))>
             {reminder(trial.branch, Place::Top, i18n)}
             <div class="clue-area">
-                <button type="button" class="dock-turn" id=dom_ids::DOCK_PREVIOUS
+                <button type="button" class="dock-turn" id=scope.id(dom_ids::DOCK_PREVIOUS)
                     hidden=boxed_fn(Box::new(move || !page.get().before))
                     aria-label=say_text(i18n, "dock-previous")
                     on:click=boxed_ev(Box::new(move |_| turn(Turn::Previous)))>
                     "\u{2190}"
                 </button>
                 <section class="clue-panel"
+                    id=scope.id(dom_ids::DOCK_CLUE_PANEL)
                     on:pointerdown=boxed_ev(Box::new(on_down))
                     on:pointermove=boxed_ev(Box::new(on_move))
                     on:pointerup=boxed_ev(Box::new(on_up))
@@ -946,7 +962,7 @@ pub fn ClueDock(
                     <Show when=boxed_fn(Box::new(show_all_visible))>
                         <button
                             type="button"
-                            id=dom_ids::DOCK_SHOW_ALL
+                            id=scope.id(dom_ids::DOCK_SHOW_ALL)
                             class="dock-show-all"
                             on:click=boxed_ev(Box::new(move |_| {
                                 let include_hidden = {
@@ -966,7 +982,7 @@ pub fn ClueDock(
                         </button>
                     </Show>
                 </section>
-                <button type="button" class="dock-turn" id=dom_ids::DOCK_NEXT
+                <button type="button" class="dock-turn" id=scope.id(dom_ids::DOCK_NEXT)
                     hidden=boxed_fn(Box::new(move || !page.get().after))
                     aria-label=say_text(i18n, "dock-next")
                     on:click=boxed_ev(Box::new(move |_| turn(Turn::Next)))>
@@ -978,7 +994,7 @@ pub fn ClueDock(
                     <Show when=boxed_fn(Box::new(move || page.with(|p| p.total > 1)))>
                         <span
                             class="dock-page"
-                            id=dom_ids::DOCK_PAGE
+                            id=scope.id(dom_ids::DOCK_PAGE)
                             aria-label=boxed_fn(Box::new(move || {
                                 let p = page.get();
                                 i18n.say(
@@ -1006,7 +1022,7 @@ pub fn ClueDock(
             </Show>
             <p class="dock-note" role="status">{boxed_fn(Box::new(note))}</p>
             <div class="dock-bar" on:keydown=boxed_ev(Box::new(on_bar_key))>
-                {filters(kinds, clues_meta, used, pager, trial, i18n)}
+                {filters(scope, kinds, clues_meta, used, pager, trial, i18n)}
                 <Show when=boxed_fn(Box::new(move || face.get() != TrialFace::Idle))>
                     {trial_caption(trial, i18n)}
                     {reminder(trial.branch, Place::Caption, i18n)}
@@ -1020,10 +1036,10 @@ pub fn ClueDock(
                     </button>
                 </Show>
                 <Show when=boxed_fn(Box::new(move || face.get() == TrialFace::Deciding))>
-                    {trial_choice(trial, i18n)}
+                    {trial_choice(scope, trial, i18n)}
                 </Show>
                 <Show when=boxed_fn(Box::new(move || trial.in_progress.get()))>
-                    {trial_button(trial, face, asked, popup, i18n)}
+                    {trial_button(scope, trial, face, asked, popup, i18n)}
                 </Show>
             </div>
         </div>
