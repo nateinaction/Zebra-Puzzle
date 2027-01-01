@@ -336,7 +336,7 @@ const EMOJI: &[EmojiRow] = &[
     ("🥦", ["broccoli", "brócoli|m", "brocoli|m", "Brokkoli|m", "brócolis|m", "брокколи|f"]),
     ("🍅", ["tomato", "tomate|m", "tomate|f", "Tomate|f", "tomate|m", "помидор|m||помидора||помидором"]),
     ("🥔", ["potato", "patata|f", "pomme de terre|f", "Kartoffel|f", "batata|f", "картофель|m||картофеля||картофелем"]),
-    ("🍆", ["aubergine", "berenjena|f", "aubergine|f'", "Aubergine|f", "berinjela|f", "баклажан|m||баклажана||баклажаном"]),
+    ("🍆", ["eggplant", "berenjena|f", "aubergine|f'", "Aubergine|f", "berinjela|f", "баклажан|m||баклажана||баклажаном"]),
     ("🥒", ["cucumber", "pepino|m", "concombre|m", "Gurke|f", "pepino|m", "огурец|m||огурца||огурцом"]),
     ("🧅", ["onion", "cebolla|f", "oignon|m'", "Zwiebel|f", "cebola|f", "луковица|f||луковицы||луковицей"]),
     ("🧄", ["garlic", "ajo|m", "ail|m'", "Knoblauch|m", "alho|m", "чеснок|m||чеснока||чесноком"]),
