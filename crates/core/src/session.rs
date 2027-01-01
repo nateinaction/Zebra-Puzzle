@@ -1086,6 +1086,39 @@ mod tests {
         assert_eq!(steps.len(), 1);
         assert!(session.play().is_hidden(cell, hidden_tile));
     }
+
+    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn trial_moves_tracks_active_trial_history_and_is_empty_outside_try_mode() {
+        let puzzle = sample_puzzle();
+        let mut session = Session::from_puzzle(puzzle, Failure::Quiet);
+        let (cell, candidates) = first_open_cell(&session);
+        let hide = Action::Hide {
+            cell,
+            tile: candidates[0],
+        };
+        let choose = Action::Choose {
+            cell,
+            tile: candidates[1],
+        };
+
+        assert!(session.trial_moves().is_empty());
+        assert!(session.start_trial());
+        assert!(session.trial_moves().is_empty());
+
+        assert!(session.apply(hide).applied());
+        assert_eq!(session.trial_moves(), &[hide]);
+        assert!(session.apply(choose).applied());
+        assert_eq!(session.trial_moves(), &[hide, choose]);
+
+        assert!(session.undo().is_some());
+        assert_eq!(session.trial_moves(), &[hide]);
+        assert!(session.redo().is_some());
+        assert_eq!(session.trial_moves(), &[hide, choose]);
+
+        assert!(session.discard_trial());
+        assert!(session.trial_moves().is_empty());
+    }
 }
 
 /// Bounded model checks, run by Kani in the nightly job and before release.
