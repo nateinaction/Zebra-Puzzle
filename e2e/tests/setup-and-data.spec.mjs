@@ -690,6 +690,9 @@ test('erasing data clears Feedback notes and unmounts the hidden puzzle in memor
   assert.equal(await page.locator('.clue[data-used=true]').count(), 1);
   assert.ok(await page.evaluate(() => localStorage.getItem('zebra.moves')));
   assert.ok(await page.evaluate(() => localStorage.getItem('zebra.marks')?.includes('1')));
+  await page.locator('#trial-start').click();
+  await page.locator('.clue-dock[data-trial=trying]').waitFor();
+  assert.notEqual(await page.evaluate(() => localStorage.getItem('zebra.trial')), null);
 
   await page.locator('#feedback-button').click();
   await page.locator('#feedback-notes').fill('notes that should vanish on erase');
@@ -706,11 +709,11 @@ test('erasing data clears Feedback notes and unmounts the hidden puzzle in memor
   await page.getByText('Your data was erased from this device.').waitFor();
 
   const keysAfterErase = await page.evaluate(() =>
-    ['zebra.player', 'zebra.moves', 'zebra.marks', 'zebra.time', 'zebra.feedback', 'zebra.setup'].map(
+    ['zebra.player', 'zebra.moves', 'zebra.marks', 'zebra.trial', 'zebra.time', 'zebra.feedback', 'zebra.setup'].map(
       (k) => localStorage.getItem(k),
     ),
   );
-  assert.deepEqual(keysAfterErase, [null, null, null, null, null, null]);
+  assert.deepEqual(keysAfterErase, [null, null, null, null, null, null, null]);
 
   // Feedback textarea is cleared immediately in memory without reloading.
   await page.locator('#feedback-button').click();

@@ -18,9 +18,9 @@ once, where it handles it:
 
 | Module | Levels | What it logs |
 |---|---|---|
-| `zebra_web::storage` | warn / error | storage read/write/remove/clear refusals, unreadable `zebra.player` (via `reason`), malformed `zebra.moves` / `zebra.marks` / `zebra.time` / `zebra.setup`, serialization failure (via `reason`) |
+| `zebra_web::storage` | warn / error | storage read/write/remove/clear refusals, unreadable `zebra.player` (via `reason`), malformed `zebra.moves` / `zebra.marks` / `zebra.trial` / `zebra.time` / `zebra.setup`, serialization failure (via `reason`) |
 | `zebra_web::data_panel` | error | export serialization failure (via `storage::reason`) |
-| `zebra_web::session` | warn / error | unreplayable saved progress cleared in `load_or_fresh`; stat and play-time recording `DataError` (via `storage::reason`) |
+| `zebra_web::session` | warn / error | unreplayable saved progress or saved trial cleared in `load_or_fresh`; stat and play-time recording `DataError` (via `storage::reason`) |
 | `zebra_web::setup_screen` | warn / error | `random_seed` failure, puzzle generation failures (`NoPuzzleFound` warn, `Unverified` error), history/navigation failures |
 | `zebra_web::app` | warn / error | URL puzzle generation failures (`NoPuzzleFound` warn, `Unverified` error), history reset and `popstate` listener failures, clue index overflow |
 | `zebra_web::theme` | warn | theme, lang, and theme-color attribute writes |

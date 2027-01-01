@@ -387,6 +387,21 @@ fn Game(
     let initial_failed = web_session.last_failed_at();
     let initial_warnings = web_session.warnings();
     let initial_marks = restored.marks;
+    let initial_trying = web_session.is_trying();
+    let initial_trial_base = web_session.trial_base_view();
+    let initial_trial_changes = web_session.trial_change_count();
+    let initial_trial_marks_base = restored
+        .trial
+        .as_ref()
+        .map(|t| t.base_marks.iter().map(|m| m.hidden).collect::<Vec<_>>());
+    let initial_trial_branches_base = restored
+        .trial
+        .as_ref()
+        .map(|t| t.base_marks.iter().map(|m| m.out).collect::<BranchesOut>());
+    let initial_tried_branch = restored.trial.as_ref().and_then(|t| t.tried_branch);
+    let initial_highlight = initial_tried_branch
+        .map(|of| of.clue)
+        .filter(|&i| !initial_marks.get(i).is_some_and(|m| m.hidden));
     let session = StoredValue::new(web_session);
     let save_steps = move || {
         let encoded = session.with_value(session::WebSession::encode);
@@ -396,7 +411,7 @@ fn Game(
     let play = RwSignal::new(initial_play);
     let can_undo = RwSignal::new(initial_can_undo);
     let undone = RwSignal::new(Vec::<Step>::new());
-    let reveal = RwSignal::new(None::<usize>);
+    let reveal = RwSignal::new(initial_highlight);
     let families = StoredValue::new(families);
     let view = Memo::new(move |_| play.get().view());
     let clue_mode = Signal::derive(move || match data.with(|d| d.settings.clue_view) {
@@ -427,15 +442,27 @@ fn Game(
         move || session.with_value(session::WebSession::has_steps),
     );
 
-    let trying = RwSignal::new(false);
-    let trial_base = RwSignal::new(None::<zebra_core::play::View>);
-    let trial_changes = RwSignal::new(0usize);
+    let trying = RwSignal::new(initial_trying);
+    let trial_base = RwSignal::new(initial_trial_base);
+    let trial_changes = RwSignal::new(initial_trial_changes);
     // The crossed-out clues as they were when the path started, if one is active.
-    let trial_marks_base = RwSignal::new(None::<Vec<bool>>);
+    let trial_marks_base = RwSignal::new(initial_trial_marks_base);
     // The same for the crossed-out branches of Either clues.
-    let trial_branches_base = RwSignal::new(None::<BranchesOut>);
+    let trial_branches_base = RwSignal::new(initial_trial_branches_base);
     // The branch of an Either clue the path is testing, if it was started from one.
-    let tried_branch = RwSignal::new(None::<BranchOf>);
+    let tried_branch = RwSignal::new(initial_tried_branch);
+    let save_trial = move || {
+        let branch = tried_branch
+            .get_untracked()
+            .and_then(|of| Some((u16::try_from(of.clue).ok()?, of.branch)));
+        if let Some(steps) = session.with_value(session::WebSession::encode_trial) {
+            let payload = storage::encode_trial_payload(branch, &steps);
+            puzzle_id.with_value(|id| storage::save_trial(id, &payload));
+        }
+    };
+    let clear_trial = move || {
+        puzzle_id.with_value(|id| storage::clear_trial(id));
+    };
 
     let clues_used = RwSignal::new(initial_marks.iter().map(|m| m.hidden).collect::<Vec<_>>());
     let branches_out = RwSignal::new(initial_marks.iter().map(|m| m.out).collect::<BranchesOut>());
@@ -454,7 +481,7 @@ fn Game(
         puzzle_id.with_value(|id| storage::save_marks(id, &marks));
     });
     let failed = RwSignal::new(initial_failed);
-    let highlight = RwSignal::new(None::<usize>);
+    let highlight = RwSignal::new(initial_highlight);
     let clue_pop = RwSignal::new(None::<usize>);
     let popover_open = RwSignal::new(false);
     let clue_table = StoredValue::new(
@@ -563,7 +590,9 @@ fn Game(
         let hidden = !clues_used.with_untracked(|m| m.get(index).copied().unwrap_or(false));
         mark_clue(index, hidden);
         session.update_value(|s| s.record_clue(step_index, hidden));
-        if !trying.get_untracked() {
+        if trying.get_untracked() {
+            save_trial();
+        } else {
             save_steps();
         }
         undone.set(Vec::new());
@@ -617,7 +646,9 @@ fn Game(
         let to = (from != Some(branch)).then_some(branch);
         mark_branch(index, to);
         session.update_value(|s| s.record_branch(step_index, from, to));
-        if !trying.get_untracked() {
+        if trying.get_untracked() {
+            save_trial();
+        } else {
             save_steps();
         }
         undone.set(Vec::new());
@@ -679,6 +710,7 @@ fn Game(
             if step.applied() {
                 play.set(session.with_value(|s| s.play().clone()));
                 trial_changes.set(session.with_value(session::WebSession::trial_change_count));
+                save_trial();
                 can_undo.set(session.with_value(session::WebSession::can_undo));
                 announcer.announce(describe(step.action));
                 for forced in &step.forced {
@@ -724,6 +756,7 @@ fn Game(
         undone.set(Vec::new());
         popover_open.set(false);
         clue_pop.set(None);
+        save_trial();
         announcer.announce(say("announce-trial-started", &[]));
     };
     let pair_of =
@@ -743,6 +776,7 @@ fn Game(
             return;
         }
         tried_branch.set(Some(of));
+        save_trial();
         if let Some((a, b)) = pair_of(of) {
             let sentence = clue_sentence(&Clue::Vertical(a, b));
             announcer.announce(say(
@@ -811,6 +845,7 @@ fn Game(
         restore_trial_marks(restored_marks);
         restore_trial_branches(restored_branches);
         finish_trial_ui();
+        clear_trial();
         let discarded = say("announce-trial-discarded", &[]);
         if had_changes {
             show(discarded, false);
@@ -859,6 +894,7 @@ fn Game(
         warnings.set(session.with_value(session::WebSession::warnings));
         finish_trial_ui();
         save_steps();
+        clear_trial();
 
         let mut chosen_cue = None;
         let mut reported_special = false;
@@ -917,6 +953,7 @@ fn Game(
         }
         if trying.get_untracked() {
             trial_changes.set(session.with_value(session::WebSession::trial_change_count));
+            save_trial();
         } else {
             save_steps();
         }

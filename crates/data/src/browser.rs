@@ -337,6 +337,41 @@ pub fn decode_steps(text: &str) -> Option<Vec<Step>> {
         .collect()
 }
 
+/// Prefix inside `zebra.trial` naming the Either branch being tried as
+/// `@<clue>.<1|2>;` ahead of the trial's steps.
+const TRIAL_BRANCH_PREFIX: char = '@';
+
+/// Formats a `zebra.trial` payload from an optional tried Either branch and
+/// encoded trial `steps`.
+#[must_use]
+pub fn encode_trial_payload(branch: Option<(u16, Branch)>, steps: &str) -> String {
+    match branch {
+        None => steps.to_string(),
+        Some((clue, which)) => format!(
+            "{TRIAL_BRANCH_PREFIX}{clue}.{};{steps}",
+            branch_digit(Some(which))
+        ),
+    }
+}
+
+/// Splits a `zebra.trial` payload into `(tried_branch, steps)`. Returns `None`
+/// when a leading `@` branch header is malformed.
+#[must_use]
+pub fn decode_trial_payload(payload: &str) -> Option<(Option<(u16, Branch)>, &str)> {
+    let Some(rest) = payload.strip_prefix(TRIAL_BRANCH_PREFIX) else {
+        return Some((None, payload));
+    };
+    let (header, steps) = rest.split_once(';')?;
+    let (clue, branch_text) = header.split_once('.')?;
+    let clue = parse_u16(clue)?;
+    let branch = match branch_text {
+        "1" => Branch::First,
+        "2" => Branch::Second,
+        _ => return None,
+    };
+    Some((Some((clue, branch)), steps))
+}
+
 /// The new-puzzle form values the player last started a puzzle with.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SavedSetup {
@@ -377,8 +412,8 @@ mod tests {
     )]
 
     use super::{
-        decode_steps, encode_step, parse_query, parse_setup, seed_hex, Config, ConfigError,
-        SavedSetup, Step,
+        decode_steps, decode_trial_payload, encode_step, encode_trial_payload, parse_query,
+        parse_setup, seed_hex, Config, ConfigError, SavedSetup, Step,
     };
     use zebra_core::clue::Branch;
     use zebra_core::params::GENERATOR_VERSION;
@@ -636,6 +671,36 @@ mod tests {
     fn a_damaged_setup_is_nothing_saved() {
         for bad in ["", "4|5", "4|5||nope", "4|5||quiet|x"] {
             assert_eq!(parse_setup(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn trial_payloads_round_trip_and_reject_bad_headers() {
+        for (branch, steps, expected) in [
+            (None, "", ""),
+            (None, "H0.1.2;K3;", "H0.1.2;K3;"),
+            (Some((0, Branch::First)), "", "@0.1;"),
+            (Some((4, Branch::Second)), "C1.2.3;", "@4.2;C1.2.3;"),
+            (Some((u16::MAX, Branch::First)), "B4.02;", "@65535.1;B4.02;"),
+        ] {
+            let encoded = encode_trial_payload(branch, steps);
+            assert_eq!(encoded, expected);
+            assert_eq!(decode_trial_payload(&encoded), Some((branch, steps)));
+        }
+        for bad in [
+            "@",
+            "@;",
+            "@4.1",
+            "@04.1;",
+            "@4.0;",
+            "@4.3;",
+            "@4;",
+            "@.1;",
+            "@65536.1;",
+            "@4.1.2;",
+            "@-1.1;",
+        ] {
+            assert_eq!(decode_trial_payload(bad), None, "{bad}");
         }
     }
 }

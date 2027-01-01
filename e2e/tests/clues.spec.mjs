@@ -818,7 +818,7 @@ test('a branch crossed out on a path goes when the path is discarded and stays w
     await branchButton(card, 0).click();
     assert.match(await sentenceOf(card), /Crossed out while trying: .+\.$/);
     assert.equal(await card.getAttribute('data-branch-trial'), 'true');
-    assert.doesNotMatch(await saved(), /\|.*[2-5]/, 'nothing on a path is saved');
+    assert.doesNotMatch(await saved(), /\|.*[2-5]/, 'a path never writes into committed marks');
     await page.locator('#trial-start').click();
     await page.locator(`#trial-${how}`).click();
     await page.locator('.clue-dock[data-trial=idle]').waitFor();
@@ -852,6 +852,14 @@ test('trying a branch starts a path, names the branch, and offers the second til
   await own.click();
   await page.locator('#pop-primary').click();
   const offer = reminder.locator('.branch-place');
+  assert.match(await offer.textContent(), new RegExp(`Place .+ at position ${position + 1}$`));
+  // A reload mid-path preserves the active path, the Either reminder, and the offer.
+  await page.reload();
+  await page.waitForSelector('.clue[data-cur]');
+  await page.locator('.clue-dock[data-trial=trying]').waitFor();
+  assert.equal(await reminder.count(), 1);
+  assert.equal(await card.isVisible(), true);
+  assert.equal(await card.getAttribute('data-lit'), 'true');
   assert.match(await offer.textContent(), new RegExp(`Place .+ at position ${position + 1}$`));
   // Placing it takes the offer away, so focus goes to the cell it filled.
   await offer.press('Enter');
