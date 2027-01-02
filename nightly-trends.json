@@ -640,6 +640,69 @@
           }
         }
       }
+    },
+    {
+      "date": "2027-01-02T12:21:57.609Z",
+      "runId": "53283973277",
+      "sha": "5dd36ab",
+      "oracle": {
+        "openCeilings": {
+          "3x4": 7,
+          "4x4": 12,
+          "4x5": 16,
+          "5x5": 18,
+          "6x6": 22,
+          "6x8": 36,
+          "8x8": 41
+        },
+        "genTimeOpen0Ms": {
+          "3x4": 0.1714,
+          "4x4": 2.0576,
+          "4x5": 0.9191,
+          "5x5": 0.77,
+          "6x6": 0.6541,
+          "6x8": 3.8684,
+          "8x8": 4.105
+        }
+      },
+      "coverage": {
+        "linesPct": 61.84,
+        "functionsPct": 55.26,
+        "regionsPct": 62.03,
+        "crates": {
+          "zebra-core": {
+            "linesPct": 73.5
+          },
+          "zebra-data": {
+            "linesPct": 96.98
+          },
+          "zebra-terminal": {
+            "linesPct": 67.11
+          },
+          "zebra-text": {
+            "linesPct": 97.06
+          },
+          "zebra-web": {
+            "linesPct": 38.39
+          }
+        }
+      },
+      "mutants": {
+        "total": 1787,
+        "caught": 1350,
+        "missed": 307,
+        "timeout": 25,
+        "unviable": 105,
+        "catchRatePct": 80.26,
+        "packages": {
+          "zebra-core": {
+            "caught": 1350,
+            "missed": 307,
+            "timeout": 25,
+            "catchRatePct": 80.26
+          }
+        }
+      }
     }
   ]
 }
